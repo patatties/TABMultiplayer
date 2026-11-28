@@ -44,6 +44,7 @@ namespace TABMultiplayer.Determinism
                 SimRandom.Reset(_config.DeterministicMode && _config.SeedRandom, seed: 12345);
                 DeterministicClock.Reset(_config.DeterministicMode && _config.OwnClock, seed: 12345);
                 SimRandom.ProbeFrom = _config.ProbeFromTick;
+                EntityProbe.Reset(_config.TraceEntity);
                 SimRandom.StartTrace(60);
                 SimScheduler.Reset();
                 PhysicsProbe.Reset();

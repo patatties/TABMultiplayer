@@ -53,6 +53,9 @@ namespace TABMultiplayer
         /// <summary>Diagnostics: tick where the trace / rng / body-detail / dense-dump windows start (default 0).</summary>
         public int ProbeFromTick { get; private set; }
 
+        /// <summary>Diagnostics: entity ID whose complete state is dumped each tick in the probe window. 0 = off.</summary>
+        public ulong TraceEntity { get; private set; }
+
         /// <summary>Test: AutoRun moves the camera to a random cell every second (ModeSequence entry MPCAM).</summary>
         public bool CameraWander { get; private set; }
 
@@ -170,6 +173,8 @@ RestoreSaveOnStart =
                 if (values.TryGetValue("AutoRun", out var auto)) config.AutoRun = auto;
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);
+                if (values.TryGetValue("TraceEntity", out var te) && ulong.TryParse(te, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong teId))
+                    config.TraceEntity = teId;
                 config.HasSequenceStepsLeft = config.SequenceStepsDone(modPath) < config.SequenceSteps.Length;
             }
             catch (Exception ex)

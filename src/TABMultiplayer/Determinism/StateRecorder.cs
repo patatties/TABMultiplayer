@@ -117,6 +117,7 @@ namespace TABMultiplayer.Determinism
                 _dumpRows.Clear();
             }
 
+            EntityProbe.OnTickEnd(_tick);
             if (_tick >= _recordTicks) Finish("completed " + _tick + " ticks");
             else if (_tick % 300 == 0) Write(); // every 10 s game time, so a crash or a lost game still leaves data
         }
@@ -134,6 +135,7 @@ namespace TABMultiplayer.Determinism
                 File.WriteAllText(Path.Combine(_dir, "bodies-first-step.csv"), PhysicsProbe.TakeFirstBodies());
                 File.WriteAllText(Path.Combine(_dir, "bodies-detail.csv"), PhysicsProbe.TakeDetail());
                 File.WriteAllText(Path.Combine(_dir, "inputs.csv"), InputCapture.TakeRecorded());
+                if (EntityProbe.EntityId != 0) File.WriteAllText(Path.Combine(_dir, "entity-trace.csv"), EntityProbe.Take());
             }
         }
 
