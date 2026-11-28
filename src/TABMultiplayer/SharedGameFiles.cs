@@ -28,7 +28,7 @@ namespace TABMultiplayer
             }
         }
 
-        [HarmonyPatch(typeof(DXVision.ZipResourceManager), MethodType.Constructor, new[] { typeof(string) })]
+        [HarmonyPatch(typeof(DXVision.Serialization.ZipResourceManager), MethodType.Constructor, new[] { typeof(string) })]
         private static class PrivateCopyPatch
         {
             [HarmonyPrefix]
