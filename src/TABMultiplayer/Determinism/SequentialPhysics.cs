@@ -82,7 +82,9 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static void Prefix()
             {
-                if (Active) _depth++;
+                if (!Active) return;
+                _depth++;
+                SimRandom.UseSharedBehaviourRandom(); // physics callbacks may run behaviour code too
             }
 
             [HarmonyFinalizer]

@@ -68,6 +68,22 @@ namespace TABMultiplayer.Determinism
 
         public static string TakeStateLog() => StateLog.ToString();
 
+        // DXBehaviour<BData>._GlobalRandom is [ThreadStatic]: every thread gets its own generator, freshly seeded
+        // on first use. The logic tick runs as a new Task each frame on whatever pool thread is free, so the
+        // behaviour sequence silently restarted or continued depending on the thread. One shared generator,
+        // installed on the current thread before simulation code runs, fixes that.
+        private static DXRandom _behaviour;
+
+        /// <summary>Call on the thread that is about to run simulation code (entity update, physics step).</summary>
+        public static void UseSharedBehaviourRandom()
+        {
+            if (_behaviour == null || !Enabled || !DXGame.IsIADeterministic) return;
+            if (!ReferenceEquals(DXBehaviour<ZX.Behaviours.BData>._GlobalRandom, _behaviour))
+            {
+                DXBehaviour<ZX.Behaviours.BData>._GlobalRandom = _behaviour;
+            }
+        }
+
         [HarmonyPatch(typeof(DXGame), "UpdateEntityIsolated")]
         private static class CurrentEntityPatch
         {
@@ -75,6 +91,7 @@ namespace TABMultiplayer.Determinism
             private static void Prefix(DXEntity entity, out string __state)
             {
                 _currentEntity = entity;
+                UseSharedBehaviourRandom();
                 __state = Tracing ? RngStates() : null;
             }
 
@@ -150,6 +167,7 @@ namespace TABMultiplayer.Determinism
             _random = new DXRandom(seed);
             _ids = new DXRandom(seed ^ 0x5bd1e995);
             _scene = new DXRandom(seed ^ 0x2545f491);
+            _behaviour = new DXRandom(seed ^ 0x6c8e9cf5);
             Interlocked.Exchange(ref RandomCalls, 0);
             Interlocked.Exchange(ref IdCalls, 0);
             Interlocked.Exchange(ref SceneCalls, 0);
