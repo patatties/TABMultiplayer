@@ -54,14 +54,55 @@ namespace TABMultiplayer.Determinism
         /// <summary>The entity whose Update is running on the logic tick (for the trace).</summary>
         [ThreadStatic] private static DXEntity _currentEntity;
 
+        // Generator state probe: independent of call interception (which JIT inlining can bypass).
+        private static readonly AccessTools.FieldRef<DXRandom, int> Mti = AccessTools.FieldRefAccess<DXRandom, int>("mti");
+        private static readonly StringBuilder StateLog = new StringBuilder(1 << 16);
+
+        private static string RngState(DXRandom r)
+        {
+            if (r == null) return "null";
+            int mti = Mti(r);
+            uint[] mt = r.Mt;
+            return mti + ":" + (mt[(mti + 623) % 624]).ToString("x8");
+        }
+
+        public static string TakeStateLog() => StateLog.ToString();
+
         [HarmonyPatch(typeof(DXGame), "UpdateEntityIsolated")]
         private static class CurrentEntityPatch
         {
             [HarmonyPrefix]
-            private static void Prefix(DXEntity entity) => _currentEntity = entity;
+            private static void Prefix(DXEntity entity, out string __state)
+            {
+                _currentEntity = entity;
+                __state = Tracing ? RngStates() : null;
+            }
 
             [HarmonyFinalizer]
-            private static void Finalizer() => _currentEntity = null;
+            private static void Finalizer(DXEntity entity, string __state)
+            {
+                _currentEntity = null;
+                if (__state == null) return;
+                string after = RngStates();
+                if (after == __state) return;
+                StateLog.Append(DeterminismTest.CurrentRecorder.Tick + 1).Append(',')
+                        .Append(entity.Template?.Name ?? entity.GetType().Name).Append('#').Append(entity.ID).Append(',')
+                        .Append(after).AppendLine();
+            }
+        }
+
+        /// <summary>behaviour|global|scene generator positions.</summary>
+        private static string RngStates() =>
+            RngState(DXBehaviour<ZX.Behaviours.BData>._GlobalRandom) + "|" + RngState(_random) + "|" + RngState(_scene);
+
+        private static bool Tracing
+        {
+            get
+            {
+                if (_traceTicks <= 0 || !Enabled || !DXGame.IsIADeterministic) return false;
+                StateRecorder recorder = DeterminismTest.CurrentRecorder;
+                return recorder != null && !recorder.Finished && recorder.Tick + 1 <= _traceTicks;
+            }
         }
 
         /// <summary>Trace the first N ticks of the current recording.</summary>
@@ -69,6 +110,8 @@ namespace TABMultiplayer.Determinism
         {
             TraceLog.Clear();
             TraceLog.AppendLine("tick,kind,entity,caller,callerOfCaller");
+            StateLog.Clear();
+            StateLog.AppendLine("tick,entity,behaviour|global|scene (mti:lastWord after the entity's update)");
             _traceTicks = ticks;
         }
 

@@ -126,7 +126,11 @@ namespace TABMultiplayer.Determinism
             Directory.CreateDirectory(_dir);
             File.WriteAllText(Path.Combine(_dir, "ticks.csv"), _ticks.ToString());
             File.WriteAllText(Path.Combine(_dir, "dumps.csv"), _dumps.ToString());
-            if (SimRandom.Enabled) File.WriteAllText(Path.Combine(_dir, "random-calls.csv"), SimRandom.TakeTrace());
+            if (SimRandom.Enabled)
+            {
+                File.WriteAllText(Path.Combine(_dir, "random-calls.csv"), SimRandom.TakeTrace());
+                File.WriteAllText(Path.Combine(_dir, "rng-states.csv"), SimRandom.TakeStateLog());
+            }
         }
 
         public void Finish(string reason)
