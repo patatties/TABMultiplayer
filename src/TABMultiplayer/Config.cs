@@ -25,6 +25,47 @@ namespace TABMultiplayer
         /// <summary>Pause the game when recording finishes.</summary>
         public bool PauseWhenDone { get; private set; } = true;
 
+        /// <summary>
+        /// Optional list like "SP,SP,MP,MP": each level load takes the next entry (progress kept in
+        /// ModeSequence.state). When the list is used up, DeterministicMode applies again.
+        /// </summary>
+        public string ModeSequence { get; private set; } = "";
+
+        /// <summary>Which entry of ModeSequence this load used (1-based), 0 if none.</summary>
+        public int SequenceStep { get; private set; }
+
+        /// <summary>
+        /// Takes the next ModeSequence entry, if any, and overrides DeterministicMode with it.
+        /// Call once per level load.
+        /// </summary>
+        public void AdvanceSequence(string modPath)
+        {
+            string[] steps = ModeSequence.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (steps.Length == 0) return;
+
+            string statePath = Path.Combine(modPath, "ModeSequence.state");
+            string signature = string.Join(",", steps).ToUpperInvariant();
+            int done = 0;
+            try
+            {
+                // Format: "<sequence>|<steps done>". A changed sequence restarts from the beginning.
+                if (File.Exists(statePath))
+                {
+                    string[] parts = File.ReadAllText(statePath).Trim().Split('|');
+                    if (parts.Length == 2 && parts[0] == signature) int.TryParse(parts[1], out done);
+                }
+                if (done >= steps.Length) return;
+
+                DeterministicMode = steps[done].Trim().Equals("MP", StringComparison.OrdinalIgnoreCase);
+                SequenceStep = done + 1;
+                File.WriteAllText(statePath, signature + "|" + (done + 1));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Could not update " + statePath, ex);
+            }
+        }
+
         private const string DefaultFile =
 @"# TABMultiplayer settings. Re-read every time a level/savegame loads.
 
@@ -39,6 +80,10 @@ DumpEvery = 30
 
 # Pause the game when the recording is finished
 PauseWhenDone = true
+
+# Optional: each level load takes the next mode from this list, e.g. SP,SP,MP,MP.
+# Progress is kept in ModeSequence.state (delete it to start over). Empty = use DeterministicMode.
+ModeSequence =
 ";
 
         public static Config Load(string modPath)
@@ -64,6 +109,7 @@ PauseWhenDone = true
                 config.RecordTicks = GetInt(values, "RecordTicks", config.RecordTicks);
                 config.DumpEvery = GetInt(values, "DumpEvery", config.DumpEvery);
                 config.PauseWhenDone = GetBool(values, "PauseWhenDone", config.PauseWhenDone);
+                if (values.TryGetValue("ModeSequence", out var seq)) config.ModeSequence = seq;
             }
             catch (Exception ex)
             {
@@ -73,7 +119,8 @@ PauseWhenDone = true
         }
 
         public override string ToString() =>
-            $"DeterministicMode={DeterministicMode}, RecordTicks={RecordTicks}, DumpEvery={DumpEvery}, PauseWhenDone={PauseWhenDone}";
+            $"DeterministicMode={DeterministicMode}, RecordTicks={RecordTicks}, DumpEvery={DumpEvery}, PauseWhenDone={PauseWhenDone}"
+            + (SequenceStep > 0 ? $", ModeSequence={ModeSequence} (step {SequenceStep})" : "");
 
         private static bool GetBool(Dictionary<string, string> v, string key, bool fallback) =>
             v.TryGetValue(key, out var s) && bool.TryParse(s, out var b) ? b : fallback;

@@ -109,6 +109,14 @@ namespace TABMultiplayer.Determinism
             }
 
             if (_tick >= _recordTicks) Finish("completed " + _tick + " ticks");
+            else if (_tick % 300 == 0) Write(); // every 10 s game time, so a crash or a lost game still leaves data
+        }
+
+        private void Write()
+        {
+            Directory.CreateDirectory(_dir);
+            File.WriteAllText(Path.Combine(_dir, "ticks.csv"), _ticks.ToString());
+            File.WriteAllText(Path.Combine(_dir, "dumps.csv"), _dumps.ToString());
         }
 
         public void Finish(string reason)
@@ -117,10 +125,8 @@ namespace TABMultiplayer.Determinism
             _finished = true;
             try
             {
-                Directory.CreateDirectory(_dir);
-                File.WriteAllText(Path.Combine(_dir, "ticks.csv"), _ticks.ToString());
-                File.WriteAllText(Path.Combine(_dir, "dumps.csv"), _dumps.ToString());
-                Log.Info("Recording finished (" + reason + "): " + _dir);
+                Write();
+                Log.Info("Recording finished after " + _tick + " ticks (" + reason + "): " + _dir);
             }
             catch (Exception ex)
             {

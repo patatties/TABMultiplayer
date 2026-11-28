@@ -30,6 +30,10 @@ namespace TABMultiplayer.Determinism
                 _recorder = null;
 
                 _config = Config.Load(ModEntry.Mod.ModPath);
+                if (ZXGame.get_Current()?.LoadingSaveGame == true)
+                {
+                    _config.AdvanceSequence(ModEntry.Mod.ModPath); // only savegame loads count as test runs
+                }
                 ZXGame.set_PlayerMode(_config.DeterministicMode
                     ? ZXGame.ZXPlayerModeType.Multiplayer
                     : ZXGame.ZXPlayerModeType.Singleplayer);
@@ -66,6 +70,25 @@ namespace TABMultiplayer.Determinism
             catch (Exception ex)
             {
                 Log.Error("LoadLevel postfix failed", ex);
+            }
+        }
+
+        /// <summary>Leaving the level (lost, won, back to menu): write what we have.</summary>
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.UnLoadLevel))]
+        private static class UnLoadLevelPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix()
+            {
+                try
+                {
+                    _recorder?.Finish("level unloaded");
+                    _recorder = null;
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("UnLoadLevel prefix failed", ex);
+                }
             }
         }
 
