@@ -41,6 +41,7 @@
     <Reference Include="DXVision"><HintPath>$(TabRefs)\dxvision.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="DXPlatform_Desktop"><HintPath>$(TabRefs)\dxplatform_desktop.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(TabRefs)\0harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ICSharpCode.SharpZipLib"><HintPath>$(TabRefs)\icsharpcode.sharpziplib.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Steamworks.NET"><HintPath>$(TabRefs)\steamworks.net.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
