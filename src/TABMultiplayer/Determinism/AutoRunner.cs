@@ -195,7 +195,7 @@ namespace TABMultiplayer.Determinism
 
         // Camera test: the simulation must not depend on what is on screen (every player has a different camera).
         private static readonly Stopwatch CameraTimer = Stopwatch.StartNew();
-        private static readonly Random CameraRandom = new Random(); // UI only, deliberately not seeded
+        private static readonly Random CameraRandom = new Random(4242); // UI only; fixed sequence so camera runs are reproducible
         public static int CameraMoves;
 
         private static void WanderCamera()
