@@ -33,6 +33,33 @@ namespace TABMultiplayer.Determinism
         private static readonly AccessTools.FieldRef<DXPhysicBody, int> BodyIndex =
             AccessTools.FieldRefAccess<DXPhysicBody, int>("_Index");
 
+        private static readonly Action FinishPhysics =
+            AccessTools.MethodDelegate<Action>(AccessTools.Method(typeof(DXPhysicWorld), "FinishPhysics"));
+
+        /// <summary>
+        /// Re-create every entity's native physics body in ID order. Native queries (nearest body, bodies in an
+        /// area, ray casts) return results in the native space's internal order, which follows creation order,
+        /// which follows the (varying) load order. Bodies are created fresh on load anyway (no velocity yet,
+        /// game paused), so re-creating them only changes that internal order.
+        /// DXEntity.CreateBody queues the work on DXPhysicWorld's post-method queue; run the queue right away
+        /// so the first tick already sees the new bodies.
+        /// </summary>
+        public static int RebuildBodies(List<DXEntity> entitiesSortedById)
+        {
+            int n = 0;
+            foreach (DXEntity e in entitiesSortedById)
+            {
+                if (e == null || e.Disposed || e.Body == null || e.Body.Handle == IntPtr.Zero) continue;
+                e.CreateBody(); // disposes the old body, creates a new one (queued)
+                n++;
+            }
+            lock (DXPhysicWorld.Sync)
+            {
+                FinishPhysics(); // PostMethods.ExecuteAll()
+            }
+            return n;
+        }
+
         /// <summary>Sort DXPhysicWorld.Bodies by entity ID (it is filled in load order) and fix the _Index hints.</summary>
         public static int SortBodies()
         {
