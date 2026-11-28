@@ -135,7 +135,11 @@ namespace TABMultiplayer.Determinism
                 File.WriteAllText(Path.Combine(_dir, "bodies-first-step.csv"), PhysicsProbe.TakeFirstBodies());
                 File.WriteAllText(Path.Combine(_dir, "bodies-detail.csv"), PhysicsProbe.TakeDetail());
                 File.WriteAllText(Path.Combine(_dir, "inputs.csv"), InputCapture.TakeRecorded());
-                if (EntityProbe.EntityId != 0) File.WriteAllText(Path.Combine(_dir, "entity-trace.csv"), EntityProbe.Take());
+                if (EntityProbe.EntityId != 0)
+                {
+                    File.WriteAllText(Path.Combine(_dir, "entity-trace.csv"), EntityProbe.Take());
+                    File.WriteAllText(Path.Combine(_dir, "entities-at-probe-start.csv"), EntityProbe.TakeAllEntities());
+                }
             }
         }
 

@@ -25,14 +25,34 @@ namespace TABMultiplayer.Determinism
         {
             EntityId = id;
             Lines.Clear();
+            AllEntities.Clear();
         }
 
         public static string Take() => Lines.ToString();
+
+        private static readonly StringBuilder AllEntities = new StringBuilder(1 << 20);
+
+        public static string TakeAllEntities() => AllEntities.ToString();
+
+        /// <summary>List every entity at the given tick (template, id, type, has life, list index), once.</summary>
+        public static void ListAllEntitiesOnce(int tick)
+        {
+            if (AllEntities.Length > 0 || tick != SimRandom.ProbeFrom + 1) return;
+            AllEntities.AppendLine("index,template,id,type,life");
+            int i = 0;
+            foreach (DXEntity e in DXGame.Current.Entities)
+            {
+                if (e == null) { i++; continue; }
+                AllEntities.Append(i++).Append(',').Append(e.Template?.Name ?? "(none)").Append(',').Append(e.ID).Append(',')
+                           .Append(e.GetType().Name).Append(',').Append(e.GetComponent<CLife>() != null ? 1 : 0).AppendLine();
+            }
+        }
 
         /// <summary>Called at the end of every tick (recorder).</summary>
         public static void OnTickEnd(int tick)
         {
             if (EntityId == 0 || !SimRandom.InProbeWindow(tick, WindowTicks)) return;
+            ListAllEntitiesOnce(tick);
             DXEntity e = DXGame.Current?.GetEntityByID(EntityId);
             if (e == null)
             {
