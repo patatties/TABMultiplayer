@@ -133,7 +133,7 @@ namespace TABMultiplayer.Determinism
             {
                 Write();
                 Log.Info("Recording finished after " + _tick + " ticks (" + reason + "): " + _dir
-                         + (SimRandom.Enabled ? $" | seeded random calls={SimRandom.RandomCalls}, seeded IDs={SimRandom.IdCalls}" : "")
+                         + (SimRandom.Enabled ? $" | seeded random calls={SimRandom.RandomCalls}, seeded IDs={SimRandom.IdCalls}, seeded scene random={SimRandom.SceneCalls}" : "")
                          + (DeterministicClock.Enabled ? $" | own clock ticks={DeterministicClock.Ticks}" : ""));
             }
             catch (Exception ex)

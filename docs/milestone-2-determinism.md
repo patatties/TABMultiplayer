@@ -106,3 +106,16 @@ physics strictly after logic.
 
 Round 4: before the first tick, sort `_Entities` by ID (and update `_Index`), re-insert the per-type sets in
 ID order, and set the behaviour seed.
+
+## Milestone 3, round 4 (2026-11-28): + sorted entity lists and behaviour seed
+
+- **Ticks 1-11 are bit-for-bit identical**, including list order and IDs.
+- Tick 12: 2 Rangers differ in angle (18 degrees = one fixed angle step). At tick 30 still 3 soldiers; at tick 60 about 38 entities,
+  at tick 120 about 640 (zombies), at tick 900 about 2,840.
+- Still open:
+  - `DXLinq.RandomElement()` uses `DXScene.GlobalRandom` (a static field, 18 direct uses + 20 calls);
+  - `DXWorldGrid._EntitiesAtCell` per-cell lists are in load order (neighbour and target queries);
+  - possibly the order of bodies in the native physics space (`Space_GetBodiesInRadius` etc.).
+
+Round 5: `SceneRandomPatcher` transpiles every read of `DXScene.GlobalRandom` and every `RandomElement()` call to
+`SimRandom.SceneRandom()`; grid cell lists are sorted by ID before the first tick.

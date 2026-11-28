@@ -36,6 +36,7 @@ namespace TABMultiplayer
                 Log.Info("Config: " + config);
                 Determinism.SaveRestorer.RestoreIfConfigured(mod.ModPath, config);
                 Harmony.PatchAll(Assembly.GetExecutingAssembly());
+                Determinism.SceneRandomPatcher.Apply(Harmony, typeof(DXVision.DXScene).Assembly, typeof(ZX.ZXGame).Assembly);
                 Log.Info("Harmony patched methods: " + string.Join(", ",
                     Harmony.GetPatchedMethods().Select(m => m.DeclaringType?.Name + "." + m.Name)));
             }

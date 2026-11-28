@@ -27,10 +27,20 @@ namespace TABMultiplayer.Determinism
 
         private static DXRandom _random;
         private static DXRandom _ids;
+        private static DXRandom _scene;
 
         public static bool Enabled { get; private set; }
         public static long RandomCalls;
         public static long IdCalls;
+        public static long SceneCalls;
+
+        /// <summary>Replacement for reads of DXScene.GlobalRandom (wired in by SceneRandomPatcher).</summary>
+        public static DXRandom SceneRandom()
+        {
+            if (!OnLogicTick) return DXScene.GlobalRandom;
+            SceneCalls++;
+            return _scene;
+        }
 
         /// <summary>Call on level load. Both peers must use the same seed.</summary>
         public static void Reset(bool enabled, int seed)
@@ -38,8 +48,10 @@ namespace TABMultiplayer.Determinism
             Enabled = enabled;
             _random = new DXRandom(seed);
             _ids = new DXRandom(seed ^ 0x5bd1e995);
+            _scene = new DXRandom(seed ^ 0x2545f491);
             Interlocked.Exchange(ref RandomCalls, 0);
             Interlocked.Exchange(ref IdCalls, 0);
+            Interlocked.Exchange(ref SceneCalls, 0);
         }
 
         private static bool OnLogicTick =>

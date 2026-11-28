@@ -49,6 +49,9 @@ namespace TABMultiplayer.Determinism
         private static readonly AccessTools.FieldRef<DXGame, Dictionary<Type, HashSet<DXComponent>>> ComponentsPerType =
             AccessTools.FieldRefAccess<DXGame, Dictionary<Type, HashSet<DXComponent>>>("_ComponentsPerType");
 
+        private static readonly AccessTools.FieldRef<List<DXEntity>[,]> EntitiesAtCell =
+            AccessTools.StaticFieldRefAccess<List<DXEntity>[,]>(AccessTools.Field(typeof(DXWorldGrid), "_EntitiesAtCell"));
+
         private static readonly Stopwatch RealTime = Stopwatch.StartNew();
         private static double _lastFrameMs;
         private static double _backlogMs;
@@ -102,9 +105,22 @@ namespace TABMultiplayer.Determinism
                     sets++;
                 }
 
+                // Per-cell entity lists of the world grid (neighbour/target queries) are filled in load order too.
+                int cells = 0;
+                List<DXEntity>[,] grid = EntitiesAtCell();
+                if (grid != null)
+                {
+                    foreach (List<DXEntity> cell in grid)
+                    {
+                        if (cell == null || cell.Count < 2) continue;
+                        cell.Sort((a, b) => (a?.ID ?? 0).CompareTo(b?.ID ?? 0));
+                        cells++;
+                    }
+                }
+
                 DXBehaviour<BData>.Seed = _seed;
-                Log.Info("DeterministicClock: sorted " + list.Count + " entities and " + sets
-                         + " per-type sets by ID, behaviour seed = " + _seed);
+                Log.Info("DeterministicClock: sorted " + list.Count + " entities, " + sets
+                         + " per-type sets and " + cells + " grid cells by ID, behaviour seed = " + _seed);
             }
         }
 
