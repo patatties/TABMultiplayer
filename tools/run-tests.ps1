@@ -29,6 +29,15 @@ Add-Type -Namespace TabMp -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 '@
 $script:nudges = 0
+
+# Progress notes also go to a log file, so a monitor can follow the run live.
+$progressLog = Join-Path $mod "run-tests.progress.log"
+Set-Content -Path $progressLog -Value "" -Encoding utf8
+function Write-Note([string]$msg) {
+    $line = "{0:HH:mm:ss} {1}" -f (Get-Date), $msg
+    Write-Host $line
+    Add-Content -Path $progressLog -Value $line -Encoding utf8
+}
 function Send-Nudge {
     foreach ($p in Get-GameProcesses) {
         $h = $p.MainWindowHandle
@@ -91,27 +100,58 @@ for ($i = 1; $i -le $Runs; $i++) {
         }
     }
 
-    Write-Host "== Batch $i/${Runs}: starting $Parallel instance(s)"
+    $batchStart = Get-Date
+    Write-Note "== Batch $i/${Runs}: starting $Parallel instance(s)"
     for ($k = 1; $k -le $Parallel; $k++) {
         Start-GameInstance $k
         Write-Host "   instance $k started"
         if ($k -lt $Parallel) { Start-Sleep -Seconds 10 } # stagger: loader start-up writes shared files
     }
 
+    # Watch: every second read each instance's heartbeat ("<state>,<tick>", rewritten every 0.5 s by the mod
+    # from the frame). No heartbeat or no tick progress for 2 s -> nudge; for 5 s -> report a STALL.
     $deadline = (Get-Date).AddSeconds($RunTimeoutSec)
+    $watch = @{}
+    $lastReport = Get-Date
     while ((Get-GameProcesses).Count -gt 0) {
         if ((Get-Date) -gt $deadline) {
-            Write-Warning "Batch $i did not finish within $RunTimeoutSec s; closing the windows"
+            Write-Note "TIMEOUT batch $i did not finish within $RunTimeoutSec s; closing the windows"
             foreach ($p in Get-GameProcesses) { $p.CloseMainWindow() | Out-Null }
             Start-Sleep -Seconds 30
             foreach ($p in Get-GameProcesses) { $p.Kill() }
             break
         }
-        Start-Sleep -Seconds 4
-        Send-Nudge
+        Start-Sleep -Seconds 1
+        $now = Get-Date
+        foreach ($hb in Get-ChildItem $mod -Filter "heartbeat*.txt" -ErrorAction SilentlyContinue) {
+            if ($hb.LastWriteTime -lt $batchStart) { continue } # from an earlier batch
+            $text = (Get-Content $hb.FullName -ErrorAction SilentlyContinue) -join ""
+            $state, $tick = $text -split ","
+            $key = $hb.Name
+            if (-not $watch.ContainsKey($key)) { $watch[$key] = @{ Tick = $tick; Since = $now; Stalled = $false } }
+            $w = $watch[$key]
+            $fresh = ($now - $hb.LastWriteTime).TotalSeconds -lt 2
+            $progressing = $fresh -and ($state -ne "Running" -or $tick -ne $w.Tick)
+            if ($progressing) {
+                if ($w.Stalled) { Write-Note ("RECOVERED {0} after {1:N0} s (state {2}, tick {3})" -f $key, ($now - $w.Since).TotalSeconds, $state, $tick) }
+                $w.Tick = $tick; $w.Since = $now; $w.Stalled = $false
+                continue
+            }
+            $stuck = ($now - $w.Since).TotalSeconds
+            if ($stuck -ge 2) { Send-Nudge }
+            if ($stuck -ge 5 -and -not $w.Stalled) {
+                $w.Stalled = $true
+                Write-Note ("STALL {0}: no progress for {1:N0} s (state {2}, tick {3}, heartbeat age {4:N1} s)" -f $key, $stuck, $state, $tick, ($now - $hb.LastWriteTime).TotalSeconds)
+            }
+        }
+        if (($now - $lastReport).TotalSeconds -ge 10) {
+            $lastReport = $now
+            $summary = ($watch.Keys | Sort-Object | ForEach-Object { "$_ tick $($watch[$_].Tick)" }) -join "; "
+            if ($summary) { Write-Note "progress: $summary" }
+        }
     }
-    $elapsed = [int]((Get-Date) - $deadline.AddSeconds(-$RunTimeoutSec)).TotalSeconds
-    Write-Host "   batch took $elapsed s ($($script:nudges) watchdog nudges so far)"
+    $elapsed = [int]((Get-Date) - $batchStart).TotalSeconds
+    Write-Note "batch $i took $elapsed s ($($script:nudges) watchdog nudges so far)"
     Get-ChildItem $mod -Filter "TABMultiplayer*.log" | ForEach-Object {
         $name = $_.Name
         Get-Content $_.FullName | Select-String 'instance|AutoRun|finished|ERROR' | ForEach-Object { "   [$name] " + $_.Line }

@@ -51,6 +51,27 @@ namespace TABMultiplayer.Determinism
 
         private static long _lastFrameTicks;
 
+        // ---- Heartbeat for tools\run-tests.ps1: "<state>,<recorded ticks>" every 0.5 s, written from the frame.
+        // If frames stop, the heartbeat stops too, so the script can detect a stalled run within seconds.
+        private static readonly Stopwatch HeartbeatTimer = Stopwatch.StartNew();
+
+        private static void WriteHeartbeat()
+        {
+            if (HeartbeatTimer.ElapsedMilliseconds < 500) return;
+            HeartbeatTimer.Restart();
+            try
+            {
+                int tick = DeterminismTest.CurrentRecorder?.Tick ?? -1;
+                System.IO.File.WriteAllText(
+                    System.IO.Path.Combine(ModEntry.Mod.ModPath, "heartbeat" + Instance.FileSuffix + ".txt"),
+                    _state + "," + tick);
+            }
+            catch
+            {
+                // best effort
+            }
+        }
+
         private static void StartRepaintPump()
         {
             var thread = new System.Threading.Thread(() =>
@@ -104,6 +125,7 @@ namespace TABMultiplayer.Determinism
             {
                 if (_state == State.Off || _state == State.Done) return;
                 System.Threading.Interlocked.Exchange(ref _lastFrameTicks, Stopwatch.GetTimestamp());
+                WriteHeartbeat();
                 try
                 {
                     Step(__instance);
