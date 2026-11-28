@@ -7,7 +7,7 @@ using HarmonyLib;
 namespace TABMultiplayer.Determinism
 {
     /// <summary>
-    /// Replaces every read of a static field (ldsfld) in the game and engine assemblies with a call to a
+    /// Replaces every read of a field (ldsfld, or ldfld with the instance as the getter's argument) in the game and engine assemblies with a call to a
     /// replacement getter, using a transpiler on each method that reads it. Used for static fields that
     /// simulation code reads but that must look different inside the simulation (a getter patch can't
     /// intercept a field).
@@ -61,7 +61,7 @@ namespace TABMultiplayer.Determinism
         {
             foreach (CodeInstruction ins in instructions)
             {
-                if (ins.opcode == OpCodes.Ldsfld && ins.operand is FieldInfo f && Replacements.TryGetValue(f, out MethodInfo getter))
+                if ((ins.opcode == OpCodes.Ldsfld || ins.opcode == OpCodes.Ldfld) && ins.operand is FieldInfo f && Replacements.TryGetValue(f, out MethodInfo getter))
                 {
                     yield return new CodeInstruction(OpCodes.Call, getter).MoveLabelsFrom(ins).MoveBlocksFrom(ins);
                     continue;
@@ -79,7 +79,7 @@ namespace TABMultiplayer.Determinism
             Module module = method.Module;
             for (int i = 0; i + 4 < il.Length; i++)
             {
-                if (il[i] != 0x7E) continue; // ldsfld
+                if (il[i] != 0x7E && il[i] != 0x7B) continue; // ldsfld, ldfld
                 try
                 {
                     if (module.ResolveField(BitConverter.ToInt32(il, i + 1)) == field) return true;
@@ -120,5 +120,20 @@ namespace TABMultiplayer.Determinism
         }
 
         private static bool[,] DDXVisibleCells() => DXVision.DXWorldGrid.VisibleCells;
+    }
+
+    /// <summary>
+    /// Animation phase seen by simulation code. CMovable scales the movement force of shuffling units (zombies)
+    /// with CSprite._CurrentFactorFrame, the phase of the walk animation. CSprite computes it only in its render
+    /// update (OnUpdateSceneObjectParallel), and only for entities on screen, so off-screen units moved
+    /// differently depending on the camera. Inside the simulation it is computed fresh with the same formula.
+    /// </summary>
+    internal static class SimSprite
+    {
+        public static float CurrentFactorFrame(ZX.Components.CSprite sprite)
+        {
+            if (sprite == null || !SimRandom.InSimulation) return sprite._CurrentFactorFrame;
+            return sprite._CurrentAnimation.GetFactorFrame(DXVision.DXGame.Current.GameTimeInt - sprite.TimeAnimationStart);
+        }
     }
 }
