@@ -61,6 +61,14 @@ namespace TABMultiplayer
                     AccessTools.Method(typeof(Determinism.SimSprite), nameof(Determinism.SimSprite.CurrentFactorFrame)),
                     typeof(ZX.Components.CSprite), // it computes the field itself
                     typeof(ZX.ZXGame).Assembly);
+                Determinism.FieldReadPatcher.Apply(Harmony,
+                    AccessTools.Field(typeof(DXVision.DXObject), nameof(DXVision.DXObject.IsPixelAreaVisible)),
+                    AccessTools.Method(typeof(Determinism.SimVisibility), nameof(Determinism.SimVisibility.IsPixelAreaVisible)),
+                    typeof(DXVision.DXObject), typeof(ZX.ZXGame).Assembly);
+                Determinism.FieldReadPatcher.Apply(Harmony,
+                    AccessTools.Field(typeof(DXVision.DXObject), nameof(DXVision.DXObject.SkipRenderingInNextFrame)),
+                    AccessTools.Method(typeof(Determinism.SimVisibility), nameof(Determinism.SimVisibility.SkipRenderingInNextFrame)),
+                    typeof(DXVision.DXObject), typeof(ZX.ZXGame).Assembly);
                 Log.Info("Harmony patched methods: " + string.Join(", ",
                     Harmony.GetPatchedMethods().Select(m => m.DeclaringType?.Name + "." + m.Name)));
             }

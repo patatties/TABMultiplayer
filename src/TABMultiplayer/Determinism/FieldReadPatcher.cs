@@ -120,6 +120,12 @@ namespace TABMultiplayer.Determinism
         }
 
         private static bool[,] DDXVisibleCells() => DXVision.DXWorldGrid.VisibleCells;
+
+        /// <summary>DXObject.IsPixelAreaVisible (on screen) inside the simulation: always true (blood/death effects, fire, ...).</summary>
+        public static bool IsPixelAreaVisible(DXVision.DXObject o) => SimRandom.InSimulation || o.IsPixelAreaVisible;
+
+        /// <summary>DXObject.SkipRenderingInNextFrame (off screen) inside the simulation: always false.</summary>
+        public static bool SkipRenderingInNextFrame(DXVision.DXObject o) => !SimRandom.InSimulation && o.SkipRenderingInNextFrame;
     }
 
     /// <summary>
