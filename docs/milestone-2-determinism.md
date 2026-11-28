@@ -171,3 +171,11 @@ the first input: **the simulation depended on the camera**.
 Result: static vs moving camera identical up to tick 879 of 900 (was 5); two moving-camera runs identical for 900 ticks.
 Remaining: one behaviour decision of a zombie at tick 877 differs (not a random draw); still to find.
 Also found: the round-7 body rebuild never matched a body (removed); native mass/type/mask getters crash for some bodies.
+
+Two more camera dependences, found with `EntityProbe` (all fields of one entity per tick; `TraceEntity` in the ini):
+- `CSprite.CheckIfIsBeingPulled` (a pushed unit switches to its walk animation and `MovementMode = Walk`) runs in the
+  sprite's render update, i.e. only on screen. It now runs for all sprites that can be pulled before each tick; the render call is skipped.
+- (Harmless differences ruled out: wheat entities created via `InvokeOnFinishFrame` get unseeded IDs, which shifts list
+  indices but does not affect the simulation; the raw render field `_CurrentFactorFrame`.)
+
+**Result (round 23): static camera and two different moving-camera paths, 3 of 3 runs bit-identical for 1,800 ticks.**
