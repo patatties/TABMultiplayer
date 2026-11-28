@@ -42,6 +42,7 @@ namespace TABMultiplayer.Determinism
                 DeterministicClock.Reset(_config.DeterministicMode && _config.OwnClock, seed: 12345);
                 SimRandom.StartTrace(60);
                 SimScheduler.Reset();
+                PhysicsProbe.Reset();
 
                 // Object pool: whether DXPool.New returns a recycled object depends on when objects were freed,
                 // which happens after rendering (frame timing). Recycled and fresh projectiles reach the scene

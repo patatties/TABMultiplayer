@@ -1,0 +1,81 @@
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Text;
+using DXVision;
+using HarmonyLib;
+
+namespace TABMultiplayer.Determinism
+{
+    /// <summary>
+    /// Diagnostic: hash of every body's native position and velocity right before and right after
+    /// DXPhysicWorld.Step (the native Space_Step). Comparing two runs tells whether a divergence comes in
+    /// through the inputs (pre-step hash differs) or from the native engine itself (pre equal, post differs).
+    /// Only during the traced ticks of a recording.
+    /// </summary>
+    [HarmonyPatch(typeof(DXPhysicWorld), nameof(DXPhysicWorld.Step))]
+    internal static class PhysicsProbe
+    {
+        private static readonly StringBuilder Lines = new StringBuilder(1 << 14);
+        private const int MaxTicks = 300;
+
+        public static void Reset()
+        {
+            Lines.Clear();
+            Lines.AppendLine("tick,bodies,preHash,postHash");
+        }
+
+        public static string Take() => Lines.ToString();
+
+        private static bool Active
+        {
+            get
+            {
+                if (!SequentialPhysics.InPhysicsStep) return false;
+                StateRecorder r = DeterminismTest.CurrentRecorder;
+                return r != null && !r.Finished && r.Tick < MaxTicks;
+            }
+        }
+
+        [HarmonyPrefix]
+        private static void Prefix(out ulong __state)
+        {
+            __state = Active ? Hash() : 0;
+        }
+
+        [HarmonyPostfix]
+        private static void Postfix(ulong __state)
+        {
+            if (__state == 0) return;
+            Lines.Append(DeterminismTest.CurrentRecorder.Tick).Append(',')
+                 .Append(DXPhysicWorld.Bodies?.Count ?? 0).Append(',')
+                 .Append(__state.ToString("x16")).Append(',')
+                 .Append(Hash().ToString("x16")).AppendLine();
+        }
+
+        private static ulong Hash()
+        {
+            ulong h = 14695981039346656037UL;
+            var bodies = DXPhysicWorld.Bodies;
+            if (bodies == null) return h;
+            for (int i = 0; i < bodies.Count; i++)
+            {
+                DXPhysicBody b = bodies[i];
+                if (b == null || b.Handle == IntPtr.Zero) continue;
+                PointF p = b.PhysicPosition;
+                PointF v = b.PhysicVelocity;
+                h = Mix(h, (ulong)(b.GameEntity?.ID ?? 0));
+                h = Mix(h, Bits(p.X)); h = Mix(h, Bits(p.Y));
+                h = Mix(h, Bits(v.X)); h = Mix(h, Bits(v.Y));
+            }
+            return h;
+        }
+
+        private static ulong Mix(ulong h, ulong v) => (h ^ v) * 1099511628211UL;
+
+        [StructLayout(LayoutKind.Explicit)]
+        private struct F { [FieldOffset(0)] public float f; [FieldOffset(0)] public uint u; }
+
+        private static ulong Bits(float f) => new F { f = f }.u;
+    }
+}
