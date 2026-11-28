@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text;
@@ -192,10 +194,32 @@ namespace TABMultiplayer.Determinism
             if (_loadDepth > 0) _loadDepth--;
         }
 
+        // Presentation code called from the simulation (sound): every player hears something different (it depends
+        // on the camera), so it must not draw from the simulation's generators.
+        [ThreadStatic] private static int _presentationDepth;
+
+        [HarmonyPatch]
+        private static class SoundScopePatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods() =>
+                AccessTools.GetDeclaredMethods(typeof(ZX.Systems.SysSoundSystem))
+                    .Where(m => !m.IsAbstract && !m.IsGenericMethodDefinition && !m.IsConstructor && m.GetMethodBody() != null)
+                    .Cast<MethodBase>();
+
+            [HarmonyPrefix]
+            private static void Prefix() => _presentationDepth++;
+
+            [HarmonyFinalizer]
+            private static void Finalizer()
+            {
+                if (_presentationDepth > 0) _presentationDepth--;
+            }
+        }
+
         // Simulation code = the logic tick (UpdatingGameLogic + holding SyncLogic), the sequential physics
-        // step, or the level load (on the loading thread).
+        // step, or the level load (on the loading thread) - but not presentation code called from it.
         private static bool OnLogicTick =>
-            Enabled && DXGame.IsIADeterministic
+            Enabled && DXGame.IsIADeterministic && _presentationDepth == 0
             && ((UpdatingGameLogic() && Monitor.IsEntered(DXGame.SyncLogic)) || SequentialPhysics.InPhysicsStep || _loadDepth > 0);
 
         [HarmonyPatch(typeof(DXRandom), nameof(DXRandom.Global), MethodType.Getter)]
