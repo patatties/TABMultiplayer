@@ -17,6 +17,9 @@ namespace TABMultiplayer.Determinism
     {
         private static StateRecorder _recorder;
 
+        /// <summary>Settings of the current level load.</summary>
+        internal static Config CurrentConfig => _config;
+
         /// <summary>The run of the current level (stays set after it finished, until the level unloads).</summary>
         internal static StateRecorder CurrentRecorder => _recorder;
         private static DXGame _subscribedTo;

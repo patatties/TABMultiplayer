@@ -327,7 +327,7 @@ namespace TABMultiplayer.Determinism
 
             level._MouseWorldPosition = e.Mouse;
             level._MouseEntity = e.MouseEntity == 0 ? null : game.GetEntityByID(e.MouseEntity);
-            level._CurrentCommand = e.CommandId < 0 ? null : ZXGame.get_Current().GetCommandFromID(e.CommandId);
+            level._CurrentCommand = ResolveCommand(e.CommandId);
             level._WasCurrentCommandActivated = e.WasActivated;
             var target = new ZXCommandTarget(e.TargetPosition)
             {
@@ -373,6 +373,24 @@ namespace TABMultiplayer.Determinism
                 // A confirmation question pauses the game; the answer is a separate recorded event.
                 if (!wasPaused && game.Paused) game.Paused = false;
             }
+        }
+
+        /// <summary>
+        /// Command by ID (a hash of its type name, plus the entity type for build/train commands). Those per-entity
+        /// commands are not in ZXGame.Commands, so look at the selected units' available commands first.
+        /// </summary>
+        private static ZXCommand ResolveCommand(int id)
+        {
+            if (id == -1) return null;
+            foreach (CSelectable s in CSelectable.AllSelected.ToList())
+            {
+                var available = (s.Entity as ZXEntity)?.get_CCommandable()?.AvailableCommands;
+                ZXCommand c = available?.FirstOrDefault(x => x != null && x.ID == id);
+                if (c != null) return c;
+            }
+            ZXCommand global = ZXGame.get_Current().GetCommandFromID(id);
+            if (global == null) Log.Error("Replay: command " + id + " not found");
+            return global;
         }
 
         /// <summary>During replay, confirmation questions are not shown (the answer was recorded as its own event).</summary>

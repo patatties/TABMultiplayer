@@ -50,6 +50,9 @@ namespace TABMultiplayer
         /// <summary>True when ModeSequence is set and not all of its steps were used yet.</summary>
         public bool HasSequenceStepsLeft { get; private set; }
 
+        /// <summary>Test: AutoRun moves the camera to a random cell every second (ModeSequence entry MPCAM).</summary>
+        public bool CameraWander { get; private set; }
+
         /// <summary>Path of an inputs.csv to replay (milestone 4). Empty = no replay.</summary>
         public string ReplayInputs { get; private set; } = "";
 
@@ -95,7 +98,9 @@ namespace TABMultiplayer
                 int done = SequenceStepsDone(modPath);
                 if (done >= steps.Length) return;
 
-                DeterministicMode = steps[done].Trim().Equals("MP", StringComparison.OrdinalIgnoreCase);
+                string step = steps[done].Trim().ToUpperInvariant();
+                DeterministicMode = step == "MP" || step == "MPCAM";
+                CameraWander = step == "MPCAM"; // test: move the camera around during the run
                 SequenceStep = done + 1;
                 File.WriteAllText(statePath, signature + "|" + (done + 1));
             }

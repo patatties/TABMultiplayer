@@ -183,6 +183,7 @@ namespace TABMultiplayer.Determinism
                     if (recorder != null && !recorder.Finished)
                     {
                         Timer.Restart();
+                        WanderCamera();
                         return;
                     }
                     if (Timer.Elapsed.TotalSeconds < 1) return;
@@ -190,6 +191,22 @@ namespace TABMultiplayer.Determinism
                     Close();
                     return;
             }
+        }
+
+        // Camera test: the simulation must not depend on what is on screen (every player has a different camera).
+        private static readonly Stopwatch CameraTimer = Stopwatch.StartNew();
+        private static readonly Random CameraRandom = new Random(); // UI only, deliberately not seeded
+        public static int CameraMoves;
+
+        private static void WanderCamera()
+        {
+            if (DeterminismTest.CurrentConfig?.CameraWander != true || CameraTimer.ElapsedMilliseconds < 1000) return;
+            CameraTimer.Restart();
+            int n = DXWorldGrid.NCells;
+            if (n <= 0) return;
+            var cell = new System.Drawing.Point(CameraRandom.Next(n), CameraRandom.Next(n));
+            ZXSystem_GameLevel.get_Current()?.CenterCameraAtCell(cell, 20 + CameraRandom.Next(40));
+            CameraMoves++;
         }
 
         private static void Close()

@@ -51,6 +51,11 @@ namespace TABMultiplayer
                     }
                 }
                 Determinism.SceneRandomPatcher.Apply(Harmony, typeof(DXVision.DXScene).Assembly, typeof(ZX.ZXGame).Assembly);
+                Determinism.FieldReadPatcher.Apply(Harmony,
+                    AccessTools.Field(typeof(DXVision.DXWorldGrid), nameof(DXVision.DXWorldGrid.VisibleCells)),
+                    AccessTools.Method(typeof(Determinism.SimVisibility), nameof(Determinism.SimVisibility.VisibleCells)),
+                    typeof(DXVision.DXWorldGrid), // it maintains the field itself
+                    typeof(DXVision.DXScene).Assembly, typeof(ZX.ZXGame).Assembly);
                 Log.Info("Harmony patched methods: " + string.Join(", ",
                     Harmony.GetPatchedMethods().Select(m => m.DeclaringType?.Name + "." + m.Name)));
             }
