@@ -25,6 +25,9 @@ namespace TABMultiplayer
         /// <summary>In deterministic mode: seed DXRandom.Global and entity IDs on the logic tick (SimRandom).</summary>
         public bool SeedRandom { get; private set; } = true;
 
+        /// <summary>In deterministic mode: drive GameTime ourselves, one fixed tick per frame, physics after logic.</summary>
+        public bool OwnClock { get; private set; } = true;
+
         /// <summary>Pause the game when recording finishes.</summary>
         public bool PauseWhenDone { get; private set; } = true;
 
@@ -127,6 +130,7 @@ RestoreSaveOnStart =
                 config.DumpEvery = GetInt(values, "DumpEvery", config.DumpEvery);
                 config.PauseWhenDone = GetBool(values, "PauseWhenDone", config.PauseWhenDone);
                 config.SeedRandom = GetBool(values, "SeedRandom", config.SeedRandom);
+                config.OwnClock = GetBool(values, "OwnClock", config.OwnClock);
                 if (values.TryGetValue("ModeSequence", out var seq)) config.ModeSequence = seq;
                 if (values.TryGetValue("RestoreSaveOnStart", out var save)) config.RestoreSaveOnStart = save;
             }
@@ -138,7 +142,7 @@ RestoreSaveOnStart =
         }
 
         public override string ToString() =>
-            $"DeterministicMode={DeterministicMode}, SeedRandom={SeedRandom}, RecordTicks={RecordTicks}, DumpEvery={DumpEvery}, PauseWhenDone={PauseWhenDone}"
+            $"DeterministicMode={DeterministicMode}, SeedRandom={SeedRandom}, OwnClock={OwnClock}, RecordTicks={RecordTicks}, DumpEvery={DumpEvery}, PauseWhenDone={PauseWhenDone}"
             + (SequenceStep > 0 ? $", ModeSequence={ModeSequence} (step {SequenceStep})" : "");
 
         private static bool GetBool(Dictionary<string, string> v, string key, bool fallback) =>

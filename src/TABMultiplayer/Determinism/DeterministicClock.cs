@@ -1,0 +1,124 @@
+using System;
+using System.Diagnostics;
+using System.Threading;
+using DXVision;
+using HarmonyLib;
+
+namespace TABMultiplayer.Determinism
+{
+    /// <summary>
+    /// Own simulation clock for deterministic mode (milestone 3, round 3). This is the core of lockstep:
+    /// later the network decides when the next tick may run.
+    ///
+    /// Vanilla: a background task advances DXGame.GameTime in 4 ms wall-clock steps (with a load-
+    /// dependent factor), a physics thread steps physics when GameTime crosses 83.33 ms, and the logic
+    /// task runs ticks while GameTime >= LastGameTimeIAUpdate + 33.33. So the GameTime that logic and
+    /// physics interpolation (DXPhysicBody.InterpolatedPosition, DXPhysicWorld.TimeBodyPosition) see
+    /// depends on timing, and physics overlaps with the logic tick.
+    ///
+    /// Here, when DXGame.IsIADeterministic and OwnClock are on:
+    ///  - LoadPhysics does not start the clock task or the physics thread;
+    ///  - each frame (DXGame.SetCamera) GameTime moves to exactly LastGameTimeIAUpdate + one tick,
+    ///    at most one tick per frame, paced by real time x GameSpeed;
+    ///  - UpdatePhysics (already called from the frame in deterministic mode) first waits for the
+    ///    logic tick, so physics never overlaps logic.
+    /// </summary>
+    internal static class DeterministicClock
+    {
+        // Same constant (and therefore same floating-point sum) as DXGame.UpdateGameLogic.
+        private const double TickMs = 33.333333333333336;
+        private const double MaxBacklogMs = 200;
+
+        private static readonly Action<DXGame> WaitForGameLogic =
+            AccessTools.MethodDelegate<Action<DXGame>>(AccessTools.Method(typeof(DXGame), "WaitForGameLogic"));
+
+        private static readonly AccessTools.FieldRef<DXGame, Thread> PhysicsThread =
+            AccessTools.FieldRefAccess<DXGame, Thread>("_ThreadPhysic");
+
+        private static readonly Stopwatch RealTime = Stopwatch.StartNew();
+        private static double _lastFrameMs;
+        private static double _backlogMs;
+
+        public static bool Enabled { get; private set; }
+        public static long Ticks;
+
+        public static void Reset(bool enabled)
+        {
+            Enabled = enabled;
+            _backlogMs = 0;
+            _lastFrameMs = RealTime.Elapsed.TotalMilliseconds;
+            Interlocked.Exchange(ref Ticks, 0);
+        }
+
+        private static bool Active => Enabled && DXGame.IsIADeterministic && !DXGame.IsInDesigner;
+
+        [HarmonyPatch(typeof(DXGame), nameof(DXGame.LoadPhysics))]
+        private static class LoadPhysicsPatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix()
+            {
+                if (!Active) return true;
+                Log.Info("DeterministicClock: not starting the game-time task and physics thread");
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(DXGame), "SetCamera")]
+        private static class FramePatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(DXGame __instance)
+            {
+                if (!Active) return;
+                try
+                {
+                    // Physics may have been started before deterministic mode was switched on.
+                    if (PhysicsThread(__instance) != null)
+                    {
+                        Log.Info("DeterministicClock: stopping the vanilla physics thread and game-time task");
+                        __instance.UnloadPhysics();
+                    }
+
+                    double now = RealTime.Elapsed.TotalMilliseconds;
+                    double frameMs = now - _lastFrameMs;
+                    _lastFrameMs = now;
+
+                    if (!(DXScene.Current?.RootObject is DXIsometricGridObject))
+                    {
+                        _backlogMs = 0;
+                        return;
+                    }
+
+                    _backlogMs = Math.Min(MaxBacklogMs, _backlogMs + frameMs * __instance.GameSpeed);
+                    if (_backlogMs < TickMs) return;
+
+                    // The previous logic task must be done before GameTime moves.
+                    WaitForGameLogic(__instance);
+
+                    double last = DXGame.LastGameTimeIAUpdate;
+                    if (last == 0.0) return; // UpdateGameLogic initialises it from GameTime this frame
+
+                    _backlogMs -= TickMs;
+                    __instance.GameTime = last + TickMs; // exactly one logic tick this frame
+                    Ticks++;
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("DeterministicClock frame step failed", ex);
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(DXGame), "UpdatePhysics")]
+        private static class PhysicsPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(DXGame __instance)
+            {
+                if (!Active) return;
+                WaitForGameLogic(__instance); // physics strictly after the logic tick
+            }
+        }
+    }
+}

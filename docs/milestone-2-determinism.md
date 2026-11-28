@@ -79,3 +79,17 @@ Save `alphabeta12`, restored before every run, 900 ticks (30 s), about 17,400 en
 
 Round 2: `SimRandom` seeds `DXRandom.Global` and `DXGuid.New` on the logic tick; dense dumps for ticks 1-60.
 Note: `DXGuid.New` is `AggressiveInlining`; if the JIT inlines it, the Harmony patch is skipped at those call sites (watch `seeded IDs` in the log).
+
+## Milestone 3, round 2 (2026-11-28): + seeded random and entity IDs
+
+- 3,516 entities with `CLife`. 22,404 seeded random calls and 127 seeded IDs in 900 ticks, so the patches work.
+- First difference moves to **tick 2**, and only 5 entities (ballista/executor angles).
+  Ticks 2-6: small float differences in zombie positions (5th decimal). **Tick 7: about 500 zombies at once**,
+  a physics step. After 30 s, about 2,900 of 3,516 differ.
+- Cause: `GameTime` at the same tick differs per run (advanced in wall-clock steps), and
+  `DXPhysicBody.InterpolatedPosition` / `DXPhysicWorld.TimeBodyPosition` depend on it. In deterministic mode physics
+  also runs on the main thread at the same time as the logic task.
+- Logic load in MP with seeding: about 0.23.
+
+Round 3: `DeterministicClock`. No vanilla clock task or physics thread, one fixed tick per frame on the 33.33 ms grid,
+physics strictly after logic.
