@@ -16,6 +16,9 @@ namespace TABMultiplayer.Determinism
     internal static class DeterminismTest
     {
         private static StateRecorder _recorder;
+
+        /// <summary>The run of the current level (stays set after it finished, until the level unloads).</summary>
+        internal static StateRecorder CurrentRecorder => _recorder;
         private static DXGame _subscribedTo;
         private static Config _config;
 

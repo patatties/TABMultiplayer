@@ -35,6 +35,7 @@ namespace TABMultiplayer
                 Config config = Config.Load(mod.ModPath); // also writes the default ini on first run
                 Log.Info("Config: " + config);
                 Determinism.SaveRestorer.RestoreIfConfigured(mod.ModPath, config);
+                Determinism.AutoRunner.Init(config);
                 Harmony.PatchAll(Assembly.GetExecutingAssembly());
                 Determinism.SceneRandomPatcher.Apply(Harmony, typeof(DXVision.DXScene).Assembly, typeof(ZX.ZXGame).Assembly);
                 Log.Info("Harmony patched methods: " + string.Join(", ",

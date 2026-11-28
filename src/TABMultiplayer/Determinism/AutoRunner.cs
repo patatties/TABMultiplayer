@@ -1,0 +1,121 @@
+using System;
+using System.Diagnostics;
+using DXVision;
+using HarmonyLib;
+using ZX;
+
+namespace TABMultiplayer.Determinism
+{
+    /// <summary>
+    /// Unattended test run: main menu -> load savegame -> unpause -> record -> close the window (like Alt+F4).
+    /// Enabled by "AutoRun = &lt;savegame&gt;" in the ini, and only while ModeSequence has steps left,
+    /// so a normal game start after the test sequence is not hijacked.
+    /// tools\run-tests.ps1 starts the game repeatedly.
+    /// </summary>
+    internal static class AutoRunner
+    {
+        private enum State { Off, WaitForMenu, Loading, Running, Closing, Done }
+
+        private static State _state = State.Off;
+        private static string _save;
+        private static readonly Stopwatch Timer = new Stopwatch();
+        private static readonly Stopwatch Total = new Stopwatch();
+        private const double MaxRunSeconds = 300;
+
+        public static void Init(Config config)
+        {
+            _save = config.AutoRun?.Trim();
+            if (string.IsNullOrEmpty(_save)) return;
+            if (!config.HasSequenceStepsLeft)
+            {
+                Log.Info("AutoRun: ModeSequence is used up, not auto-running (delete ModeSequence.state to run again)");
+                return;
+            }
+            _state = State.WaitForMenu;
+            Timer.Restart();
+            Total.Restart();
+            Log.Info("AutoRun: will load '" + _save + "' from the main menu");
+        }
+
+        [HarmonyPatch(typeof(DXGame), "SetCamera")]
+        private static class FramePatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(DXGame __instance)
+            {
+                if (_state == State.Off || _state == State.Done) return;
+                try
+                {
+                    Step(__instance);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("AutoRun failed, closing", ex);
+                    Close();
+                }
+            }
+        }
+
+        private static void Step(DXGame game)
+        {
+            if (Total.Elapsed.TotalSeconds > MaxRunSeconds && _state != State.Closing)
+            {
+                Log.Error("AutoRun: timeout after " + MaxRunSeconds + " s in state " + _state + ", closing");
+                Close();
+                return;
+            }
+
+            switch (_state)
+            {
+                case State.WaitForMenu:
+                    if (!(ZXGame.get_Current()?.CurrentGameSystem is ZXSystem_StartScreen))
+                    {
+                        Timer.Restart();
+                        return;
+                    }
+                    if (Timer.Elapsed.TotalSeconds < 3) return; // let the menu settle
+                    Log.Info("AutoRun: main menu ready, loading '" + _save + "'");
+                    _state = State.Loading;
+                    Timer.Restart();
+                    game.InvokeOnStartFrame(() => ZXGame.get_Current().LoadGameSaved(_save));
+                    return;
+
+                case State.Loading:
+                    if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || DeterminismTest.CurrentRecorder == null)
+                    {
+                        Timer.Restart();
+                        return;
+                    }
+                    if (Timer.Elapsed.TotalSeconds < 2) return; // level visible for a moment, like a human
+                    Log.Info("AutoRun: level loaded, unpausing");
+                    game.Paused = false;
+                    _state = State.Running;
+                    Timer.Restart();
+                    return;
+
+                case State.Running:
+                    StateRecorder recorder = DeterminismTest.CurrentRecorder;
+                    if (recorder != null && !recorder.Finished)
+                    {
+                        Timer.Restart();
+                        return;
+                    }
+                    if (Timer.Elapsed.TotalSeconds < 1) return;
+                    Log.Info("AutoRun: recording done, closing the game");
+                    Close();
+                    return;
+            }
+        }
+
+        private static void Close()
+        {
+            _state = State.Closing;
+            // WM_CLOSE, the same as Alt+F4, so the game and the mod loader shut down normally.
+            if (!Process.GetCurrentProcess().CloseMainWindow())
+            {
+                Log.Error("AutoRun: CloseMainWindow failed");
+            }
+            _state = State.Done;
+        }
+    }
+}

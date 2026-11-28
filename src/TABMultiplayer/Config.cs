@@ -44,6 +44,12 @@ namespace TABMultiplayer
         /// </summary>
         public string RestoreSaveOnStart { get; private set; } = "";
 
+        /// <summary>Savegame name to load automatically from the main menu (unattended test runs). Empty = off.</summary>
+        public string AutoRun { get; private set; } = "";
+
+        /// <summary>True when ModeSequence is set and not all of its steps were used yet.</summary>
+        public bool HasSequenceStepsLeft { get; private set; }
+
         /// <summary>Which entry of ModeSequence this load used (1-based), 0 if none.</summary>
         public int SequenceStep { get; private set; }
 
@@ -51,22 +57,39 @@ namespace TABMultiplayer
         /// Takes the next ModeSequence entry, if any, and overrides DeterministicMode with it.
         /// Call once per level load.
         /// </summary>
-        public void AdvanceSequence(string modPath)
-        {
-            string[] steps = ModeSequence.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            if (steps.Length == 0) return;
+        private string[] SequenceSteps => ModeSequence.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
 
+        private string SequenceSignature => string.Join(",", SequenceSteps).ToUpperInvariant();
+
+        /// <summary>Steps already used, from ModeSequence.state ("&lt;sequence&gt;|&lt;steps done&gt;"). A changed sequence restarts.</summary>
+        private int SequenceStepsDone(string modPath)
+        {
             string statePath = Path.Combine(modPath, "ModeSequence.state");
-            string signature = string.Join(",", steps).ToUpperInvariant();
-            int done = 0;
             try
             {
-                // Format: "<sequence>|<steps done>". A changed sequence restarts from the beginning.
                 if (File.Exists(statePath))
                 {
                     string[] parts = File.ReadAllText(statePath).Trim().Split('|');
-                    if (parts.Length == 2 && parts[0] == signature) int.TryParse(parts[1], out done);
+                    if (parts.Length == 2 && parts[0] == SequenceSignature && int.TryParse(parts[1], out int done)) return done;
                 }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Could not read " + statePath, ex);
+            }
+            return 0;
+        }
+
+        public void AdvanceSequence(string modPath)
+        {
+            string[] steps = SequenceSteps;
+            if (steps.Length == 0) return;
+
+            string statePath = Path.Combine(modPath, "ModeSequence.state");
+            string signature = SequenceSignature;
+            try
+            {
+                int done = SequenceStepsDone(modPath);
                 if (done >= steps.Length) return;
 
                 DeterministicMode = steps[done].Trim().Equals("MP", StringComparison.OrdinalIgnoreCase);
@@ -133,6 +156,8 @@ RestoreSaveOnStart =
                 config.OwnClock = GetBool(values, "OwnClock", config.OwnClock);
                 if (values.TryGetValue("ModeSequence", out var seq)) config.ModeSequence = seq;
                 if (values.TryGetValue("RestoreSaveOnStart", out var save)) config.RestoreSaveOnStart = save;
+                if (values.TryGetValue("AutoRun", out var auto)) config.AutoRun = auto;
+                config.HasSequenceStepsLeft = config.SequenceStepsDone(modPath) < config.SequenceSteps.Length;
             }
             catch (Exception ex)
             {
