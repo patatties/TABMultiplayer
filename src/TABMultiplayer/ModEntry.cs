@@ -1,0 +1,55 @@
+using System;
+using System.Linq;
+using System.Reflection;
+using AX.ModLoader;
+using HarmonyLib;
+
+namespace TABMultiplayer
+{
+    /// <summary>
+    /// Entry point. TABModLoader instantiates the first non-abstract IModEntry subclass
+    /// it finds in a DLL at the top level of the mod folder.
+    /// </summary>
+    public class ModEntry : IModEntry
+    {
+        public const string HarmonyId = "nl.tabmultiplayer.mod";
+
+        internal static Mod Mod { get; private set; }
+        internal static Harmony Harmony { get; private set; }
+
+        public override void OnLoad(Mod mod)
+        {
+            Mod = mod;
+            Log.Init(mod.ModPath);
+            try
+            {
+                Log.Info("TABMultiplayer " + typeof(ModEntry).Assembly.GetName().Version + " loaded.");
+                Log.Info("Mod path: " + mod.ModPath);
+                Log.Info("Game: " + typeof(ZX.ZXGame).Assembly.GetName().Version
+                         + ", CLR " + Environment.Version
+                         + ", 64-bit process: " + Environment.Is64BitProcess
+                         + ", CPUs: " + Environment.ProcessorCount);
+                Log.Info("Harmony: " + typeof(Harmony).Assembly.GetName().Version);
+
+                Harmony = new Harmony(HarmonyId);
+                Harmony.PatchAll(Assembly.GetExecutingAssembly()); // no patches yet (milestone 1)
+                Log.Info("Harmony patched methods: " + Harmony.GetPatchedMethods().Count());
+            }
+            catch (Exception ex)
+            {
+                Log.Error("OnLoad failed", ex);
+            }
+        }
+
+        public override void OnLoadResources()
+        {
+            Log.Info("OnLoadResources");
+        }
+
+        public override void OnUnload()
+        {
+            Log.Info("Unloading");
+            Harmony?.UnpatchAll(HarmonyId);
+        }
+    }
+}

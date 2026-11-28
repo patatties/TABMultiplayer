@@ -1,0 +1,8 @@
+{
+  "Id": "nl.tabmultiplayer",
+  "Name": "TAB Multiplayer (co-op)",
+  "Version": "0.1.0",
+  "Description": "Experimental co-op multiplayer for They Are Billions. Milestone 1: empty mod that loads and logs.",
+  "RequiredModLoaderVersion": "1.1.9",
+  "ShowInCustomLevels": false
+}

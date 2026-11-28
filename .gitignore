@@ -1,0 +1,17 @@
+# Build output
+bin/
+obj/
+build/
+*.user
+.vs/
+
+# NEVER commit game code or binaries (decompiled sources, game/engine DLLs, savegames)
+decompiled/
+refs/
+*.decompiled.cs
+TheyAreBillions*.exe
+dxvision.*
+dxplatform_desktop.*
+0harmony.*
+steamworks.net.*
+*.zxsav

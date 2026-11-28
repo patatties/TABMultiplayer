@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Co-op multiplayer mod for They Are Billions, loaded by TABModLoader (AX.ModLoader).
+
+    Game assemblies are referenced from a LOCAL folder outside the repo (TabRefs),
+    extracted from the TABModLoader exe. They are never copied into the build output
+    and never committed. See README.md, "Reference assemblies".
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>TABMultiplayer</AssemblyName>
+    <RootNamespace>TABMultiplayer</RootNamespace>
+    <Version>0.1.0</Version>
+    <Nullable>disable</Nullable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <!-- Override on the command line: dotnet build -p:TabRefs=D:\elsewhere -->
+  <PropertyGroup>
+    <TabRefs Condition="'$(TabRefs)' == ''">C:\Mods\TAB-refs</TabRefs>
+    <GameDir Condition="'$(GameDir)' == ''">F:\SteamLibrary\steamapps\common\They Are Billions</GameDir>
+    <!-- Copying into the game folder is opt-in: dotnet build -p:DeployToGame=true -->
+    <DeployToGame Condition="'$(DeployToGame)' == ''">false</DeployToGame>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Lets the SDK build net472 without the Visual Studio targeting pack. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Harmony and the game assemblies are all provided at runtime by the loader exe (Costura). -->
+    <Reference Include="TheyAreBillions"><HintPath>$(TabRefs)\TheyAreBillions.exe</HintPath><Private>false</Private></Reference>
+    <Reference Include="DXVision"><HintPath>$(TabRefs)\dxvision.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="DXPlatform_Desktop"><HintPath>$(TabRefs)\dxplatform_desktop.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(TabRefs)\0harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Steamworks.NET"><HintPath>$(TabRefs)\steamworks.net.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\mod\ModInfos.json" Link="ModInfos.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CheckTabRefs" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(TabRefs)\dxvision.dll')"
+           Text="Game reference assemblies not found in '$(TabRefs)'. Run tools\extract-refs.ps1 first (see README.md)." />
+  </Target>
+
+  <!-- Packages the mod as it must appear in <game>\Mods\TABMultiplayer. -->
+  <Target Name="PackageMod" AfterTargets="Build">
+    <PropertyGroup>
+      <ModOut>$(MSBuildThisFileDirectory)..\..\build\Mods\TABMultiplayer</ModOut>
+    </PropertyGroup>
+    <Copy SourceFiles="$(TargetPath);$(OutDir)ModInfos.json" DestinationFolder="$(ModOut)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Mod packaged in $(ModOut)" />
+    <Copy Condition="'$(DeployToGame)' == 'true'" SourceFiles="$(TargetPath);$(OutDir)ModInfos.json"
+          DestinationFolder="$(GameDir)\Mods\TABMultiplayer" SkipUnchangedFiles="true" />
+    <Message Condition="'$(DeployToGame)' == 'true'" Importance="high" Text="Mod deployed to $(GameDir)\Mods\TABMultiplayer" />
+  </Target>
+
+</Project>
