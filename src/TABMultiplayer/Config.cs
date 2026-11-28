@@ -63,6 +63,21 @@ namespace TABMultiplayer
         /// <summary>Lockstep input delay in ticks (30 ticks = 1 s).</summary>
         public int InputDelay { get; private set; } = 4;
 
+        /// <summary>Milestone 6: savegame to host in a Steam lobby (friends-only, opens the invite dialog). Empty = off.</summary>
+        public string SteamHost { get; private set; } = "";
+
+        /// <summary>
+        /// The level load of a Steam session game: always deterministic, never paused by the recorder,
+        /// no replay of recorded test input.
+        /// </summary>
+        public void ForSteamSession()
+        {
+            DeterministicMode = true;
+            PauseWhenDone = false;
+            ReplayInputs = "";
+            CameraWander = false;
+        }
+
         /// <summary>Diagnostics: length in ticks of the trace and rng-state windows (default 60).</summary>
         public int ProbeTicks { get; private set; } = 60;
 
@@ -154,6 +169,11 @@ ModeSequence =
 # Optional: savegame name (no extension) restored from Mods\TABMultiplayer\pinned-saves on every
 # game start, because the game saves automatically on exit. Restart the game between test runs.
 RestoreSaveOnStart =
+
+# Co-op through Steam: host this savegame (no extension). On the main menu a friends-only lobby is created
+# and Steam's invite dialog opens; when the friend joins, the save is sent and both load it. Empty = off.
+# The friend needs nothing in the ini: accept the invite (or Join Game in the Steam friends list).
+SteamHost =
 ";
 
         public static Config Load(string modPath)
@@ -185,6 +205,7 @@ RestoreSaveOnStart =
                 if (values.TryGetValue("RestoreSaveOnStart", out var save)) config.RestoreSaveOnStart = save;
                 if (values.TryGetValue("AutoRun", out var auto)) config.AutoRun = auto;
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
+                if (values.TryGetValue("SteamHost", out var steamHost)) config.SteamHost = steamHost;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);
                 config.ProbeTicks = GetInt(values, "ProbeTicks", 60);
                 if (values.TryGetValue("NetMode", out var nm)) config.NetMode = nm.Trim().ToLowerInvariant();

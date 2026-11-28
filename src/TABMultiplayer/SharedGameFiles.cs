@@ -38,8 +38,11 @@ namespace TABMultiplayer
             [HarmonyPostfix]
             private static void Postfix(ref string __result)
             {
-                if (Instance.Id <= 1 || __result == null) return;
+                if (__result == null) return;
                 string folder = __result.TrimEnd('\\', '/') + Instance.FileSuffix;
+                // Steam co-op client: the host's save is kept apart, so it never overwrites a save of the friend's own.
+                if (Net.SteamSession.UseSessionSaveFolder) folder = Path.Combine(folder, Net.SteamSession.SessionSaveFolderName);
+                if (folder == __result) return;
                 if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
                 __result = folder;
             }

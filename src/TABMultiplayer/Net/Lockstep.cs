@@ -26,7 +26,8 @@ namespace TABMultiplayer.Net
     /// input of boundary k at the start of a frame (like the replay), ordered by (player, sequence).
     /// Every HashInterval ticks both peers exchange a state hash; a mismatch is logged as DESYNC.
     ///
-    /// Transport: TCP with one text line per message (localhost for now; Steam networking later).
+    /// Transport (ILink): TCP with one text line per message (NetMode host/client), or Steam P2P inside a
+    /// Steam lobby session (SteamSession; one P2P packet per message).
     /// </summary>
     internal static class Lockstep
     {
@@ -41,7 +42,7 @@ namespace TABMultiplayer.Net
         public static int Desyncs;
         public static long StalledFrames;
 
-        private static Peer _peer;
+        private static ILink _peer;
         private static volatile bool _helloReceived;
         private static TcpListener _listener;
         private static string _saveTag;
@@ -62,8 +63,29 @@ namespace TABMultiplayer.Net
 
         public static void Start(string mode, string address, int port, int inputDelay, string saveTag)
         {
+            Reset(mode == "host", inputDelay, saveTag);
+            var t = new Thread(() => ConnectLoop(address, port)) { IsBackground = true, Name = "TABMultiplayer net connect" };
+            t.Start();
+            Log.Info("Lockstep: " + mode + " on " + address + ":" + port + ", input delay " + InputDelay + " ticks, save '" + _saveTag + "'");
+        }
+
+        /// <summary>
+        /// Start over an already open link (Steam P2P). The link delivers messages through OnMessage;
+        /// <paramref name="attach"/> connects it and returns the link to send on.
+        /// </summary>
+        public static void StartOnLink(bool isHost, int inputDelay, string saveTag, Func<Action<string>, ILink> attach)
+        {
+            Reset(isHost, inputDelay, saveTag);
+            ILink link = attach(OnMessage);
+            _peer = link;
+            link.Send("HELLO|" + ProtocolVersion + "|" + LocalPlayer + "|" + _saveTag);
+            Log.Info("Lockstep: " + (isHost ? "host" : "client") + " over " + link + ", input delay " + InputDelay + " ticks, save '" + _saveTag + "'");
+        }
+
+        private static void Reset(bool isHost, int inputDelay, string saveTag)
+        {
             Stop();
-            IsHost = mode == "host";
+            IsHost = isHost;
             InputDelay = Math.Max(1, inputDelay);
             _saveTag = saveTag ?? "";
             lock (Sync)
@@ -73,9 +95,6 @@ namespace TABMultiplayer.Net
             }
             _helloReceived = false;
             Active = true;
-            var t = new Thread(() => ConnectLoop(address, port)) { IsBackground = true, Name = "TABMultiplayer net connect" };
-            t.Start();
-            Log.Info("Lockstep: " + mode + " on " + address + ":" + port + ", input delay " + InputDelay + " ticks, save '" + _saveTag + "'");
         }
 
         public static void Stop()
@@ -307,7 +326,7 @@ namespace TABMultiplayer.Net
 
         // ---------------- transport ----------------
 
-        private sealed class Peer
+        private sealed class Peer : ILink
         {
             private readonly TcpClient _client;
             private readonly StreamWriter _writer;

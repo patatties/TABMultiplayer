@@ -37,6 +37,7 @@ namespace TABMultiplayer
                 Log.Info("Config: " + config);
                 Determinism.SaveRestorer.RestoreIfConfigured(mod.ModPath, config);
                 Determinism.AutoRunner.Init(config);
+                Net.SteamSession.Configure(config);
                 // One patch class at a time, so a single failing patch doesn't disable all the others.
                 foreach (Type type in AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly()))
                 {
