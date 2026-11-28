@@ -40,6 +40,7 @@ namespace TABMultiplayer
                 // One patch class at a time, so a single failing patch doesn't disable all the others.
                 foreach (Type type in AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly()))
                 {
+                    if (!type.IsDefined(typeof(HarmonyPatch), false)) continue; // not a patch class
                     try
                     {
                         Harmony.CreateClassProcessor(type).Patch();

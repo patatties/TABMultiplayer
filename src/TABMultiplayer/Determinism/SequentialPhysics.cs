@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using DXVision;
 using HarmonyLib;
@@ -92,17 +92,33 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        // DXHelper_Task keeps its work items in a [ThreadStatic] pool. A For started on a thread that is itself
+        // inside a parallel For (e.g. from its own chunk) re-rents the same items while pool threads still use
+        // them (seen as a NullReferenceException in ExecuteWorkItem). Nested calls therefore run sequentially.
+        [ThreadStatic] private static int _forNesting;
+
+        private static bool RunInline => Sequential || _forNesting > 0;
+
+        private static void Leave(bool entered)
+        {
+            if (entered) _forNesting--;
+        }
+
         [HarmonyPatch(typeof(DXHelper_Task), nameof(DXHelper_Task.For),
             new[] { typeof(int), typeof(int), typeof(Action<int>), typeof(int), typeof(int) })]
         private static class For1
         {
             [HarmonyPrefix]
-            private static bool Prefix(int startInclusive, int endExlusive, Action<int> action)
+            private static bool Prefix(int startInclusive, int endExlusive, Action<int> action, out bool __state)
             {
-                if (!Sequential) return true;
+                __state = false;
+                if (!RunInline) { _forNesting++; __state = true; return true; }
                 for (int i = startInclusive; i < endExlusive; i++) action(i);
                 return false;
             }
+
+            [HarmonyFinalizer]
+            private static void Finalizer(bool __state) => Leave(__state);
         }
 
         [HarmonyPatch(typeof(DXHelper_Task), nameof(DXHelper_Task.For),
@@ -110,12 +126,16 @@ namespace TABMultiplayer.Determinism
         private static class For2
         {
             [HarmonyPrefix]
-            private static bool Prefix(int startInclusive, int endExlusive, Action<int, int> action)
+            private static bool Prefix(int startInclusive, int endExlusive, Action<int, int> action, out bool __state)
             {
-                if (!Sequential) return true;
+                __state = false;
+                if (!RunInline) { _forNesting++; __state = true; return true; }
                 if (endExlusive > startInclusive) action(startInclusive, endExlusive);
                 return false;
             }
+
+            [HarmonyFinalizer]
+            private static void Finalizer(bool __state) => Leave(__state);
         }
 
         [HarmonyPatch(typeof(DXHelper_Task), nameof(DXHelper_Task.For),
@@ -123,12 +143,16 @@ namespace TABMultiplayer.Determinism
         private static class For3
         {
             [HarmonyPrefix]
-            private static bool Prefix(int startInclusive, int endExlusive, Action<int, int, int> action)
+            private static bool Prefix(int startInclusive, int endExlusive, Action<int, int, int> action, out bool __state)
             {
-                if (!Sequential) return true;
+                __state = false;
+                if (!RunInline) { _forNesting++; __state = true; return true; }
                 if (endExlusive > startInclusive) action(startInclusive, endExlusive, 0); // thread slot 0
                 return false;
             }
+
+            [HarmonyFinalizer]
+            private static void Finalizer(bool __state) => Leave(__state);
         }
     }
 }
