@@ -51,11 +51,24 @@ namespace TABMultiplayer.Determinism
         private static readonly StringBuilder TraceLog = new StringBuilder(1 << 16);
         private static int _traceTicks;
 
+        /// <summary>The entity whose Update is running on the logic tick (for the trace).</summary>
+        [ThreadStatic] private static DXEntity _currentEntity;
+
+        [HarmonyPatch(typeof(DXGame), "UpdateEntityIsolated")]
+        private static class CurrentEntityPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(DXEntity entity) => _currentEntity = entity;
+
+            [HarmonyFinalizer]
+            private static void Finalizer() => _currentEntity = null;
+        }
+
         /// <summary>Trace the first N ticks of the current recording.</summary>
         public static void StartTrace(int ticks)
         {
             TraceLog.Clear();
-            TraceLog.AppendLine("tick,kind,caller,callerOfCaller");
+            TraceLog.AppendLine("tick,kind,entity,caller,callerOfCaller");
             _traceTicks = ticks;
         }
 
@@ -81,7 +94,9 @@ namespace TABMultiplayer.Determinism
                 if (caller == null) caller = name;
                 else { callerOfCaller = name; break; }
             }
+            DXEntity e = _currentEntity;
             TraceLog.Append(tick).Append(',').Append(kind).Append(',')
+                    .Append(e == null ? "-" : (e.Template?.Name ?? e.GetType().Name) + "#" + e.ID).Append(',')
                     .Append(caller).Append(',').Append(callerOfCaller).AppendLine();
         }
 
