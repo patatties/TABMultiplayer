@@ -18,7 +18,7 @@ namespace TABMultiplayer.Determinism
     internal static class EntityProbe
     {
         private static readonly StringBuilder Lines = new StringBuilder(1 << 16);
-        private const int WindowTicks = 60;
+        private const int WindowTicks = 100000; // whole run from ProbeFromTick
         public static ulong EntityId;
 
         public static void Reset(ulong id)
