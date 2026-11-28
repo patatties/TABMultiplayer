@@ -118,9 +118,9 @@ namespace TABMultiplayer.Determinism
                     }
                 }
 
-                int rebuilt = SequentialPhysics.RebuildBodies(list);
+                // (Re-creating the native bodies in ID order was tried in round 7; it never matched any body and
+                // turned out unnecessary once the level load itself was made deterministic. Removed.)
                 int bodies = SequentialPhysics.SortBodies();
-                Log.Info("DeterministicClock: re-created " + rebuilt + " native physics bodies in ID order");
 
                 DXBehaviour<BData>.Seed = _seed;
                 Log.Info("DeterministicClock: sorted " + list.Count + " entities, " + sets + " per-type sets, "

@@ -63,9 +63,7 @@ namespace TABMultiplayer.Determinism
                       .Append(",v=").Append(v.X.ToString("R", inv)).Append(';').Append(v.Y.ToString("R", inv))
                       .Append(",f=").Append(f.X.ToString("R", inv)).Append(';').Append(f.Y.ToString("R", inv))
                       .Append(",a=").Append(b.PhysicAngle.ToString("R", inv))
-                      .Append(",m=").Append(b.PhysicMass.ToString("R", inv))
-                      .Append(",t=").Append(b.BodyType)
-                      .Append(",cat=").Append(b.CategoryMask).Append(",col=").Append(b.CollisionMask).AppendLine();
+                      .AppendLine(); // mass/type/mask getters crash in the native DLL for some bodies
             }
         }
 
