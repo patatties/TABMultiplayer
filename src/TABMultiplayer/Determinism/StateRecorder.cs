@@ -51,6 +51,9 @@ namespace TABMultiplayer.Determinism
 
         public bool Finished => _finished;
 
+        /// <summary>Number of completed ticks.</summary>
+        public int Tick => _tick;
+
         public void OnLogicTick()
         {
             if (_finished) return;
@@ -123,6 +126,7 @@ namespace TABMultiplayer.Determinism
             Directory.CreateDirectory(_dir);
             File.WriteAllText(Path.Combine(_dir, "ticks.csv"), _ticks.ToString());
             File.WriteAllText(Path.Combine(_dir, "dumps.csv"), _dumps.ToString());
+            if (SimRandom.Enabled) File.WriteAllText(Path.Combine(_dir, "random-calls.csv"), SimRandom.TakeTrace());
         }
 
         public void Finish(string reason)

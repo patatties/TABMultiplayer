@@ -1,4 +1,7 @@
 using System;
+using System.Diagnostics;
+using System.Reflection;
+using System.Text;
 using System.Threading;
 using DXVision;
 using HarmonyLib;
@@ -39,7 +42,47 @@ namespace TABMultiplayer.Determinism
         {
             if (!OnLogicTick) return DXScene.GlobalRandom;
             SceneCalls++;
+            Trace("scene");
             return _scene;
+        }
+
+        // ---- Call tracing: which code asks for seeded random numbers / IDs during the first ticks ----
+
+        private static readonly StringBuilder TraceLog = new StringBuilder(1 << 16);
+        private static int _traceTicks;
+
+        /// <summary>Trace the first N ticks of the current recording.</summary>
+        public static void StartTrace(int ticks)
+        {
+            TraceLog.Clear();
+            TraceLog.AppendLine("tick,kind,caller,callerOfCaller");
+            _traceTicks = ticks;
+        }
+
+        public static string TakeTrace() => TraceLog.ToString();
+
+        private static void Trace(string kind)
+        {
+            if (_traceTicks <= 0) return;
+            StateRecorder recorder = DeterminismTest.CurrentRecorder;
+            if (recorder == null || recorder.Finished) return;
+            int tick = recorder.Tick + 1; // the recorder counts a tick when it ends
+            if (tick > _traceTicks) return;
+
+            string caller = null, callerOfCaller = null;
+            StackFrame[] frames = new StackTrace(1, false).GetFrames() ?? new StackFrame[0];
+            foreach (StackFrame f in frames)
+            {
+                MethodBase m = f.GetMethod();
+                Type t = m?.DeclaringType;
+                if (t == null || t == typeof(SimRandom) || t.DeclaringType == typeof(SimRandom)
+                    || t == typeof(DXRandom) || t == typeof(DXGuid) || t.Namespace == "HarmonyLib") continue;
+                string name = t.FullName + "." + m.Name;
+                if (caller == null) caller = name;
+                else { callerOfCaller = name; break; }
+            }
+            TraceLog.Append(tick).Append(',').Append(kind).Append(',')
+                    .Append(caller).Append(',').Append(callerOfCaller).AppendLine();
         }
 
         /// <summary>Call on level load. Both peers must use the same seed.</summary>
@@ -65,6 +108,7 @@ namespace TABMultiplayer.Determinism
             {
                 if (!OnLogicTick) return true;
                 RandomCalls++;
+                Trace("global");
                 __result = _random;
                 return false;
             }
@@ -78,6 +122,7 @@ namespace TABMultiplayer.Determinism
             {
                 if (!OnLogicTick) return true;
                 IdCalls++;
+                Trace("id");
                 ulong id;
                 do
                 {

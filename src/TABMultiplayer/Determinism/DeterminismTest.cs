@@ -40,6 +40,7 @@ namespace TABMultiplayer.Determinism
                 // Fixed seed for now; in real multiplayer the host sends it to all peers.
                 SimRandom.Reset(_config.DeterministicMode && _config.SeedRandom, seed: 12345);
                 DeterministicClock.Reset(_config.DeterministicMode && _config.OwnClock, seed: 12345);
+                SimRandom.StartTrace(60);
                 ZXGame.set_PlayerMode(_config.DeterministicMode
                     ? ZXGame.ZXPlayerModeType.Multiplayer
                     : ZXGame.ZXPlayerModeType.Singleplayer);
