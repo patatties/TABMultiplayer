@@ -93,3 +93,16 @@ Note: `DXGuid.New` is `AggressiveInlining`; if the JIT inlines it, the Harmony p
 
 Round 3: `DeterministicClock`. No vanilla clock task or physics thread, one fixed tick per frame on the 33.33 ms grid,
 physics strictly after logic.
+
+## Milestone 3, round 3 (2026-11-28): + own clock
+
+- The game runs fine. GameTime is now identical in both runs on every tick. Logic load about 0.22.
+- Still diverges at tick 2: turret angles differ by exactly 16 degrees (2 steps of 8).
+- Causes:
+  - `DXBehaviour<BData>.GlobalRandom` is seeded with `level.ID`, which is a new `DXGuid.New()` on every load.
+  - `DXGame._Entities` has a different order on every load (the IDs are the same), so the update order and
+    the draws from the shared RNG differ.
+  - The same goes for the HashSets in `_EntitiesPerType` and `_ComponentsPerType`.
+
+Round 4: before the first tick, sort `_Entities` by ID (and update `_Index`), re-insert the per-type sets in
+ID order, and set the behaviour seed.

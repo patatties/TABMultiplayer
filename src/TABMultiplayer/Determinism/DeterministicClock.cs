@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using DXVision;
 using HarmonyLib;
+using ZX.Behaviours;
 
 namespace TABMultiplayer.Determinism
 {
@@ -35,19 +37,89 @@ namespace TABMultiplayer.Determinism
         private static readonly AccessTools.FieldRef<DXGame, Thread> PhysicsThread =
             AccessTools.FieldRefAccess<DXGame, Thread>("_ThreadPhysic");
 
+        private static readonly AccessTools.FieldRef<DXGame, List<DXEntity>> EntityList =
+            AccessTools.FieldRefAccess<DXGame, List<DXEntity>>("_Entities");
+
+        private static readonly AccessTools.FieldRef<DXEntity, int> EntityIndex =
+            AccessTools.FieldRefAccess<DXEntity, int>("_Index");
+
+        private static readonly AccessTools.FieldRef<DXGame, Dictionary<Type, HashSet<DXEntity>>> EntitiesPerType =
+            AccessTools.FieldRefAccess<DXGame, Dictionary<Type, HashSet<DXEntity>>>("_EntitiesPerType");
+
+        private static readonly AccessTools.FieldRef<DXGame, Dictionary<Type, HashSet<DXComponent>>> ComponentsPerType =
+            AccessTools.FieldRefAccess<DXGame, Dictionary<Type, HashSet<DXComponent>>>("_ComponentsPerType");
+
         private static readonly Stopwatch RealTime = Stopwatch.StartNew();
         private static double _lastFrameMs;
         private static double _backlogMs;
+        private static bool _prepared;
+        private static int _seed;
 
         public static bool Enabled { get; private set; }
         public static long Ticks;
 
-        public static void Reset(bool enabled)
+        public static void Reset(bool enabled, int seed)
         {
             Enabled = enabled;
+            _seed = seed;
+            _prepared = false;
             _backlogMs = 0;
             _lastFrameMs = RealTime.Elapsed.TotalMilliseconds;
             Interlocked.Exchange(ref Ticks, 0);
+        }
+
+        /// <summary>
+        /// Right before the first tick after a load:
+        ///  - sort DXGame._Entities by ID. Loading fills it in a different order every time, and in
+        ///    deterministic mode entities update in list order and share random generators.
+        ///    Entities created later are appended in (deterministic) creation order.
+        ///  - seed the AI behaviour random. Vanilla seeds it with level.ID, which is a new random ID
+        ///    on every load (DXGuid.New).
+        /// </summary>
+        private static void PrepareFirstTick(DXGame game)
+        {
+            lock (DXGame.SyncLogic)
+            {
+                List<DXEntity> list = EntityList(game);
+                list.Sort((a, b) => a == null ? (b == null ? 0 : -1) : b == null ? 1 : a.ID.CompareTo(b.ID));
+                // _Index is the search start for RemoveEntityFromList (it scans downwards from it).
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i] != null) EntityIndex(list[i]) = i;
+                }
+
+                // EntitiesOfType / component lookups enumerate HashSets. Their order is insertion order,
+                // which depends on the load order: re-insert in ID order.
+                int sets = 0;
+                foreach (HashSet<DXEntity> set in EntitiesPerType(game).Values)
+                {
+                    Reinsert(set, e => e?.ID ?? 0);
+                    sets++;
+                }
+                foreach (HashSet<DXComponent> set in ComponentsPerType(game).Values)
+                {
+                    Reinsert(set, c => c?.Entity?.ID ?? 0);
+                    sets++;
+                }
+
+                DXBehaviour<BData>.Seed = _seed;
+                Log.Info("DeterministicClock: sorted " + list.Count + " entities and " + sets
+                         + " per-type sets by ID, behaviour seed = " + _seed);
+            }
+        }
+
+        private static void Reinsert<T>(HashSet<T> set, Func<T, ulong> key)
+        {
+            if (set == null || set.Count < 2) return;
+            var items = new List<T>(set);
+            // Stable order: by ID, ties (several components on one entity) by type name.
+            items.Sort((a, b) =>
+            {
+                int c = key(a).CompareTo(key(b));
+                return c != 0 ? c : string.CompareOrdinal(a?.GetType().FullName, b?.GetType().FullName);
+            });
+            set.Clear(); // after Clear, enumeration order = insertion order
+            foreach (T item in items) set.Add(item);
         }
 
         private static bool Active => Enabled && DXGame.IsIADeterministic && !DXGame.IsInDesigner;
@@ -98,6 +170,12 @@ namespace TABMultiplayer.Determinism
 
                     double last = DXGame.LastGameTimeIAUpdate;
                     if (last == 0.0) return; // UpdateGameLogic initialises it from GameTime this frame
+
+                    if (!_prepared)
+                    {
+                        PrepareFirstTick(__instance);
+                        _prepared = true;
+                    }
 
                     _backlogMs -= TickMs;
                     __instance.GameTime = last + TickMs; // exactly one logic tick this frame
