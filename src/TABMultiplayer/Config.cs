@@ -64,7 +64,7 @@ namespace TABMultiplayer
         /// <summary>Steps already used, from ModeSequence.state ("&lt;sequence&gt;|&lt;steps done&gt;"). A changed sequence restarts.</summary>
         private int SequenceStepsDone(string modPath)
         {
-            string statePath = Path.Combine(modPath, "ModeSequence.state");
+            string statePath = Path.Combine(modPath, "ModeSequence" + Instance.FileSuffix + ".state");
             try
             {
                 if (File.Exists(statePath))
@@ -85,7 +85,7 @@ namespace TABMultiplayer
             string[] steps = SequenceSteps;
             if (steps.Length == 0) return;
 
-            string statePath = Path.Combine(modPath, "ModeSequence.state");
+            string statePath = Path.Combine(modPath, "ModeSequence" + Instance.FileSuffix + ".state");
             string signature = SequenceSignature;
             try
             {

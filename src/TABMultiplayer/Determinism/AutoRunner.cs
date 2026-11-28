@@ -25,6 +25,7 @@ namespace TABMultiplayer.Determinism
         public static void Init(Config config)
         {
             _save = config.AutoRun?.Trim();
+            if (!string.IsNullOrEmpty(_save)) _save += Instance.SaveSuffix; // each instance loads its own copy
             if (string.IsNullOrEmpty(_save)) return;
             if (!config.HasSequenceStepsLeft)
             {

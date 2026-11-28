@@ -30,9 +30,10 @@ namespace TABMultiplayer.Determinism
                 }
                 foreach (string ext in extensions)
                 {
-                    File.Copy(Path.Combine(pinned, name + ext), Path.Combine(SavesFolder, name + ext), overwrite: true);
+                    // Each instance gets its own copy (alphabeta12, alphabeta12_i2, ...): the game saves on exit.
+                    File.Copy(Path.Combine(pinned, name + ext), Path.Combine(SavesFolder, name + Instance.SaveSuffix + ext), overwrite: true);
                 }
-                Log.Info("Restored savegame '" + name + "' from " + pinned);
+                Log.Info("Restored savegame '" + name + Instance.SaveSuffix + "' from " + pinned);
             }
             catch (Exception ex)
             {

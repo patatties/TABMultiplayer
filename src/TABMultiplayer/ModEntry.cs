@@ -20,10 +20,11 @@ namespace TABMultiplayer
         public override void OnLoad(Mod mod)
         {
             Mod = mod;
+            Instance.Claim();
             Log.Init(mod.ModPath);
             try
             {
-                Log.Info("TABMultiplayer " + typeof(ModEntry).Assembly.GetName().Version + " loaded.");
+                Log.Info("TABMultiplayer " + typeof(ModEntry).Assembly.GetName().Version + " loaded (instance " + Instance.Id + ").");
                 Log.Info("Mod path: " + mod.ModPath);
                 Log.Info("Game: " + typeof(ZX.ZXGame).Assembly.GetName().Version
                          + ", CLR " + Environment.Version

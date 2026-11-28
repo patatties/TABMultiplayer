@@ -70,7 +70,7 @@ namespace TABMultiplayer.Determinism
 
                 string mode = _config.DeterministicMode ? "MP" : "SP";
                 string name = new string((level?.Name ?? "level").Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
-                string dir = Path.Combine(ModEntry.Mod.ModPath, "runs", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + mode + "-" + name);
+                string dir = Path.Combine(ModEntry.Mod.ModPath, "runs", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + mode + "-" + name + Instance.FileSuffix.Replace(".", "-"));
                 _recorder = new StateRecorder(dir, _config.RecordTicks, _config.DumpEvery, _config.PauseWhenDone);
                 Log.Info("Recording " + _config.RecordTicks + " ticks into " + dir + " (starts at the first logic tick; don't give any commands)");
             }

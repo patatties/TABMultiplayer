@@ -16,7 +16,7 @@ namespace TABMultiplayer
 
         public static void Init(string modPath)
         {
-            _path = Path.Combine(modPath, "TABMultiplayer.log");
+            _path = Path.Combine(modPath, "TABMultiplayer" + Instance.FileSuffix + ".log");
             lock (Gate)
             {
                 File.WriteAllText(_path, string.Empty, Encoding.UTF8);

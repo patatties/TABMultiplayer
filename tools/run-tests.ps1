@@ -1,11 +1,16 @@
-# Unattended determinism test: starts the game N times through Steam. The mod's AutoRun loads the
-# savegame, unpauses, records and closes the game. Requires in Mods\TABMultiplayer\TABMultiplayer.ini:
-#   AutoRun = <savegame>, RestoreSaveOnStart = <savegame>, ModeSequence = e.g. MP,MP
-# Resets ModeSequence.state and moves old runs aside, then compares the last two runs.
+# Unattended determinism test. Starts the game in batches; the mod's AutoRun loads the savegame,
+# unpauses, records and closes the game. With -Parallel N each batch runs N instances at the same time
+# (each instance claims its own slot, log, savegame copy and run folder).
+# Requires in Mods\TABMultiplayer\TABMultiplayer.ini:
+#   AutoRun = <savegame>, RestoreSaveOnStart = <savegame>,
+#   ModeSequence = one entry per batch (each instance keeps its own progress), e.g. MP,MP
+# Resets the ModeSequence state, moves old runs aside, and compares all new runs pairwise.
 #
-#   .\tools\run-tests.ps1 -Runs 2 -Label round5
+#   .\tools\run-tests.ps1 -Runs 2 -Label round5             # 2 runs, one after the other
+#   .\tools\run-tests.ps1 -Runs 1 -Parallel 2 -Label par     # 2 instances at the same time
 param(
     [int]$Runs = 2,
+    [int]$Parallel = 1,
     [string]$Label = "",
     [string]$GameDir = "F:\SteamLibrary\steamapps\common\They Are Billions",
     [int]$StartTimeoutSec = 180,
@@ -14,11 +19,38 @@ param(
 $ErrorActionPreference = "Stop"
 $mod = Join-Path $GameDir "Mods\TABMultiplayer"
 $runsDir = Join-Path $mod "runs"
+$exe = Join-Path $GameDir "TheyAreBillions.exe"
 
-if (Get-Process TheyAreBillions -ErrorAction SilentlyContinue) { throw "The game is already running. Close it first." }
+function Get-GameProcesses { @(Get-Process TheyAreBillions -ErrorAction SilentlyContinue) }
 
-# Fresh sequence; previous runs go to runs\_previous-<time>
-Remove-Item (Join-Path $mod "ModeSequence.state") -ErrorAction SilentlyContinue
+function Wait-ForCount([int]$count, [int]$seconds) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline) {
+        if ((Get-GameProcesses).Count -ge $count) { return $true }
+        Start-Sleep -Seconds 2
+    }
+    return $false
+}
+
+function Start-GameInstance([int]$expected) {
+    if ($expected -eq 1) {
+        Start-Process "steam://rungameid/644930"
+        if (Wait-ForCount 1 $StartTimeoutSec) { return }
+        throw "The game did not start within $StartTimeoutSec s"
+    }
+    # Steam usually refuses a second launch of a running game, so start further instances directly.
+    Start-Process -FilePath $exe -WorkingDirectory $GameDir
+    if (Wait-ForCount $expected 60) { return }
+    Write-Warning "Direct start did not give instance $expected; trying through Steam"
+    Start-Process "steam://rungameid/644930"
+    if (Wait-ForCount $expected 60) { return }
+    throw "Could not start instance $expected (Steam may block a second instance)"
+}
+
+if ((Get-GameProcesses).Count -gt 0) { throw "The game is already running. Close it first." }
+
+# Fresh sequence state (all instances); previous runs go to runs\_previous-<time>
+Get-ChildItem $mod -Filter "ModeSequence*.state" -ErrorAction SilentlyContinue | Remove-Item
 $old = Get-ChildItem $runsDir -Directory -ErrorAction SilentlyContinue | Where-Object Name -notlike '_*'
 if ($old) {
     $dest = Join-Path $runsDir ("_previous-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
@@ -38,29 +70,36 @@ for ($i = 1; $i -le $Runs; $i++) {
         }
     }
 
-    Write-Host "== Run $i/${Runs}: starting the game through Steam"
-    Start-Process "steam://rungameid/644930"
-    $deadline = (Get-Date).AddSeconds($StartTimeoutSec)
-    $proc = $null
-    while (-not $proc) {
-        if ((Get-Date) -gt $deadline) { throw "The game did not start within $StartTimeoutSec s" }
-        Start-Sleep -Seconds 2
-        $proc = Get-Process TheyAreBillions -ErrorAction SilentlyContinue | Select-Object -First 1
+    Write-Host "== Batch $i/${Runs}: starting $Parallel instance(s)"
+    for ($k = 1; $k -le $Parallel; $k++) {
+        Start-GameInstance $k
+        Write-Host "   instance $k started"
+        if ($k -lt $Parallel) { Start-Sleep -Seconds 10 } # stagger: loader start-up writes shared files
     }
-    Write-Host "   running (pid $($proc.Id)), waiting for it to close"
-    if (-not $proc.WaitForExit($RunTimeoutSec * 1000)) {
-        Write-Warning "Run $i did not finish within $RunTimeoutSec s; closing the window"
-        $proc.CloseMainWindow() | Out-Null
-        if (-not $proc.WaitForExit(30000)) { $proc.Kill() }
+
+    $deadline = (Get-Date).AddSeconds($RunTimeoutSec)
+    while ((Get-GameProcesses).Count -gt 0) {
+        if ((Get-Date) -gt $deadline) {
+            Write-Warning "Batch $i did not finish within $RunTimeoutSec s; closing the windows"
+            foreach ($p in Get-GameProcesses) { $p.CloseMainWindow() | Out-Null }
+            Start-Sleep -Seconds 30
+            foreach ($p in Get-GameProcesses) { $p.Kill() }
+            break
+        }
+        Start-Sleep -Seconds 3
     }
-    Get-Content (Join-Path $mod "TABMultiplayer.log") | Select-String 'AutoRun|finished|ERROR' | ForEach-Object { "   " + $_.Line }
+    Get-ChildItem $mod -Filter "TABMultiplayer*.log" | ForEach-Object {
+        $name = $_.Name
+        Get-Content $_.FullName | Select-String 'instance|AutoRun|finished|ERROR' | ForEach-Object { "   [$name] " + $_.Line }
+    }
     Start-Sleep -Seconds 5 # let Steam register the exit before the next launch
 }
 
 $done = Get-ChildItem $runsDir -Directory | Where-Object { $_.Name -notlike '_*' -and (Test-Path (Join-Path $_.FullName "ticks.csv")) } | Sort-Object Name
 Write-Host "== $($done.Count) finished runs"
 if ($done.Count -ge 2) {
-    & (Join-Path $PSScriptRoot "compare-runs.ps1") -A $done[-2].FullName -B $done[-1].FullName
+    & (Join-Path $PSScriptRoot "compare-all.ps1") -Dir $runsDir
+    & (Join-Path $PSScriptRoot "compare-runs.ps1") -A $done[0].FullName -B $done[1].FullName
 }
 if ($Label) {
     $dest = Join-Path $runsDir ("_" + $Label)
