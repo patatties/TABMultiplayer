@@ -32,7 +32,9 @@ namespace TABMultiplayer
                 Log.Info("Harmony: " + typeof(Harmony).Assembly.GetName().Version);
 
                 Harmony = new Harmony(HarmonyId);
-                Log.Info("Config: " + Config.Load(mod.ModPath)); // also writes the default ini on first run
+                Config config = Config.Load(mod.ModPath); // also writes the default ini on first run
+                Log.Info("Config: " + config);
+                Determinism.SaveRestorer.RestoreIfConfigured(mod.ModPath, config);
                 Harmony.PatchAll(Assembly.GetExecutingAssembly());
                 Log.Info("Harmony patched methods: " + string.Join(", ",
                     Harmony.GetPatchedMethods().Select(m => m.DeclaringType?.Name + "." + m.Name)));

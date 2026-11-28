@@ -31,6 +31,13 @@ namespace TABMultiplayer
         /// </summary>
         public string ModeSequence { get; private set; } = "";
 
+        /// <summary>
+        /// Savegame name (without extension) to restore on every game start from
+        /// Mods\TABMultiplayer\pinned-saves. The game saves automatically on exit, so without
+        /// this every test run would start where the previous one ended.
+        /// </summary>
+        public string RestoreSaveOnStart { get; private set; } = "";
+
         /// <summary>Which entry of ModeSequence this load used (1-based), 0 if none.</summary>
         public int SequenceStep { get; private set; }
 
@@ -84,6 +91,10 @@ PauseWhenDone = true
 # Optional: each level load takes the next mode from this list, e.g. SP,SP,MP,MP.
 # Progress is kept in ModeSequence.state (delete it to start over). Empty = use DeterministicMode.
 ModeSequence =
+
+# Optional: savegame name (no extension) restored from Mods\TABMultiplayer\pinned-saves on every
+# game start, because the game saves automatically on exit. Restart the game between test runs.
+RestoreSaveOnStart =
 ";
 
         public static Config Load(string modPath)
@@ -110,6 +121,7 @@ ModeSequence =
                 config.DumpEvery = GetInt(values, "DumpEvery", config.DumpEvery);
                 config.PauseWhenDone = GetBool(values, "PauseWhenDone", config.PauseWhenDone);
                 if (values.TryGetValue("ModeSequence", out var seq)) config.ModeSequence = seq;
+                if (values.TryGetValue("RestoreSaveOnStart", out var save)) config.RestoreSaveOnStart = save;
             }
             catch (Exception ex)
             {
