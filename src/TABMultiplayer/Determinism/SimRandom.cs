@@ -97,8 +97,10 @@ namespace TABMultiplayer.Determinism
             Interlocked.Exchange(ref SceneCalls, 0);
         }
 
+        // Simulation code = the logic tick (UpdatingGameLogic + holding SyncLogic) or the sequential physics step.
         private static bool OnLogicTick =>
-            Enabled && DXGame.IsIADeterministic && UpdatingGameLogic() && Monitor.IsEntered(DXGame.SyncLogic);
+            Enabled && DXGame.IsIADeterministic
+            && ((UpdatingGameLogic() && Monitor.IsEntered(DXGame.SyncLogic)) || SequentialPhysics.InPhysicsStep);
 
         [HarmonyPatch(typeof(DXRandom), nameof(DXRandom.Global), MethodType.Getter)]
         private static class GlobalPatch

@@ -118,9 +118,11 @@ namespace TABMultiplayer.Determinism
                     }
                 }
 
+                int bodies = SequentialPhysics.SortBodies();
+
                 DXBehaviour<BData>.Seed = _seed;
-                Log.Info("DeterministicClock: sorted " + list.Count + " entities, " + sets
-                         + " per-type sets and " + cells + " grid cells by ID, behaviour seed = " + _seed);
+                Log.Info("DeterministicClock: sorted " + list.Count + " entities, " + sets + " per-type sets, "
+                         + cells + " grid cells and " + bodies + " physics bodies by ID, behaviour seed = " + _seed);
             }
         }
 
