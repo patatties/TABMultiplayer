@@ -62,7 +62,7 @@ namespace TABMultiplayer.Determinism
 
             _tick++;
             // Dump every tick at the start (to pin down the first divergent tick), then every DumpEvery ticks.
-            bool dump = _dumpEvery > 0 && (_tick <= DenseDumpTicks || _tick % _dumpEvery == 0);
+            bool dump = _dumpEvery > 0 && (SimRandom.InProbeWindow(_tick, DenseDumpTicks) || _tick % _dumpEvery == 0);
             ulong stateHash = 0;
             ulong orderedHash = Fnv.Offset;
             int count = 0;

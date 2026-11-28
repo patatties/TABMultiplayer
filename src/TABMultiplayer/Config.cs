@@ -50,6 +50,9 @@ namespace TABMultiplayer
         /// <summary>True when ModeSequence is set and not all of its steps were used yet.</summary>
         public bool HasSequenceStepsLeft { get; private set; }
 
+        /// <summary>Diagnostics: tick where the trace / rng / body-detail / dense-dump windows start (default 0).</summary>
+        public int ProbeFromTick { get; private set; }
+
         /// <summary>Test: AutoRun moves the camera to a random cell every second (ModeSequence entry MPCAM).</summary>
         public bool CameraWander { get; private set; }
 
@@ -166,6 +169,7 @@ RestoreSaveOnStart =
                 if (values.TryGetValue("RestoreSaveOnStart", out var save)) config.RestoreSaveOnStart = save;
                 if (values.TryGetValue("AutoRun", out var auto)) config.AutoRun = auto;
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
+                config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);
                 config.HasSequenceStepsLeft = config.SequenceStepsDone(modPath) < config.SequenceSteps.Length;
             }
             catch (Exception ex)

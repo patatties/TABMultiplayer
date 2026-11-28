@@ -35,7 +35,7 @@ namespace TABMultiplayer.Determinism
             {
                 if (!SequentialPhysics.InPhysicsStep) return false;
                 StateRecorder r = DeterminismTest.CurrentRecorder;
-                return r != null && !r.Finished && r.Tick < MaxTicks;
+                return r != null && !r.Finished && SimRandom.InProbeWindow(r.Tick + 1, MaxTicks);
             }
         }
 
@@ -52,7 +52,7 @@ namespace TABMultiplayer.Determinism
         private static void WriteDetail()
         {
             int tick = DeterminismTest.CurrentRecorder.Tick;
-            if (tick > DetailTicks) return;
+            if (!SimRandom.InProbeWindow(tick, DetailTicks)) return;
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             foreach (DXPhysicBody b in DXPhysicWorld.Bodies)
             {

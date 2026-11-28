@@ -53,6 +53,12 @@ namespace TABMultiplayer.Determinism
         private static readonly StringBuilder TraceLog = new StringBuilder(1 << 16);
         private static int _traceTicks;
 
+        /// <summary>First tick of the diagnostic windows (trace, rng states, body detail, dense dumps). Config ProbeFromTick.</summary>
+        public static int ProbeFrom;
+
+        /// <summary>True when the given 1-based tick lies in [ProbeFrom+1, ProbeFrom+length].</summary>
+        public static bool InProbeWindow(int tick, int length) => tick > ProbeFrom && tick <= ProbeFrom + length;
+
         /// <summary>The entity whose Update is running on the logic tick (for the trace).</summary>
         [ThreadStatic] private static DXEntity _currentEntity;
 
@@ -120,7 +126,7 @@ namespace TABMultiplayer.Determinism
             {
                 if (_traceTicks <= 0 || !Enabled || !DXGame.IsIADeterministic) return false;
                 StateRecorder recorder = DeterminismTest.CurrentRecorder;
-                return recorder != null && !recorder.Finished && recorder.Tick + 1 <= _traceTicks;
+                return recorder != null && !recorder.Finished && InProbeWindow(recorder.Tick + 1, _traceTicks);
             }
         }
 
@@ -142,7 +148,7 @@ namespace TABMultiplayer.Determinism
             StateRecorder recorder = DeterminismTest.CurrentRecorder;
             if (recorder == null || recorder.Finished) return;
             int tick = recorder.Tick + 1; // the recorder counts a tick when it ends
-            if (tick > _traceTicks) return;
+            if (!InProbeWindow(tick, _traceTicks)) return;
 
             string caller = null, callerOfCaller = null;
             StackFrame[] frames = new StackTrace(1, false).GetFrames() ?? new StackFrame[0];
