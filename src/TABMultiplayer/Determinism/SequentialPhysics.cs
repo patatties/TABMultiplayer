@@ -28,7 +28,9 @@ namespace TABMultiplayer.Determinism
 
         /// <summary>Physics step, or game code running inside the logic tick (e.g. CCustomMask uses For).</summary>
         private static bool Sequential =>
-            InPhysicsStep || (Active && UpdatingGameLogic() && System.Threading.Monitor.IsEntered(DXGame.SyncLogic));
+            InPhysicsStep
+            || (Active && UpdatingGameLogic() && System.Threading.Monitor.IsEntered(DXGame.SyncLogic))
+            || (DXGame.IsIADeterministic && SimRandom.InLevelLoad); // level load: keep work (and its random) on one thread
 
         private static readonly AccessTools.FieldRef<DXPhysicBody, int> BodyIndex =
             AccessTools.FieldRefAccess<DXPhysicBody, int>("_Index");

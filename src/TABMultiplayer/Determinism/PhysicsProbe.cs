@@ -57,7 +57,8 @@ namespace TABMultiplayer.Determinism
                     PointF p = b.PhysicPosition;
                     FirstBodies.Append(e?.Template?.Name ?? e?.GetType().Name ?? "(no entity)").Append(',')
                                .Append(e?.ID ?? 0).Append(',').Append(e?.GetType().Name).Append(',')
-                               .Append(p.X.ToString("R")).Append(',').Append(p.Y.ToString("R")).AppendLine();
+                               .Append(p.X.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+                               .Append(p.Y.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).AppendLine();
                 }
             }
         }

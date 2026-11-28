@@ -58,6 +58,13 @@ namespace TABMultiplayer.Determinism
             {
                 Log.Error("LoadLevel prefix failed", ex);
             }
+            SimRandom.EnterLevelLoad(); // seeded random + sequential For for the rest of LoadLevel
+        }
+
+        [HarmonyFinalizer]
+        private static void Finalizer()
+        {
+            SimRandom.ExitLevelLoad();
         }
 
         [HarmonyPostfix]

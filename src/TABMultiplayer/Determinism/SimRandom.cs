@@ -175,13 +175,28 @@ namespace TABMultiplayer.Determinism
             Interlocked.Exchange(ref BehaviourCallsOffTick, 0);
         }
 
-        /// <summary>True while simulation code runs in deterministic mode (logic tick or physics step).</summary>
+        /// <summary>True while simulation code runs in deterministic mode (logic tick, physics step or level load).</summary>
         public static bool InSimulation => OnLogicTick;
 
-        // Simulation code = the logic tick (UpdatingGameLogic + holding SyncLogic) or the sequential physics step.
+        // Level load: decoration (trees, rocks, grass) is scattered randomly on every load and not saved;
+        // trees and rocks block cells, so the static obstacle bodies differed per load. Loading must use
+        // the seeded generators too.
+        [ThreadStatic] private static int _loadDepth;
+
+        public static bool InLevelLoad => _loadDepth > 0;
+
+        public static void EnterLevelLoad() => _loadDepth++;
+
+        public static void ExitLevelLoad()
+        {
+            if (_loadDepth > 0) _loadDepth--;
+        }
+
+        // Simulation code = the logic tick (UpdatingGameLogic + holding SyncLogic), the sequential physics
+        // step, or the level load (on the loading thread).
         private static bool OnLogicTick =>
             Enabled && DXGame.IsIADeterministic
-            && ((UpdatingGameLogic() && Monitor.IsEntered(DXGame.SyncLogic)) || SequentialPhysics.InPhysicsStep);
+            && ((UpdatingGameLogic() && Monitor.IsEntered(DXGame.SyncLogic)) || SequentialPhysics.InPhysicsStep || _loadDepth > 0);
 
         [HarmonyPatch(typeof(DXRandom), nameof(DXRandom.Global), MethodType.Getter)]
         private static class GlobalPatch
