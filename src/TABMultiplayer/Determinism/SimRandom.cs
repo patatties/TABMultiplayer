@@ -95,6 +95,8 @@ namespace TABMultiplayer.Determinism
             Interlocked.Exchange(ref RandomCalls, 0);
             Interlocked.Exchange(ref IdCalls, 0);
             Interlocked.Exchange(ref SceneCalls, 0);
+            Interlocked.Exchange(ref BehaviourCalls, 0);
+            Interlocked.Exchange(ref BehaviourCallsOffTick, 0);
         }
 
         // Simulation code = the logic tick (UpdatingGameLogic + holding SyncLogic) or the sequential physics step.
@@ -114,6 +116,58 @@ namespace TABMultiplayer.Determinism
                 __result = _random;
                 return false;
             }
+        }
+
+        // ---- Behaviour random (DXBehaviour<BData>.GlobalRandom): seeded in DeterministicClock. Only observed here. ----
+
+        public static long BehaviourCalls;
+        public static long BehaviourCallsOffTick;
+        private static readonly System.Collections.Generic.HashSet<string> OffTickCallers =
+            new System.Collections.Generic.HashSet<string>();
+
+        [HarmonyPatch]
+        private static class BehaviourRandomPatch
+        {
+            private static MethodBase TargetMethod() =>
+                AccessTools.PropertyGetter(typeof(DXBehaviour<ZX.Behaviours.BData>), "GlobalRandom");
+
+            [HarmonyPrefix]
+            private static void Prefix()
+            {
+                if (!Enabled || !DXGame.IsIADeterministic) return;
+                if (OnLogicTick)
+                {
+                    BehaviourCalls++;
+                    Trace("behaviour");
+                    return;
+                }
+                // Simulation random used outside the simulation: this shifts the shared sequence.
+                Interlocked.Increment(ref BehaviourCallsOffTick);
+                string caller = CallerName();
+                lock (OffTickCallers)
+                {
+                    if (OffTickCallers.Count < 20 && OffTickCallers.Add(caller))
+                    {
+                        Log.Info("Behaviour random used OFF the logic tick (thread " + Thread.CurrentThread.ManagedThreadId
+                                 + ", updatingLogic=" + UpdatingGameLogic() + "): " + caller);
+                    }
+                }
+            }
+        }
+
+        private static string CallerName()
+        {
+            var sb = new StringBuilder();
+            int n = 0;
+            foreach (StackFrame f in new StackTrace(1, false).GetFrames() ?? new StackFrame[0])
+            {
+                Type t = f.GetMethod()?.DeclaringType;
+                if (t == null || t.DeclaringType == typeof(SimRandom) || t == typeof(SimRandom) || t.Namespace == "HarmonyLib") continue;
+                if (n > 0) sb.Append(" <- ");
+                sb.Append(t.FullName).Append('.').Append(f.GetMethod().Name);
+                if (++n == 4) break;
+            }
+            return sb.ToString();
         }
 
         [HarmonyPatch(typeof(DXGuid), nameof(DXGuid.New))]
