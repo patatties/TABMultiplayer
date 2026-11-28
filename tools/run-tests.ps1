@@ -32,12 +32,19 @@ $script:nudges = 0
 
 # Progress notes also go to a log file, so a monitor can follow the run live.
 $progressLog = Join-Path $mod "run-tests.progress.log"
-Set-Content -Path $progressLog -Value "" -Encoding utf8
 function Write-Note([string]$msg) {
     $line = "{0:HH:mm:ss} {1}" -f (Get-Date), $msg
     Write-Host $line
-    Add-Content -Path $progressLog -Value $line -Encoding utf8
+    # Append with shared access: a monitor may be following the file.
+    for ($try = 0; $try -lt 5; $try++) {
+        try {
+            $fs = [IO.File]::Open($progressLog, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+            $bytes = [Text.Encoding]::UTF8.GetBytes($line + "`r`n")
+            $fs.Write($bytes, 0, $bytes.Length); $fs.Close(); break
+        } catch { Start-Sleep -Milliseconds 50 }
+    }
 }
+Write-Note "=== run-tests started: Runs=$Runs Parallel=$Parallel Label=$Label"
 function Send-Nudge {
     foreach ($p in Get-GameProcesses) {
         $h = $p.MainWindowHandle
