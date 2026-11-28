@@ -132,6 +132,21 @@ namespace TABMultiplayer.Determinism
 
         // ---------------- recording ----------------
 
+        /// <summary>
+        /// Network play: a live (not replayed) top-level input is not executed now. It is captured, scheduled
+        /// for a later boundary and sent to the other player (Net.Lockstep); the handler is skipped.
+        /// Returns true when the input was deferred like that.
+        /// </summary>
+        private static bool Defer(Kind kind, Func<InputEvent> capture)
+        {
+            if (!Active || !Net.Lockstep.Active || _replaying || _depth > 0) return false;
+            SortSelection();
+            InputEvent e = capture();
+            e.Kind = kind;
+            Net.Lockstep.SubmitLocal(e);
+            return true;
+        }
+
         private static bool Enter(Kind kind, Func<InputEvent> capture)
         {
             if (!Active) return false;
@@ -196,13 +211,19 @@ namespace TABMultiplayer.Determinism
         private static class RightClickPatch
         {
             [HarmonyPrefix]
-            private static void Prefix(DXObject obj, out bool __state) =>
-                __state = Enter(Kind.RightClick, () =>
+            private static bool Prefix(DXObject obj, out bool __state)
+            {
+                Func<InputEvent> capture = () =>
                 {
                     InputEvent e = CaptureLevelContext();
                     e.ObjEntity = obj?.Entity?.ID ?? 0;
                     return e;
-                });
+                };
+                __state = false;
+                if (Defer(Kind.RightClick, capture)) return false;
+                __state = Enter(Kind.RightClick, capture);
+                return true;
+            }
 
             [HarmonyFinalizer]
             private static void Finalizer(bool __state) => Leave(__state);
@@ -212,13 +233,19 @@ namespace TABMultiplayer.Determinism
         private static class SelectedTargetPatch
         {
             [HarmonyPrefix]
-            private static void Prefix(bool alertWhenAllSelected, out bool __state) =>
-                __state = Enter(Kind.SelectedTarget, () =>
+            private static bool Prefix(bool alertWhenAllSelected, out bool __state)
+            {
+                Func<InputEvent> capture = () =>
                 {
                     InputEvent e = CaptureLevelContext();
                     e.Alert = alertWhenAllSelected;
                     return e;
-                });
+                };
+                __state = false;
+                if (Defer(Kind.SelectedTarget, capture)) return false;
+                __state = Enter(Kind.SelectedTarget, capture);
+                return true;
+            }
 
             [HarmonyFinalizer]
             private static void Finalizer(bool __state) => Leave(__state);
@@ -228,7 +255,13 @@ namespace TABMultiplayer.Determinism
         private static class CancelPatch
         {
             [HarmonyPrefix]
-            private static void Prefix(out bool __state) => __state = Enter(Kind.CancelCurrent, CaptureLevelContext);
+            private static bool Prefix(out bool __state)
+            {
+                __state = false;
+                if (Defer(Kind.CancelCurrent, CaptureLevelContext)) return false;
+                __state = Enter(Kind.CancelCurrent, CaptureLevelContext);
+                return true;
+            }
 
             [HarmonyFinalizer]
             private static void Finalizer(bool __state) => Leave(__state);
@@ -238,7 +271,13 @@ namespace TABMultiplayer.Determinism
         private static class RepairAllPatch
         {
             [HarmonyPrefix]
-            private static void Prefix(out bool __state) => __state = Enter(Kind.RepairAll, CaptureLevelContext);
+            private static bool Prefix(out bool __state)
+            {
+                __state = false;
+                if (Defer(Kind.RepairAll, CaptureLevelContext)) return false;
+                __state = Enter(Kind.RepairAll, CaptureLevelContext);
+                return true;
+            }
 
             [HarmonyFinalizer]
             private static void Finalizer(bool __state) => Leave(__state);
@@ -262,6 +301,8 @@ namespace TABMultiplayer.Determinism
                     PointF p = __instance.PixelPointToObjectPoint(DXMouseState.Current.WindowPosition);
                     p = DXHelper_Point.ChangeCoordinates(p, __instance.InnerArea, __instance._LevelArea);
                     p = DXWorldGrid.WorldPointFromScenePoint(p);
+                    PointF target = p;
+                    if (Defer(Kind.MiniMapTravel, () => { InputEvent d = CaptureLevelContext(); d.TargetPosition = target; return d; })) return false;
                     bool entered = Enter(Kind.MiniMapTravel, () =>
                     {
                         InputEvent e = CaptureLevelContext();
@@ -294,9 +335,59 @@ namespace TABMultiplayer.Determinism
 
         // ---------------- replay ----------------
 
+        /// <summary>
+        /// Network play: run one input event (local or from the other player) at its boundary, with its recorded
+        /// context, then give the local player back their own selection, mouse state and current command.
+        /// </summary>
+        public static void ApplyNetworkEvent(InputEvent e, bool isLocal)
+        {
+            var level = ZXSystem_GameLevel.get_Current();
+            if (level == null) return;
+            List<CSelectable> selection = CSelectable.AllSelected.ToList();
+            PointF mouse = level._MouseWorldPosition;
+            DXEntity mouseEntity = level._MouseEntity;
+            ZXCommand command = level._CurrentCommand;
+            bool activated = level._WasCurrentCommandActivated;
+            ZXCommandTarget target = level._CurrentTarget;
+            try
+            {
+                Apply(e);
+                ReplayedCount++;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Network input " + e.Serialize() + " failed", ex);
+            }
+            finally
+            {
+                // The local player's UI state stays theirs (their selection, pending command, mouse).
+                CSelectable.UnSelectAll();
+                foreach (CSelectable s in selection)
+                {
+                    if (s?.Entity != null && !s.Entity.Disposed) s.Selected = true;
+                }
+                level._MouseWorldPosition = mouse;
+                level._MouseEntity = mouseEntity;
+                level._CurrentCommand = command;
+                level._WasCurrentCommandActivated = activated;
+                level._CurrentTarget = target;
+            }
+        }
+
         /// <summary>Run recorded events for the current tick. Called on the UI thread before the clock steps.</summary>
         public static void RunReplay()
         {
+            if (Net.Lockstep.Active)
+            {
+                // Network test: the host feeds the recording as its own input, scheduled at the original ticks.
+                if (!Net.Lockstep.IsHost) { _replayIndex = Replay.Count; return; }
+                while (_replayIndex < Replay.Count && Replay[_replayIndex].Tick - Net.Lockstep.InputDelay <= DeterministicClock.Ticks)
+                {
+                    InputEvent e = Replay[_replayIndex++];
+                    Net.Lockstep.SubmitLocal(e, e.Tick);
+                }
+                return;
+            }
             while (_replayIndex < Replay.Count && Replay[_replayIndex].Tick <= DeterministicClock.Ticks)
             {
                 InputEvent e = Replay[_replayIndex++];

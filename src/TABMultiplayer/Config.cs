@@ -53,6 +53,16 @@ namespace TABMultiplayer
         /// <summary>Diagnostics: tick where the trace / rng / body-detail / dense-dump windows start (default 0).</summary>
         public int ProbeFromTick { get; private set; }
 
+        /// <summary>Milestone 5: off / host / client / auto (auto: instance 1 hosts, others join).</summary>
+        public string NetMode { get; private set; } = "off";
+
+        public string NetAddress { get; private set; } = "127.0.0.1";
+
+        public int NetPort { get; private set; } = 27750;
+
+        /// <summary>Lockstep input delay in ticks (30 ticks = 1 s).</summary>
+        public int InputDelay { get; private set; } = 4;
+
         /// <summary>Diagnostics: length in ticks of the trace and rng-state windows (default 60).</summary>
         public int ProbeTicks { get; private set; } = 60;
 
@@ -177,6 +187,10 @@ RestoreSaveOnStart =
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);
                 config.ProbeTicks = GetInt(values, "ProbeTicks", 60);
+                if (values.TryGetValue("NetMode", out var nm)) config.NetMode = nm.Trim().ToLowerInvariant();
+                if (values.TryGetValue("NetAddress", out var na) && na.Trim().Length > 0) config.NetAddress = na.Trim();
+                config.NetPort = GetInt(values, "NetPort", 27750);
+                config.InputDelay = GetInt(values, "InputDelay", 4);
                 if (values.TryGetValue("TraceEntity", out var te) && ulong.TryParse(te, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong teId))
                     config.TraceEntity = teId;
                 config.HasSequenceStepsLeft = config.SequenceStepsDone(modPath) < config.SequenceSteps.Length;

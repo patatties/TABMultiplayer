@@ -50,6 +50,14 @@ namespace TABMultiplayer.Determinism
                 PhysicsProbe.Reset();
                 InputCapture.Reset(_config.DeterministicMode ? _config.ReplayInputs : null);
 
+                // Milestone 5: network lockstep (NetMode = host / client / auto; auto = instance 1 hosts).
+                string netMode = _config.NetMode;
+                if (netMode == "auto") netMode = Instance.Id == 1 ? "host" : "client";
+                if (_config.DeterministicMode && (netMode == "host" || netMode == "client"))
+                    Net.Lockstep.Start(netMode, _config.NetAddress, _config.NetPort, _config.InputDelay, _config.AutoRun);
+                else
+                    Net.Lockstep.Stop();
+
                 // Object pool: whether DXPool.New returns a recycled object depends on when objects were freed,
                 // which happens after rendering (frame timing). Recycled and fresh projectiles reach the scene
                 // differently, so impacts moved by a tick. The game's own editor runs with the pool disabled.
@@ -126,6 +134,7 @@ namespace TABMultiplayer.Determinism
             try
             {
                 SimScheduler.RunDue();
+                if (Net.Lockstep.Active) Net.Lockstep.OnTickEnd(DeterministicClock.Ticks);
             }
             catch (Exception ex)
             {

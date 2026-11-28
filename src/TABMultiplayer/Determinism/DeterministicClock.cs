@@ -263,6 +263,9 @@ namespace TABMultiplayer.Determinism
                     double last = DXGame.LastGameTimeIAUpdate;
                     if (last == 0.0) return; // UpdateGameLogic initialises it from GameTime this frame
 
+                    // Lockstep: the next tick may only run once every player's input for this boundary is applied.
+                    if (Net.Lockstep.Active && !Net.Lockstep.CanStep()) return;
+
 
                     if (!_prepared)
                     {
@@ -296,11 +299,12 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static void Prefix()
             {
-                if (!Active || !InputCapture.HasPendingReplay) return;
+                if (!Active) return;
                 if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || DXGame.LastGameTimeIAUpdate == 0.0) return;
                 try
                 {
-                    InputCapture.RunReplay();
+                    if (InputCapture.HasPendingReplay) InputCapture.RunReplay();
+                    if (Net.Lockstep.Active) Net.Lockstep.ApplyAtFrameStart();
                 }
                 catch (Exception ex)
                 {
