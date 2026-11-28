@@ -35,7 +35,44 @@ namespace TABMultiplayer.Determinism
             _state = State.WaitForMenu;
             Timer.Restart();
             Total.Restart();
+            StartRepaintPump();
             Log.Info("AutoRun: will load '" + _save + "' from the main menu");
+        }
+
+        // ---- Keep frames coming while the window is in the background ----
+        // The game renders (and our clock ticks) only on WM_PAINT. A background or covered window may get
+        // no paints for a long time, so the run stalls until something else makes it repaint.
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
+
+        private static long _lastFrameTicks;
+
+        private static void StartRepaintPump()
+        {
+            var thread = new System.Threading.Thread(() =>
+            {
+                IntPtr hwnd = IntPtr.Zero;
+                while (_state != State.Done)
+                {
+                    System.Threading.Thread.Sleep(10);
+                    try
+                    {
+                        if (hwnd == IntPtr.Zero) hwnd = Process.GetCurrentProcess().MainWindowHandle;
+                        long since = Stopwatch.GetTimestamp() - System.Threading.Interlocked.Read(ref _lastFrameTicks);
+                        if (hwnd != IntPtr.Zero && since > Stopwatch.Frequency / 50) // no frame for 20 ms
+                        {
+                            InvalidateRect(hwnd, IntPtr.Zero, false);
+                        }
+                    }
+                    catch
+                    {
+                        // best effort
+                    }
+                }
+            })
+            { IsBackground = true, Name = "TABMultiplayer repaint pump" };
+            thread.Start();
         }
 
         [HarmonyPatch(typeof(DXGame), "SetCamera")]
@@ -45,6 +82,7 @@ namespace TABMultiplayer.Determinism
             private static void Prefix(DXGame __instance)
             {
                 if (_state == State.Off || _state == State.Done) return;
+                System.Threading.Interlocked.Exchange(ref _lastFrameTicks, Stopwatch.GetTimestamp());
                 try
                 {
                     Step(__instance);
