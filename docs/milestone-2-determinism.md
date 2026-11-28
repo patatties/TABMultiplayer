@@ -179,3 +179,17 @@ Two more camera dependences, found with `EntityProbe` (all fields of one entity 
   indices but does not affect the simulation; the raw render field `_CurrentFactorFrame`.)
 
 **Result (round 23): static camera and two different moving-camera paths, 3 of 3 runs bit-identical for 1,800 ticks.**
+
+## Milestone 4, replay round (2026-11-29)
+
+Recording 2: 3,600 ticks, 57 inputs. Replay fixes:
+- **Replay timing**: `Build` adds its building via `InvokeOnStartFrame`. Replaying inside the clock step pushed it one
+  tick later. The replay now runs in a prefix on `DXGame.StartFrame`, before that queue, where real input lands.
+  Identical up to tick 1362 (was 467).
+- Re-playing the same recording with several camera paths showed static-vs-static divergence too: **the first run of
+  each series differed** (the user had dragged that window to another monitor, so a different frame rate).
+  Cause: work that simulation code queues (`InvokeOnStartFrame` / `InvokeOnFinishFrame` / physics queue), e.g.
+  colonists spawned when a building is enabled, ran outside the simulation scope, so it got random IDs and update
+  positions. Actions queued by simulation code are now wrapped to run in the simulation scope (`QueuedSimActions`).
+  Result: 3 of 3 replays bit-identical for 1,400 ticks. They differ from recording 2 (made with the old build),
+  so a new recording is needed for the final check.
