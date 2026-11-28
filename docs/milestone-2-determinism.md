@@ -143,3 +143,6 @@ Diagnostics that helped most: `rng-states.csv` (generator positions around each 
 inlining cannot bypass), `physics.csv` (body hash before and after each native step), `bodies-first-step.csv`.
 Remaining test infrastructure issues: two instances at the same time deadlock at start-up (parked);
 runs could stall without window input (repaint pump on the UI thread + watchdog nudges).
+
+**Round 14 (60 s): 3 of 3 runs bit-identical for 1,800 ticks** (67,213 seeded calls, 34,993 IDs, 84,318 behaviour draws in every run).
+
