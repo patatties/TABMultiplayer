@@ -193,3 +193,9 @@ Recording 2: 3,600 ticks, 57 inputs. Replay fixes:
   positions. Actions queued by simulation code are now wrapped to run in the simulation scope (`QueuedSimActions`).
   Result: 3 of 3 replays bit-identical for 1,400 ticks. They differ from recording 2 (made with the old build),
   so a new recording is needed for the final check.
+
+**Milestone 4 result (recording 3, made with the current build):** 3,600 ticks, 37 player inputs (24 commands with a
+target including building, 11 right clicks, 2 repair-all), with camera movement and window dragging. Replayed three times
+(static camera, two moving-camera paths): **all three replays bit-identical to the recording and to each other for all
+3,600 ticks.** Note: the seeded ID counter (45,997 vs 45,998) and the queued-action counter (30,083 vs 30,085) differ
+slightly between recording and replay without any state difference. Likely UI-side work during live play; watch this.
