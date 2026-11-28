@@ -128,6 +128,34 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        /// <summary>
+        /// The render update (DXEntity.UpdateSceneObjectParallel) sets Position = Body.InterpolatedPosition, but only
+        /// for entities on screen; off-screen entities keep the last physics position. The simulation reads Position
+        /// everywhere, so units behaved differently depending on the camera. Before each tick, do it for every
+        /// dynamic entity, in ID order, with the same GameTime the render update uses this frame. The render write
+        /// then becomes a no-op (the setter ignores an unchanged value), so it no longer moves entities between
+        /// grid cells from parallel threads either.
+        /// </summary>
+        private static void InterpolateAllPositions(DXGame game)
+        {
+            List<DXEntity> list = EntityList(game);
+            for (int i = 0; i < list.Count; i++)
+            {
+                DXEntity e = list[i];
+                if (e == null || e.Disposed || e.PhysicalType != DXBodyType.Dynamic) continue;
+                DXPhysicBody body = e.Body;
+                if (body == null || body.Handle == IntPtr.Zero) continue;
+                try
+                {
+                    e.Position = body.InterpolatedPosition;
+                }
+                catch
+                {
+                    // same as the game's own render update, which ignores failures here
+                }
+            }
+        }
+
         private static void Reinsert<T>(HashSet<T> set, Func<T, ulong> key)
         {
             if (set == null || set.Count < 2) return;
@@ -204,6 +232,7 @@ namespace TABMultiplayer.Determinism
                     _backlogMs -= TickMs;
                     __instance.GameTime = last + TickMs; // exactly one logic tick this frame
                     Ticks++;
+                    InterpolateAllPositions(__instance);
                 }
                 catch (Exception ex)
                 {
