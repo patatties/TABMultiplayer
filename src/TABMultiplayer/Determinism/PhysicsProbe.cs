@@ -24,6 +24,7 @@ namespace TABMultiplayer.Determinism
             Lines.Clear();
             Lines.AppendLine("tick,bodies,preHash,postHash");
             FirstBodies.Clear();
+            Detail.Clear();
         }
 
         public static string Take() => Lines.ToString();
@@ -42,10 +43,37 @@ namespace TABMultiplayer.Determinism
 
         public static string TakeFirstBodies() => FirstBodies.ToString();
 
+        // Full per-body state before each step of the first ticks (to find which body/property differs first).
+        private const int DetailTicks = 10;
+        private static readonly StringBuilder Detail = new StringBuilder(1 << 20);
+
+        public static string TakeDetail() => Detail.ToString();
+
+        private static void WriteDetail()
+        {
+            int tick = DeterminismTest.CurrentRecorder.Tick;
+            if (tick > DetailTicks) return;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            foreach (DXPhysicBody b in DXPhysicWorld.Bodies)
+            {
+                if (b == null || b.Handle == IntPtr.Zero) continue;
+                PointF p = b.PhysicPosition, v = b.PhysicVelocity, f = b.PhysicForce;
+                Detail.Append(tick).Append(',').Append(b.GameEntity?.Template?.Name ?? "(none)").Append('#').Append(b.GameEntity?.ID ?? 0)
+                      .Append(",p=").Append(p.X.ToString("R", inv)).Append(';').Append(p.Y.ToString("R", inv))
+                      .Append(",v=").Append(v.X.ToString("R", inv)).Append(';').Append(v.Y.ToString("R", inv))
+                      .Append(",f=").Append(f.X.ToString("R", inv)).Append(';').Append(f.Y.ToString("R", inv))
+                      .Append(",a=").Append(b.PhysicAngle.ToString("R", inv))
+                      .Append(",m=").Append(b.PhysicMass.ToString("R", inv))
+                      .Append(",t=").Append(b.BodyType)
+                      .Append(",cat=").Append(b.CategoryMask).Append(",col=").Append(b.CollisionMask).AppendLine();
+            }
+        }
+
         [HarmonyPrefix]
         private static void Prefix(out ulong __state)
         {
             __state = Active ? Hash() : 0;
+            if (__state != 0) WriteDetail();
             if (__state != 0 && FirstBodies.Length == 0)
             {
                 // Which bodies exist at the first step (to find bodies that differ between runs).

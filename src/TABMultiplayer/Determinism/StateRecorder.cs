@@ -132,6 +132,7 @@ namespace TABMultiplayer.Determinism
                 File.WriteAllText(Path.Combine(_dir, "rng-states.csv"), SimRandom.TakeStateLog());
                 File.WriteAllText(Path.Combine(_dir, "physics.csv"), PhysicsProbe.Take());
                 File.WriteAllText(Path.Combine(_dir, "bodies-first-step.csv"), PhysicsProbe.TakeFirstBodies());
+                File.WriteAllText(Path.Combine(_dir, "bodies-detail.csv"), PhysicsProbe.TakeDetail());
                 File.WriteAllText(Path.Combine(_dir, "inputs.csv"), InputCapture.TakeRecorded());
             }
         }
