@@ -7,21 +7,58 @@ namespace TABMultiplayer
 {
     /// <summary>
     /// Several game instances run at the same time (multiplayer on one PC, parallel tests). The engine's
-    /// ZipResourceManager opens ZXGame.dxgal (image gallery of the project) read-only, but if that fails it
-    /// re-creates the file with ZipFile.Create: that truncates the shared file in the game folder and keeps it
-    /// locked, so a second instance can't start (and the file lost its content once during testing).
-    /// Never let the game re-create a .dxgal: use an empty in-memory zip instead.
+    /// ZipResourceManager opens ZXGame.dxgal (image gallery of the project) from the game folder; while one
+    /// instance has it open, a second one can't, falls back to ZipFile.Create and so truncates the shared file
+    /// (282 KB -> 0 bytes) and keeps it locked, which blocks its own start.
+    ///  - Instances 2+ use a private copy of every .dxgal (in %LOCALAPPDATA%\TABMultiplayer).
+    ///  - Nobody ever re-creates a .dxgal: an empty in-memory gallery is used instead.
     /// </summary>
-    [HarmonyPatch(typeof(ZipFile), nameof(ZipFile.Create), new[] { typeof(string) })]
     internal static class SharedGameFiles
     {
-        [HarmonyPrefix]
-        private static bool Prefix(string name, ref ZipFile __result)
+        [HarmonyPatch(typeof(ZipFile), nameof(ZipFile.Create), new[] { typeof(string) })]
+        private static class NoRecreatePatch
         {
-            if (name == null || !name.EndsWith(".dxgal", StringComparison.OrdinalIgnoreCase)) return true;
-            Log.Info("Not re-creating shared " + Path.GetFileName(name) + "; using an empty in-memory gallery");
-            __result = ZipFile.Create(new MemoryStream());
-            return false;
+            [HarmonyPrefix]
+            private static bool Prefix(string fileName, ref ZipFile __result)
+            {
+                if (fileName == null || !fileName.EndsWith(".dxgal", StringComparison.OrdinalIgnoreCase)) return true;
+                Log.Info("Not re-creating shared " + Path.GetFileName(fileName) + "; using an empty in-memory gallery");
+                __result = ZipFile.Create(new MemoryStream());
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(DXVision.ZipResourceManager), MethodType.Constructor, new[] { typeof(string) })]
+        private static class PrivateCopyPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(ref string filename)
+            {
+                if (Instance.Id <= 1 || filename == null || !filename.EndsWith(".dxgal", StringComparison.OrdinalIgnoreCase)) return;
+                try
+                {
+                    if (!File.Exists(filename) || new FileInfo(filename).Length == 0) return;
+                    string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TABMultiplayer");
+                    Directory.CreateDirectory(dir);
+                    string copy = Path.Combine(dir, Path.GetFileNameWithoutExtension(filename) + Instance.FileSuffix + ".dxgal");
+                    var src = new FileInfo(filename);
+                    var dst = new FileInfo(copy);
+                    if (!dst.Exists || dst.Length != src.Length || dst.LastWriteTimeUtc < src.LastWriteTimeUtc)
+                    {
+                        using (var input = new FileStream(filename, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                        using (var output = new FileStream(copy, FileMode.Create, FileAccess.Write))
+                        {
+                            input.CopyTo(output);
+                        }
+                    }
+                    Log.Info("Using a private copy of " + Path.GetFileName(filename) + ": " + copy);
+                    filename = copy;
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Could not make a private copy of " + filename, ex);
+                }
+            }
         }
     }
 }
