@@ -68,12 +68,15 @@ namespace TABMultiplayer.Determinism
             switch (_state)
             {
                 case State.WaitForMenu:
-                    if (!(ZXGame.get_Current()?.CurrentGameSystem is ZXSystem_StartScreen))
+                    ZXGame zx = ZXGame.get_Current();
+                    // The scene change into the menu must be completely finished (its last fade owns the
+                    // fade callback); starting a load during it leaves the game stuck on a black screen.
+                    if (!(zx?.CurrentGameSystem is ZXSystem_StartScreen) || zx.ChangingScene || zx.IsLoading)
                     {
                         Timer.Restart();
                         return;
                     }
-                    if (Timer.Elapsed.TotalSeconds < 3) return; // let the menu settle
+                    if (Timer.Elapsed.TotalSeconds < 3) return; // menu idle for 3 s
                     Log.Info("AutoRun: main menu ready, loading '" + _save + "'");
                     _state = State.Loading;
                     Timer.Restart();

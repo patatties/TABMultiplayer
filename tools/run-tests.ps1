@@ -27,7 +27,7 @@ if ($old) {
 }
 
 for ($i = 1; $i -le $Runs; $i++) {
-    Write-Host "== Run $i/$Runs: starting the game through Steam"
+    Write-Host "== Run $i/${Runs}: starting the game through Steam"
     Start-Process "steam://rungameid/644930"
     $deadline = (Get-Date).AddSeconds($StartTimeoutSec)
     $proc = $null
