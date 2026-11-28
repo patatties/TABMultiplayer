@@ -27,6 +27,17 @@ if ($old) {
 }
 
 for ($i = 1; $i -le $Runs; $i++) {
+    # After a crash the mod loader asks "The game did not shut down normally... disable all mods?" and waits.
+    # Answering "No" just keeps the mods enabled; skip the question by marking the last exit as normal.
+    $loaderConfig = Join-Path $GameDir "Mods\ModLoaderConfig.json"
+    if (Test-Path $loaderConfig) {
+        $json = Get-Content $loaderConfig -Raw
+        if ($json -match '"LastGameExitedNormally"\s*:\s*false') {
+            Write-Host "   previous run did not exit normally; suppressing the mod loader's crash prompt"
+            [IO.File]::WriteAllText($loaderConfig, ($json -replace '("LastGameExitedNormally"\s*:\s*)false', '${1}true'))
+        }
+    }
+
     Write-Host "== Run $i/${Runs}: starting the game through Steam"
     Start-Process "steam://rungameid/644930"
     $deadline = (Get-Date).AddSeconds($StartTimeoutSec)
