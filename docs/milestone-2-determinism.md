@@ -199,3 +199,14 @@ target including building, 11 right clicks, 2 repair-all), with camera movement 
 (static camera, two moving-camera paths): **all three replays bit-identical to the recording and to each other for all
 3,600 ticks.** Note: the seeded ID counter (45,997 vs 45,998) and the queued-action counter (30,083 vs 30,085) differ
 slightly between recording and replay without any state difference. Likely UI-side work during live play; watch this.
+
+## Milestone 5: two instances over the network (net-1c, 2026-11-29)
+
+- Two game instances on one PC, lockstep over TCP on loopback (port 27750, input delay 4 ticks).
+  The host feeds recording 3 (37 player inputs) into the lockstep as its own input; the client gives no input.
+- Hash exchange every 30 ticks: "in sync" for all 3600 ticks, no DESYNC.
+- Host and client runs identical for 3600 ticks (state checksum, ordered hash, entity count),
+  and identical to the local replay of recording 3 (`_replay-3`).
+- Fixes needed for the second instance: private copy of ZXGame.dxgal, own save folder `Saves.i2`
+  (the save's password depends on its file name), crash flag cleared before each instance start.
+- Watchdog now also reports error dialogs, menu/loading stalls, and ERROR/DESYNC lines from the mod logs live.
