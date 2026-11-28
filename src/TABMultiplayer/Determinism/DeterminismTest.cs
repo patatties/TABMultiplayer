@@ -34,6 +34,8 @@ namespace TABMultiplayer.Determinism
                 {
                     _config.AdvanceSequence(ModEntry.Mod.ModPath); // only savegame loads count as test runs
                 }
+                // Fixed seed for now; in real multiplayer the host sends it to all peers.
+                SimRandom.Reset(_config.DeterministicMode && _config.SeedRandom, seed: 12345);
                 ZXGame.set_PlayerMode(_config.DeterministicMode
                     ? ZXGame.ZXPlayerModeType.Multiplayer
                     : ZXGame.ZXPlayerModeType.Singleplayer);

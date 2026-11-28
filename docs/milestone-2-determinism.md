@@ -64,3 +64,18 @@ that the developers apparently built for multiplayer. Plan:
    Better still, split gameplay random from visual random so effects don't consume gameplay numbers.
 4. Audit the ~30 delayed-action call sites and the wall-clock reads in gameplay.
 5. Milestone 3 test: two runs of the same save in deterministic mode, then compare checksums per tick.
+
+## Milestone 3, round 1 (2026-11-28): built-in flag only
+
+Save `alphabeta12`, restored before every run, 900 ticks (30 s), about 17,400 entities of which about 7,000 have a life value.
+
+- After loading, tick 1 is identical in all runs for every entity with a life value (units, zombies, buildings).
+- Decoration (grass, trees, mineral markers) is re-scattered randomly on every load and is not part of the save.
+  The checksum now only counts entities with `CLife`.
+- SP vs SP and MP vs MP **both** diverge between tick 1 and tick 30 (first rows: zombie positions and ballista
+  angles). The flag alone is not enough. MP diverges a bit less (about 545 vs 790 entities at tick 30).
+- Logic load (`IALogicUsageFactor`, 1.0 = budget used up): SP average 0.195, MP average 0.29, so about
+  **1.5x**, not 4 to 6x, on a 20-thread CPU. Physics runs on the main thread in MP and is not counted here.
+
+Round 2: `SimRandom` seeds `DXRandom.Global` and `DXGuid.New` on the logic tick; dense dumps for ticks 1-60.
+Note: `DXGuid.New` is `AggressiveInlining`; if the JIT inlines it, the Harmony patch is skipped at those call sites (watch `seeded IDs` in the log).

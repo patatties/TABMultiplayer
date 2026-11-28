@@ -28,6 +28,7 @@ namespace TABMultiplayer.Determinism
             HarmonyLib.AccessTools.MethodDelegate<Func<DXEntity, bool>>(
                 HarmonyLib.AccessTools.PropertyGetter(typeof(DXEntity), "FreeingToPool"));
 
+        private const int DenseDumpTicks = 60;
         private readonly string _dir;
         private readonly int _recordTicks;
         private readonly int _dumpEvery;
@@ -57,7 +58,8 @@ namespace TABMultiplayer.Determinism
             if (game == null) return;
 
             _tick++;
-            bool dump = _dumpEvery > 0 && (_tick == 1 || _tick % _dumpEvery == 0);
+            // Dump every tick at the start (to pin down the first divergent tick), then every DumpEvery ticks.
+            bool dump = _dumpEvery > 0 && (_tick <= DenseDumpTicks || _tick % _dumpEvery == 0);
             ulong stateHash = 0;
             ulong orderedHash = Fnv.Offset;
             int count = 0;
@@ -65,13 +67,17 @@ namespace TABMultiplayer.Determinism
             foreach (DXEntity e in game.Entities)
             {
                 if (e == null || e.Disposed || IsFreeingToPool(e)) continue; // same filter as DXGame's logic tick
+
+                // Only entities with a life value (units, zombies, buildings). Decoration such as grass,
+                // trees and mineral markers is re-scattered randomly on every load and is not simulated.
+                CLife life = e.GetComponent<CLife>();
+                if (life == null) continue;
                 count++;
 
                 string template = e.Template?.Name ?? e.GetType().Name;
                 PointF p = e.Position;
                 float angle = e.Angle;
-                CLife life = e.GetComponent<CLife>();
-                int lifeValue = life != null ? life.Life : int.MinValue;
+                int lifeValue = life.Life;
 
                 ulong h = Fnv.Offset;
                 h = Fnv.Add(h, Fnv.String(template));
@@ -126,7 +132,8 @@ namespace TABMultiplayer.Determinism
             try
             {
                 Write();
-                Log.Info("Recording finished after " + _tick + " ticks (" + reason + "): " + _dir);
+                Log.Info("Recording finished after " + _tick + " ticks (" + reason + "): " + _dir
+                         + (SimRandom.Enabled ? $" | seeded random calls={SimRandom.RandomCalls}, seeded IDs={SimRandom.IdCalls}" : ""));
             }
             catch (Exception ex)
             {

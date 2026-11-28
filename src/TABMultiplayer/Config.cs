@@ -22,6 +22,9 @@ namespace TABMultiplayer
         /// <summary>Write a full per-entity dump every N ticks (for finding what diverged). 0 = never.</summary>
         public int DumpEvery { get; private set; } = 30;
 
+        /// <summary>In deterministic mode: seed DXRandom.Global and entity IDs on the logic tick (SimRandom).</summary>
+        public bool SeedRandom { get; private set; } = true;
+
         /// <summary>Pause the game when recording finishes.</summary>
         public bool PauseWhenDone { get; private set; } = true;
 
@@ -79,6 +82,9 @@ namespace TABMultiplayer
 # false = normal singleplayer simulation, true = the game's built-in multiplayer/deterministic mode
 DeterministicMode = false
 
+# In deterministic mode: seed the simulation's random numbers and new entity IDs with a fixed seed
+SeedRandom = true
+
 # Determinism test: record a state checksum for N logic ticks after load (30 ticks = 1 second). 0 = off
 RecordTicks = 1800
 
@@ -120,6 +126,7 @@ RestoreSaveOnStart =
                 config.RecordTicks = GetInt(values, "RecordTicks", config.RecordTicks);
                 config.DumpEvery = GetInt(values, "DumpEvery", config.DumpEvery);
                 config.PauseWhenDone = GetBool(values, "PauseWhenDone", config.PauseWhenDone);
+                config.SeedRandom = GetBool(values, "SeedRandom", config.SeedRandom);
                 if (values.TryGetValue("ModeSequence", out var seq)) config.ModeSequence = seq;
                 if (values.TryGetValue("RestoreSaveOnStart", out var save)) config.RestoreSaveOnStart = save;
             }
@@ -131,7 +138,7 @@ RestoreSaveOnStart =
         }
 
         public override string ToString() =>
-            $"DeterministicMode={DeterministicMode}, RecordTicks={RecordTicks}, DumpEvery={DumpEvery}, PauseWhenDone={PauseWhenDone}"
+            $"DeterministicMode={DeterministicMode}, SeedRandom={SeedRandom}, RecordTicks={RecordTicks}, DumpEvery={DumpEvery}, PauseWhenDone={PauseWhenDone}"
             + (SequenceStep > 0 ? $", ModeSequence={ModeSequence} (step {SequenceStep})" : "");
 
         private static bool GetBool(Dictionary<string, string> v, string key, bool fallback) =>
