@@ -23,6 +23,23 @@ $exe = Join-Path $GameDir "TheyAreBillions.exe"
 
 function Get-GameProcesses { @(Get-Process TheyAreBillions -ErrorAction SilentlyContinue) }
 
+# Watchdog nudge: the game renders only on WM_PAINT and a run can stall without input. Post a synthetic
+# mouse move to the game window (does not move the real cursor).
+Add-Type -Namespace TabMp -Name Native -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+'@
+$script:nudges = 0
+function Send-Nudge {
+    foreach ($p in Get-GameProcesses) {
+        $h = $p.MainWindowHandle
+        if ($h -ne [IntPtr]::Zero) {
+            $xy = [IntPtr](((20 + ($script:nudges % 2)) -shl 16) -bor 20)
+            [TabMp.Native]::PostMessage($h, 0x0200, [IntPtr]::Zero, $xy) | Out-Null # WM_MOUSEMOVE
+            $script:nudges++
+        }
+    }
+}
+
 function Wait-ForCount([int]$count, [int]$seconds) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $deadline) {
@@ -90,8 +107,11 @@ for ($i = 1; $i -le $Runs; $i++) {
             foreach ($p in Get-GameProcesses) { $p.Kill() }
             break
         }
-        Start-Sleep -Seconds 3
+        Start-Sleep -Seconds 4
+        Send-Nudge
     }
+    $elapsed = [int]((Get-Date) - $deadline.AddSeconds(-$RunTimeoutSec)).TotalSeconds
+    Write-Host "   batch took $elapsed s ($($script:nudges) watchdog nudges so far)"
     Get-ChildItem $mod -Filter "TABMultiplayer*.log" | ForEach-Object {
         $name = $_.Name
         Get-Content $_.FullName | Select-String 'instance|AutoRun|finished|ERROR' | ForEach-Object { "   [$name] " + $_.Line }

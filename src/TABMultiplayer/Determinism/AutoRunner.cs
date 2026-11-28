@@ -56,17 +56,32 @@ namespace TABMultiplayer.Determinism
             var thread = new System.Threading.Thread(() =>
             {
                 IntPtr hwnd = IntPtr.Zero;
+                System.Windows.Forms.Control form = null;
+                int pending = 0;
                 while (_state != State.Done)
                 {
                     System.Threading.Thread.Sleep(10);
                     try
                     {
                         if (hwnd == IntPtr.Zero) hwnd = Process.GetCurrentProcess().MainWindowHandle;
+                        if (form == null && hwnd != IntPtr.Zero) form = System.Windows.Forms.Control.FromHandle(hwnd);
                         long since = Stopwatch.GetTimestamp() - System.Threading.Interlocked.Read(ref _lastFrameTicks);
-                        // Only for a background window: in the foreground Windows paints normally, and extra
-                        // invalidations there showed as short white flashes.
-                        if (hwnd != IntPtr.Zero && GetForegroundWindow() != hwnd
-                            && since > Stopwatch.Frequency / 50) // no frame for 20 ms
+                        if (since <= Stopwatch.Frequency / 20) continue; // a frame within the last 50 ms: fine
+
+                        if (form != null && !form.IsDisposed)
+                        {
+                            // Queue the invalidation on the game's own UI thread, so it lands between frames
+                            // (InvalidateRect from this thread in the foreground showed as white flashes).
+                            if (System.Threading.Interlocked.CompareExchange(ref pending, 1, 0) == 0)
+                            {
+                                form.BeginInvoke((Action)(() =>
+                                {
+                                    System.Threading.Interlocked.Exchange(ref pending, 0);
+                                    form.Invalidate();
+                                }));
+                            }
+                        }
+                        else if (hwnd != IntPtr.Zero && GetForegroundWindow() != hwnd)
                         {
                             InvalidateRect(hwnd, IntPtr.Zero, false);
                         }

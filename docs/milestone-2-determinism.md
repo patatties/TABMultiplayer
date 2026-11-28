@@ -119,3 +119,27 @@ ID order, and set the behaviour seed.
 
 Round 5: `SceneRandomPatcher` transpiles every read of `DXScene.GlobalRandom` and every `RandomElement()` call to
 `SimRandom.SceneRandom()`; grid cell lists are sorted by ID before the first tick.
+
+## Milestone 3, rounds 5-13 (2026-11-28): first fully deterministic runs
+
+Automated test runs (`AutoRun` + `tools/run-tests.ps1`), save `alphabeta12`, deterministic mode.
+Sources found and fixed, in order:
+
+| Round | Cause | Fix |
+|---|---|---|
+| 5 | `DXScene.GlobalRandom` (static field) and `RandomElement()` | transpiler to `SimRandom.SceneRandom()` |
+| 6 | physics step runs `DXHelper_Task.For` in parallel; positions move entities between grid cell lists in random order | For loops sequential in the physics step and in the logic tick |
+| 6b | nested `DXHelper_Task.For` reuses the `[ThreadStatic]` work-item pool (NullReferenceException, crash) | nested For runs inline |
+| 7 | native body order follows load order | re-create bodies in ID order before the first tick |
+| 9 | **`DXBehaviour<BData>._GlobalRandom` is `[ThreadStatic]`**; the logic tick runs on a different pool thread each frame | one shared behaviour generator, installed before each entity update and physics step |
+| 10 | `ExecuteWithDelay` / `ExecuteOnlyAfterTime` on real time | `SimScheduler` on game time (not triggered in this save) |
+| 11 | `DXPool` reuse depends on frame timing | pool disabled in deterministic mode (as in the game's editor) |
+| 13 | **decoration (trees, rocks) is re-scattered randomly on every load** and blocks cells, so the static obstacle bodies (`CAccesibleLayer`) differed | level load uses the seeded generators and sequential For on the loading thread |
+
+**Result of round 13: 3 of 3 runs bit-identical for 900 ticks** (state checksum per tick, all 120 physics steps
+before and after, all generator counters, 4,374 bodies). Logic load about 0.22.
+
+Diagnostics that helped most: `rng-states.csv` (generator positions around each entity update, which JIT
+inlining cannot bypass), `physics.csv` (body hash before and after each native step), `bodies-first-step.csv`.
+Remaining test infrastructure issues: two instances at the same time deadlock at start-up (parked);
+runs could stall without window input (repaint pump on the UI thread + watchdog nudges).
