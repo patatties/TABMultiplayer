@@ -263,9 +263,6 @@ namespace TABMultiplayer.Determinism
                     double last = DXGame.LastGameTimeIAUpdate;
                     if (last == 0.0) return; // UpdateGameLogic initialises it from GameTime this frame
 
-                    // Recorded player input for the boundary before the next tick (milestone 4). Same spot as live
-                    // input: after the previous tick, before PrepareFirstTick and the next step.
-                    InputCapture.RunReplay();
 
                     if (!_prepared)
                     {
@@ -282,6 +279,32 @@ namespace TABMultiplayer.Determinism
                 catch (Exception ex)
                 {
                     Log.Error("DeterministicClock frame step failed", ex);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Replayed player input runs at the very start of a frame (DXGame.OnRender -> StartFrame), before the
+        /// InvokeOnStartFrame queue. That is where real input lands: mouse messages are handled between frames,
+        /// and commands like Build add their entity through InvokeOnStartFrame, so the entity appears before
+        /// the next tick. (Running it later, inside the clock step, delayed such entities by one tick.)
+        /// The previous logic tick has always finished here (UpdatePhysics waits for it).
+        /// </summary>
+        [HarmonyPatch(typeof(DXGame), "StartFrame")]
+        private static class ReplayAtFrameStartPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix()
+            {
+                if (!Active || !InputCapture.HasPendingReplay) return;
+                if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || DXGame.LastGameTimeIAUpdate == 0.0) return;
+                try
+                {
+                    InputCapture.RunReplay();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Replay at frame start failed", ex);
                 }
             }
         }
