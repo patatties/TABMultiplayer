@@ -50,6 +50,9 @@ namespace TABMultiplayer
         /// <summary>True when ModeSequence is set and not all of its steps were used yet.</summary>
         public bool HasSequenceStepsLeft { get; private set; }
 
+        /// <summary>Path of an inputs.csv to replay (milestone 4). Empty = no replay.</summary>
+        public string ReplayInputs { get; private set; } = "";
+
         /// <summary>Which entry of ModeSequence this load used (1-based), 0 if none.</summary>
         public int SequenceStep { get; private set; }
 
@@ -157,6 +160,7 @@ RestoreSaveOnStart =
                 if (values.TryGetValue("ModeSequence", out var seq)) config.ModeSequence = seq;
                 if (values.TryGetValue("RestoreSaveOnStart", out var save)) config.RestoreSaveOnStart = save;
                 if (values.TryGetValue("AutoRun", out var auto)) config.AutoRun = auto;
+                if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 config.HasSequenceStepsLeft = config.SequenceStepsDone(modPath) < config.SequenceSteps.Length;
             }
             catch (Exception ex)

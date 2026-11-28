@@ -1,0 +1,389 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using DXVision;
+using HarmonyLib;
+using ZX;
+using ZX.Commands;
+using ZX.Components;
+using ZX.Entities;
+using ZX.GUI;
+
+namespace TABMultiplayer.Determinism
+{
+    /// <summary>
+    /// Milestone 4: record player input at the UI -> simulation boundary, and replay it.
+    ///
+    /// Player input reaches the simulation through a few ZXSystem_GameLevel handlers (right click, command
+    /// buttons / target selection, cancel, repair all) and the minimap right click. They run on the UI thread
+    /// between logic ticks (the tick has always finished before the frame returns in deterministic mode).
+    /// In deterministic mode each top-level handler call:
+    ///  - is recorded as an InputEvent: tick (DeterministicClock.Ticks), handler, and the UI context it reads
+    ///    (selected entity IDs, mouse world position, entity under the mouse, current command and target);
+    ///  - runs as simulation code (seeded random numbers and IDs, sequential loops);
+    ///  - sees the selection in entity-ID order (AllSelected is a hash set of components whose hash codes
+    ///    differ per run, so with several units selected the command order was not fixed).
+    /// Replay (ReplayInputs in the ini) loads the events and runs each handler with its recorded context
+    /// at the same tick, right before the clock steps. Later the same events go over the network instead.
+    /// </summary>
+    internal static class InputCapture
+    {
+        internal enum Kind { RightClick, SelectedTarget, CancelCurrent, RepairAll, MiniMapTravel }
+
+        internal sealed class InputEvent
+        {
+            public long Tick;
+            public Kind Kind;
+            public ulong[] Selected = new ulong[0];
+            public PointF Mouse;
+            public ulong MouseEntity;
+            public int CommandId = -1;
+            public bool WasActivated;
+            public ulong TargetEntity;
+            public PointF TargetPosition;
+            public SizeF TargetSize;
+            public PointF TargetOrigin;
+            public bool Alert;
+            public ulong ObjEntity;
+
+            public string Serialize()
+            {
+                string F(float f) => f.ToString("R", CultureInfo.InvariantCulture);
+                return string.Join("|",
+                    Tick.ToString(CultureInfo.InvariantCulture), Kind.ToString(),
+                    string.Join(",", Selected.Select(id => id.ToString(CultureInfo.InvariantCulture))),
+                    F(Mouse.X) + "," + F(Mouse.Y), MouseEntity.ToString(CultureInfo.InvariantCulture),
+                    CommandId.ToString(CultureInfo.InvariantCulture), WasActivated ? "1" : "0",
+                    TargetEntity.ToString(CultureInfo.InvariantCulture),
+                    F(TargetPosition.X) + "," + F(TargetPosition.Y),
+                    F(TargetSize.Width) + "," + F(TargetSize.Height),
+                    F(TargetOrigin.X) + "," + F(TargetOrigin.Y),
+                    Alert ? "1" : "0", ObjEntity.ToString(CultureInfo.InvariantCulture));
+            }
+
+            public static InputEvent Parse(string line)
+            {
+                string[] p = line.Split('|');
+                PointF Pt(string s) { var a = s.Split(','); return new PointF(Fl(a[0]), Fl(a[1])); }
+                float Fl(string s) => float.Parse(s, CultureInfo.InvariantCulture);
+                ulong U(string s) => ulong.Parse(s, CultureInfo.InvariantCulture);
+                var size = Pt(p[9]);
+                return new InputEvent
+                {
+                    Tick = long.Parse(p[0], CultureInfo.InvariantCulture),
+                    Kind = (Kind)Enum.Parse(typeof(Kind), p[1]),
+                    Selected = p[2].Length == 0 ? new ulong[0] : p[2].Split(',').Select(U).ToArray(),
+                    Mouse = Pt(p[3]),
+                    MouseEntity = U(p[4]),
+                    CommandId = int.Parse(p[5], CultureInfo.InvariantCulture),
+                    WasActivated = p[6] == "1",
+                    TargetEntity = U(p[7]),
+                    TargetPosition = Pt(p[8]),
+                    TargetSize = new SizeF(size.X, size.Y),
+                    TargetOrigin = Pt(p[10]),
+                    Alert = p[11] == "1",
+                    ObjEntity = U(p[12]),
+                };
+            }
+        }
+
+        private static readonly StringBuilder Recorded = new StringBuilder();
+        private static readonly List<InputEvent> Replay = new List<InputEvent>();
+        private static int _replayIndex;
+        private static int _depth;      // nesting of handled calls (UI thread only)
+        private static bool _replaying; // a handler is being called by the replay
+        public static int RecordedCount;
+        public static int ReplayedCount;
+
+        private static bool Active => SimRandom.Enabled && DXGame.IsIADeterministic;
+
+        public static void Reset(string replayPath)
+        {
+            Recorded.Clear();
+            Recorded.AppendLine("# tick|kind|selected|mouse|mouseEntity|command|wasActivated|targetEntity|targetPos|targetSize|targetOrigin|alert|objEntity");
+            RecordedCount = 0;
+            ReplayedCount = 0;
+            Replay.Clear();
+            _replayIndex = 0;
+            if (string.IsNullOrEmpty(replayPath)) return;
+            try
+            {
+                foreach (string line in File.ReadAllLines(replayPath))
+                {
+                    if (line.Length == 0 || line.StartsWith("#")) continue;
+                    Replay.Add(InputEvent.Parse(line));
+                }
+                Log.Info("Replay: loaded " + Replay.Count + " input events from " + replayPath);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Replay: could not read " + replayPath, ex);
+            }
+        }
+
+        public static string TakeRecorded() => Recorded.ToString();
+
+        public static bool HasPendingReplay => _replayIndex < Replay.Count;
+
+        // ---------------- recording ----------------
+
+        private static bool Enter(Kind kind, Func<InputEvent> capture)
+        {
+            if (!Active) return false;
+            _depth++;
+            if (_depth > 1) return true; // nested call (e.g. right click -> OnSelectedTargetForCurrentCommand)
+            SortSelection();
+            InputEvent e = capture();
+            e.Tick = DeterministicClock.Ticks;
+            e.Kind = kind;
+            Recorded.AppendLine(e.Serialize());
+            RecordedCount++;
+            SimRandom.EnterLevelLoad(); // = simulation scope: seeded random/IDs, sequential loops
+            return true;
+        }
+
+        private static void Leave(bool entered)
+        {
+            if (!entered) return;
+            _depth--;
+            if (_depth == 0) SimRandom.ExitLevelLoad();
+        }
+
+        private static InputEvent CaptureLevelContext()
+        {
+            var level = ZXSystem_GameLevel.get_Current();
+            var e = new InputEvent
+            {
+                Selected = SelectedIds(),
+                Mouse = level._MouseWorldPosition,
+                MouseEntity = level._MouseEntity?.ID ?? 0,
+                CommandId = level._CurrentCommand?.ID ?? -1,
+                WasActivated = level._WasCurrentCommandActivated,
+                TargetEntity = level._CurrentTarget.EntityRef.Entity?.ID ?? 0,
+                TargetPosition = level._CurrentTarget.Position,
+                TargetSize = level._CurrentTarget.Size,
+                TargetOrigin = level._CurrentTarget.Origin,
+            };
+            return e;
+        }
+
+        private static ulong[] SelectedIds() =>
+            CSelectable.AllSelected.ToList().Select(s => s.Entity?.ID ?? 0).Where(id => id != 0).ToArray();
+
+        /// <summary>Re-insert the selection in entity-ID order (hash set enumeration = insertion order).</summary>
+        private static void SortSelection()
+        {
+            HashSet<CSelectable> set = CSelectable.AllSelected.GetObjectLocked();
+            try
+            {
+                if (set.Count < 2) return;
+                List<CSelectable> items = set.OrderBy(s => s.Entity?.ID ?? 0).ToList();
+                set.Clear();
+                foreach (CSelectable s in items) set.Add(s);
+            }
+            finally
+            {
+                CSelectable.AllSelected.ReleaseObjectLocked();
+            }
+        }
+
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel._OWorld_MouseRightDown))]
+        private static class RightClickPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(DXObject obj, out bool __state) =>
+                __state = Enter(Kind.RightClick, () =>
+                {
+                    InputEvent e = CaptureLevelContext();
+                    e.ObjEntity = obj?.Entity?.ID ?? 0;
+                    return e;
+                });
+
+            [HarmonyFinalizer]
+            private static void Finalizer(bool __state) => Leave(__state);
+        }
+
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.OnSelectedTargetForCurrentCommand))]
+        private static class SelectedTargetPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(bool alertWhenAllSelected, out bool __state) =>
+                __state = Enter(Kind.SelectedTarget, () =>
+                {
+                    InputEvent e = CaptureLevelContext();
+                    e.Alert = alertWhenAllSelected;
+                    return e;
+                });
+
+            [HarmonyFinalizer]
+            private static void Finalizer(bool __state) => Leave(__state);
+        }
+
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.CancelCurrentCommand))]
+        private static class CancelPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(out bool __state) => __state = Enter(Kind.CancelCurrent, CaptureLevelContext);
+
+            [HarmonyFinalizer]
+            private static void Finalizer(bool __state) => Leave(__state);
+        }
+
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.RepairAll))]
+        private static class RepairAllPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(out bool __state) => __state = Enter(Kind.RepairAll, CaptureLevelContext);
+
+            [HarmonyFinalizer]
+            private static void Finalizer(bool __state) => Leave(__state);
+        }
+
+        /// <summary>
+        /// Minimap right click reads the raw mouse position, so it is replaced in deterministic mode:
+        /// the world point is computed here and the travel order goes through MiniMapTravel.
+        /// </summary>
+        [HarmonyPatch(typeof(OMiniMap), "OnMouseRightDown")]
+        private static class MiniMapPatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(OMiniMap __instance, ref bool __result)
+            {
+                if (!Active || _replaying) return true;
+                __result = false;
+                if (!(CSelectable.get_CurrentEntitySelected() is Unit)) return false;
+                try
+                {
+                    PointF p = __instance.PixelPointToObjectPoint(DXMouseState.Current.WindowPosition);
+                    p = DXHelper_Point.ChangeCoordinates(p, __instance.InnerArea, __instance._LevelArea);
+                    p = DXWorldGrid.WorldPointFromScenePoint(p);
+                    bool entered = Enter(Kind.MiniMapTravel, () =>
+                    {
+                        InputEvent e = CaptureLevelContext();
+                        e.TargetPosition = p;
+                        return e;
+                    });
+                    try { MiniMapTravel(p); }
+                    finally { Leave(entered); }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Minimap travel failed", ex);
+                }
+                return false;
+            }
+        }
+
+        private static void MiniMapTravel(PointF worldPoint)
+        {
+            ZXSystem_GameLevel.get_Current().SetDistributedPositionTargetToSelectedUnits(ZXCommand.Get<Travel>(), worldPoint);
+            Travel travel = ZXCommand.Get<Travel>();
+            foreach (CSelectable item in CSelectable.AllSelected.ToList())
+            {
+                if ((item.Entity as ZXEntity)?.get_CCommandable() != null)
+                {
+                    travel.Execute(item.Entity as ZXEntity, (item.Entity as ZXEntity).get_CCommandable().Target);
+                }
+            }
+        }
+
+        // ---------------- replay ----------------
+
+        /// <summary>Run recorded events for the current tick. Called on the UI thread before the clock steps.</summary>
+        public static void RunReplay()
+        {
+            while (_replayIndex < Replay.Count && Replay[_replayIndex].Tick <= DeterministicClock.Ticks)
+            {
+                InputEvent e = Replay[_replayIndex++];
+                try
+                {
+                    Apply(e);
+                    ReplayedCount++;
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Replay of " + e.Serialize() + " failed", ex);
+                }
+            }
+        }
+
+        private static void Apply(InputEvent e)
+        {
+            DXGame game = DXGame.Current;
+            var level = ZXSystem_GameLevel.get_Current();
+
+            // Selection, in recorded (ID) order.
+            CSelectable.UnSelectAll();
+            foreach (ulong id in e.Selected)
+            {
+                if (game.GetEntityByID(id) is ZXEntity z && z.get_CSelectable() != null) z.get_CSelectable().Selected = true;
+            }
+            SortSelection();
+
+            level._MouseWorldPosition = e.Mouse;
+            level._MouseEntity = e.MouseEntity == 0 ? null : game.GetEntityByID(e.MouseEntity);
+            level._CurrentCommand = e.CommandId < 0 ? null : ZXGame.get_Current().GetCommandFromID(e.CommandId);
+            level._WasCurrentCommandActivated = e.WasActivated;
+            var target = new ZXCommandTarget(e.TargetPosition)
+            {
+                Size = e.TargetSize,
+                Origin = e.TargetOrigin,
+            };
+            if (e.TargetEntity != 0 && game.GetEntityByID(e.TargetEntity) is ZXEntity te) target.EntityRef = te;
+            level._CurrentTarget = target;
+
+            bool wasPaused = game.Paused;
+            _replaying = true;
+            try
+            {
+                switch (e.Kind)
+                {
+                    case Kind.RightClick:
+                        level._OWorld_MouseRightDown(e.ObjEntity == 0 ? null : game.GetEntityByID(e.ObjEntity)?.SceneObject);
+                        break;
+                    case Kind.SelectedTarget:
+                        level.OnSelectedTargetForCurrentCommand(e.Alert);
+                        break;
+                    case Kind.CancelCurrent:
+                        level.CancelCurrentCommand();
+                        break;
+                    case Kind.RepairAll:
+                        level.RepairAll();
+                        break;
+                    case Kind.MiniMapTravel:
+                        bool entered = Enter(Kind.MiniMapTravel, () =>
+                        {
+                            InputEvent r = CaptureLevelContext();
+                            r.TargetPosition = e.TargetPosition;
+                            return r;
+                        });
+                        try { MiniMapTravel(e.TargetPosition); }
+                        finally { Leave(entered); }
+                        break;
+                }
+            }
+            finally
+            {
+                _replaying = false;
+                // A confirmation question pauses the game; the answer is a separate recorded event.
+                if (!wasPaused && game.Paused) game.Paused = false;
+            }
+        }
+
+        /// <summary>During replay, confirmation questions are not shown (the answer was recorded as its own event).</summary>
+        [HarmonyPatch]
+        private static class SuppressQuestionsPatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods() =>
+                AccessTools.GetDeclaredMethods(typeof(ZXMessageBox)).Where(m => m.Name == "AskYesNo");
+
+            [HarmonyPrefix]
+            private static bool Prefix() => !_replaying;
+        }
+    }
+}

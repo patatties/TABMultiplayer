@@ -191,6 +191,10 @@ namespace TABMultiplayer.Determinism
                     double last = DXGame.LastGameTimeIAUpdate;
                     if (last == 0.0) return; // UpdateGameLogic initialises it from GameTime this frame
 
+                    // Recorded player input for the boundary before the next tick (milestone 4). Same spot as live
+                    // input: after the previous tick, before PrepareFirstTick and the next step.
+                    InputCapture.RunReplay();
+
                     if (!_prepared)
                     {
                         PrepareFirstTick(__instance);

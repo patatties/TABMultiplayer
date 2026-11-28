@@ -132,6 +132,7 @@ namespace TABMultiplayer.Determinism
                 File.WriteAllText(Path.Combine(_dir, "rng-states.csv"), SimRandom.TakeStateLog());
                 File.WriteAllText(Path.Combine(_dir, "physics.csv"), PhysicsProbe.Take());
                 File.WriteAllText(Path.Combine(_dir, "bodies-first-step.csv"), PhysicsProbe.TakeFirstBodies());
+                File.WriteAllText(Path.Combine(_dir, "inputs.csv"), InputCapture.TakeRecorded());
             }
         }
 
@@ -145,7 +146,8 @@ namespace TABMultiplayer.Determinism
                 Log.Info("Recording finished after " + _tick + " ticks (" + reason + "): " + _dir
                          + (SimRandom.Enabled ? $" | seeded random calls={SimRandom.RandomCalls}, seeded IDs={SimRandom.IdCalls}, seeded scene random={SimRandom.SceneCalls}, behaviour random={SimRandom.BehaviourCalls} (+{SimRandom.BehaviourCallsOffTick} off tick)" : "")
                          + (DeterministicClock.Enabled ? $" | own clock ticks={DeterministicClock.Ticks}" : "")
-                         + $" | scheduled delayed actions={SimScheduler.Scheduled}, throttled={SimScheduler.Throttled}");
+                         + $" | scheduled delayed actions={SimScheduler.Scheduled}, throttled={SimScheduler.Throttled}"
+                         + $" | inputs recorded={InputCapture.RecordedCount}, replayed={InputCapture.ReplayedCount}");
             }
             catch (Exception ex)
             {
