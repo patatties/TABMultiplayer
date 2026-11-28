@@ -195,12 +195,13 @@ namespace TABMultiplayer.Determinism
 
         // Camera test: the simulation must not depend on what is on screen (every player has a different camera).
         private static readonly Stopwatch CameraTimer = Stopwatch.StartNew();
-        private static readonly Random CameraRandom = new Random(4242); // UI only; fixed sequence so camera runs are reproducible
+        private static Random CameraRandom; // UI only; fixed path per sequence step so camera runs are reproducible
         public static int CameraMoves;
 
         private static void WanderCamera()
         {
             if (DeterminismTest.CurrentConfig?.CameraWander != true || CameraTimer.ElapsedMilliseconds < 1000) return;
+            if (CameraRandom == null) CameraRandom = new Random(4242 + DeterminismTest.CurrentConfig.SequenceStep);
             CameraTimer.Restart();
             int n = DXWorldGrid.NCells;
             if (n <= 0) return;
