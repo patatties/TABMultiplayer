@@ -42,6 +42,11 @@ namespace TABMultiplayer.Determinism
                 DeterministicClock.Reset(_config.DeterministicMode && _config.OwnClock, seed: 12345);
                 SimRandom.StartTrace(60);
                 SimScheduler.Reset();
+
+                // Object pool: whether DXPool.New returns a recycled object depends on when objects were freed,
+                // which happens after rendering (frame timing). Recycled and fresh projectiles reach the scene
+                // differently, so impacts moved by a tick. The game's own editor runs with the pool disabled.
+                DXPool.Enabled = !_config.DeterministicMode;
                 ZXGame.set_PlayerMode(_config.DeterministicMode
                     ? ZXGame.ZXPlayerModeType.Multiplayer
                     : ZXGame.ZXPlayerModeType.Singleplayer);

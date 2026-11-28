@@ -46,6 +46,9 @@ namespace TABMultiplayer.Determinism
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
         private static long _lastFrameTicks;
 
         private static void StartRepaintPump()
@@ -60,7 +63,10 @@ namespace TABMultiplayer.Determinism
                     {
                         if (hwnd == IntPtr.Zero) hwnd = Process.GetCurrentProcess().MainWindowHandle;
                         long since = Stopwatch.GetTimestamp() - System.Threading.Interlocked.Read(ref _lastFrameTicks);
-                        if (hwnd != IntPtr.Zero && since > Stopwatch.Frequency / 50) // no frame for 20 ms
+                        // Only for a background window: in the foreground Windows paints normally, and extra
+                        // invalidations there showed as short white flashes.
+                        if (hwnd != IntPtr.Zero && GetForegroundWindow() != hwnd
+                            && since > Stopwatch.Frequency / 50) // no frame for 20 ms
                         {
                             InvalidateRect(hwnd, IntPtr.Zero, false);
                         }
