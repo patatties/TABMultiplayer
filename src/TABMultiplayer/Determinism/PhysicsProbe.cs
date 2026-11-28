@@ -23,6 +23,7 @@ namespace TABMultiplayer.Determinism
         {
             Lines.Clear();
             Lines.AppendLine("tick,bodies,preHash,postHash");
+            FirstBodies.Clear();
         }
 
         public static string Take() => Lines.ToString();
@@ -37,10 +38,28 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        private static readonly StringBuilder FirstBodies = new StringBuilder();
+
+        public static string TakeFirstBodies() => FirstBodies.ToString();
+
         [HarmonyPrefix]
         private static void Prefix(out ulong __state)
         {
             __state = Active ? Hash() : 0;
+            if (__state != 0 && FirstBodies.Length == 0)
+            {
+                // Which bodies exist at the first step (to find bodies that differ between runs).
+                FirstBodies.AppendLine("template,id,type,x,y");
+                foreach (DXPhysicBody b in DXPhysicWorld.Bodies)
+                {
+                    if (b == null || b.Handle == IntPtr.Zero) continue;
+                    DXEntity e = b.GameEntity;
+                    PointF p = b.PhysicPosition;
+                    FirstBodies.Append(e?.Template?.Name ?? e?.GetType().Name ?? "(no entity)").Append(',')
+                               .Append(e?.ID ?? 0).Append(',').Append(e?.GetType().Name).Append(',')
+                               .Append(p.X.ToString("R")).Append(',').Append(p.Y.ToString("R")).AppendLine();
+                }
+            }
         }
 
         [HarmonyPostfix]
