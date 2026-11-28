@@ -53,6 +53,9 @@ namespace TABMultiplayer
         /// <summary>Diagnostics: tick where the trace / rng / body-detail / dense-dump windows start (default 0).</summary>
         public int ProbeFromTick { get; private set; }
 
+        /// <summary>Diagnostics: length in ticks of the trace and rng-state windows (default 60).</summary>
+        public int ProbeTicks { get; private set; } = 60;
+
         /// <summary>Diagnostics: entity ID whose complete state is dumped each tick in the probe window. 0 = off.</summary>
         public ulong TraceEntity { get; private set; }
 
@@ -173,6 +176,7 @@ RestoreSaveOnStart =
                 if (values.TryGetValue("AutoRun", out var auto)) config.AutoRun = auto;
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);
+                config.ProbeTicks = GetInt(values, "ProbeTicks", 60);
                 if (values.TryGetValue("TraceEntity", out var te) && ulong.TryParse(te, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong teId))
                     config.TraceEntity = teId;
                 config.HasSequenceStepsLeft = config.SequenceStepsDone(modPath) < config.SequenceSteps.Length;
