@@ -156,6 +156,50 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        /// <summary>
+        /// CSprite.CheckIfIsBeingPulled (a unit pushed by others switches to its walk animation and sets
+        /// CMovable.MovementMode = Walk) is simulation logic, but the game calls it from the sprite's render update:
+        /// only for units on screen, and only when their frame changes. In deterministic mode it runs here for every
+        /// such sprite before each tick (simulation scope, ID order), and the render call is skipped.
+        /// </summary>
+        [ThreadStatic] private static bool _pulledCheckFromClock;
+
+        private static void CheckPulledSprites(DXGame game)
+        {
+            List<DXEntity> list = EntityList(game);
+            SimRandom.EnterLevelLoad(); // simulation scope
+            _pulledCheckFromClock = true;
+            try
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (!(list[i] is ZX.Entities.ZXEntity z) || z.Disposed) continue;
+                    ZX.Components.CSprite sprite = z.get_CSprite();
+                    if (sprite == null || z.get_Params() == null || !z.get_Params().CanBePulled) continue;
+                    try
+                    {
+                        sprite.CheckIfIsBeingPulled();
+                    }
+                    catch
+                    {
+                        // the render update would have hit the same failure
+                    }
+                }
+            }
+            finally
+            {
+                _pulledCheckFromClock = false;
+                SimRandom.ExitLevelLoad();
+            }
+        }
+
+        [HarmonyPatch(typeof(ZX.Components.CSprite), nameof(ZX.Components.CSprite.CheckIfIsBeingPulled))]
+        private static class PulledCheckPatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix() => !Active || _pulledCheckFromClock; // skip the render-update call
+        }
+
         private static void Reinsert<T>(HashSet<T> set, Func<T, ulong> key)
         {
             if (set == null || set.Count < 2) return;
@@ -233,6 +277,7 @@ namespace TABMultiplayer.Determinism
                     __instance.GameTime = last + TickMs; // exactly one logic tick this frame
                     Ticks++;
                     InterpolateAllPositions(__instance);
+                    CheckPulledSprites(__instance);
                 }
                 catch (Exception ex)
                 {
