@@ -154,7 +154,8 @@ namespace TABMultiplayer.Determinism
                          + (SimRandom.Enabled ? $" | seeded random calls={SimRandom.RandomCalls}, seeded IDs={SimRandom.IdCalls}, seeded scene random={SimRandom.SceneCalls}, behaviour random={SimRandom.BehaviourCalls} (+{SimRandom.BehaviourCallsOffTick} off tick)" : "")
                          + (DeterministicClock.Enabled ? $" | own clock ticks={DeterministicClock.Ticks}" : "")
                          + $" | scheduled delayed actions={SimScheduler.Scheduled}, throttled={SimScheduler.Throttled}"
-                         + $" | inputs recorded={InputCapture.RecordedCount}, replayed={InputCapture.ReplayedCount}");
+                         + $" | inputs recorded={InputCapture.RecordedCount}, replayed={InputCapture.ReplayedCount}"
+                         + $" | queued sim actions={QueuedSimActions.Wrapped}");
             }
             catch (Exception ex)
             {
