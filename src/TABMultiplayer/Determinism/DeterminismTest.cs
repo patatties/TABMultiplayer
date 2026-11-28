@@ -41,6 +41,7 @@ namespace TABMultiplayer.Determinism
                 SimRandom.Reset(_config.DeterministicMode && _config.SeedRandom, seed: 12345);
                 DeterministicClock.Reset(_config.DeterministicMode && _config.OwnClock, seed: 12345);
                 SimRandom.StartTrace(60);
+                SimScheduler.Reset();
                 ZXGame.set_PlayerMode(_config.DeterministicMode
                     ? ZXGame.ZXPlayerModeType.Multiplayer
                     : ZXGame.ZXPlayerModeType.Singleplayer);
@@ -58,8 +59,9 @@ namespace TABMultiplayer.Determinism
         {
             try
             {
-                if (_config == null || _config.RecordTicks <= 0) return;
+                if (_config == null) return;
 
+                // End-of-tick hook: scheduled delayed actions, then the recorder.
                 DXGame game = DXGame.Current;
                 if (game != _subscribedTo)
                 {
@@ -67,6 +69,7 @@ namespace TABMultiplayer.Determinism
                     game.EventOnUpdate += OnLogicTick;
                     _subscribedTo = game;
                 }
+                if (_config.RecordTicks <= 0) return;
 
                 string mode = _config.DeterministicMode ? "MP" : "SP";
                 string name = new string((level?.Name ?? "level").Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
@@ -101,6 +104,15 @@ namespace TABMultiplayer.Determinism
 
         private static void OnLogicTick()
         {
+            try
+            {
+                SimScheduler.RunDue();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("SimScheduler failed", ex);
+            }
+
             StateRecorder recorder = _recorder;
             if (recorder == null || recorder.Finished) return;
             try

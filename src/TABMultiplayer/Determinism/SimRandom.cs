@@ -175,6 +175,9 @@ namespace TABMultiplayer.Determinism
             Interlocked.Exchange(ref BehaviourCallsOffTick, 0);
         }
 
+        /// <summary>True while simulation code runs in deterministic mode (logic tick or physics step).</summary>
+        public static bool InSimulation => OnLogicTick;
+
         // Simulation code = the logic tick (UpdatingGameLogic + holding SyncLogic) or the sequential physics step.
         private static bool OnLogicTick =>
             Enabled && DXGame.IsIADeterministic
