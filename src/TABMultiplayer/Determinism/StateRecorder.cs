@@ -1,0 +1,183 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using DXVision;
+using ZX.Components;
+
+namespace TABMultiplayer.Determinism
+{
+    /// <summary>
+    /// Milestone 3: records a checksum of the simulation state after every logic tick,
+    /// so two runs of the same savegame can be compared.
+    ///
+    /// Runs inside DXGame.EventOnUpdate, i.e. on the logic task, after all entities were
+    /// updated for that tick and while DXGame.SyncLogic is held.
+    ///
+    /// The main checksum is order-independent (sum of per-entity hashes) and ignores entity IDs,
+    /// because IDs of new entities come from a time-seeded System.Random (DXGuid.New).
+    /// A second, order-dependent hash (list order + IDs) is recorded alongside it.
+    /// </summary>
+    internal sealed class StateRecorder
+    {
+        // DXEntity.FreeingToPool is internal.
+        private static readonly Func<DXEntity, bool> IsFreeingToPool =
+            HarmonyLib.AccessTools.MethodDelegate<Func<DXEntity, bool>>(
+                HarmonyLib.AccessTools.PropertyGetter(typeof(DXEntity), "FreeingToPool"));
+
+        private readonly string _dir;
+        private readonly int _recordTicks;
+        private readonly int _dumpEvery;
+        private readonly bool _pauseWhenDone;
+        private readonly StringBuilder _ticks = new StringBuilder(1 << 16);
+        private readonly StringBuilder _dumps = new StringBuilder(1 << 20);
+        private readonly List<string> _dumpRows = new List<string>(4096);
+        private int _tick;
+        private bool _finished;
+
+        public StateRecorder(string runDir, int recordTicks, int dumpEvery, bool pauseWhenDone)
+        {
+            _dir = runDir;
+            _recordTicks = recordTicks;
+            _dumpEvery = dumpEvery;
+            _pauseWhenDone = pauseWhenDone;
+            _ticks.AppendLine("tick,iaIteration,gameTime,entities,stateHash,orderedHash,logicUsage");
+            _dumps.AppendLine("tick,template,x,y,angle,life,id");
+        }
+
+        public bool Finished => _finished;
+
+        public void OnLogicTick()
+        {
+            if (_finished) return;
+            DXGame game = DXGame.Current;
+            if (game == null) return;
+
+            _tick++;
+            bool dump = _dumpEvery > 0 && (_tick == 1 || _tick % _dumpEvery == 0);
+            ulong stateHash = 0;
+            ulong orderedHash = Fnv.Offset;
+            int count = 0;
+
+            foreach (DXEntity e in game.Entities)
+            {
+                if (e == null || e.Disposed || IsFreeingToPool(e)) continue; // same filter as DXGame's logic tick
+                count++;
+
+                string template = e.Template?.Name ?? e.GetType().Name;
+                PointF p = e.Position;
+                float angle = e.Angle;
+                CLife life = e.GetComponent<CLife>();
+                int lifeValue = life != null ? life.Life : int.MinValue;
+
+                ulong h = Fnv.Offset;
+                h = Fnv.Add(h, Fnv.String(template));
+                h = Fnv.Add(h, (uint)Bits.Of(p.X));
+                h = Fnv.Add(h, (uint)Bits.Of(p.Y));
+                h = Fnv.Add(h, (uint)Bits.Of(angle));
+                h = Fnv.Add(h, (uint)lifeValue);
+                stateHash += Fnv.Mix(h);
+
+                orderedHash = Fnv.Add(orderedHash, h);
+                orderedHash = Fnv.Add(orderedHash, e.ID);
+
+                if (dump)
+                {
+                    _dumpRows.Add(string.Join(",", template.Replace(',', ';'),
+                        Bits.R(p.X), Bits.R(p.Y), Bits.R(angle),
+                        lifeValue.ToString(CultureInfo.InvariantCulture), e.ID.ToString(CultureInfo.InvariantCulture)));
+                }
+            }
+
+            _ticks.Append(_tick).Append(',')
+                  .Append(game.IAIteration).Append(',')
+                  .Append(game.GameTime.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                  .Append(count).Append(',')
+                  .Append(stateHash.ToString("x16")).Append(',')
+                  .Append(orderedHash.ToString("x16")).Append(',')
+                  // Fraction of the real-time budget the previous logic tick used (1.0 = the game starts slowing down).
+                  .Append(game.IALogicUsageFactor.ToString("0.###", CultureInfo.InvariantCulture)).AppendLine();
+
+            if (dump)
+            {
+                _dumpRows.Sort(StringComparer.Ordinal);
+                foreach (string row in _dumpRows) _dumps.Append(_tick).Append(',').AppendLine(row);
+                _dumpRows.Clear();
+            }
+
+            if (_tick >= _recordTicks) Finish("completed " + _tick + " ticks");
+        }
+
+        public void Finish(string reason)
+        {
+            if (_finished) return;
+            _finished = true;
+            try
+            {
+                Directory.CreateDirectory(_dir);
+                File.WriteAllText(Path.Combine(_dir, "ticks.csv"), _ticks.ToString());
+                File.WriteAllText(Path.Combine(_dir, "dumps.csv"), _dumps.ToString());
+                Log.Info("Recording finished (" + reason + "): " + _dir);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Could not write recording to " + _dir, ex);
+            }
+
+            DXGame game = DXGame.Current;
+            if (_pauseWhenDone && game != null && reason.StartsWith("completed"))
+            {
+                // The Paused setter waits for the logic task, and we are on it: defer to the main thread.
+                game.InvokeOnStartFrame(() => game.Paused = true);
+            }
+        }
+
+        private static class Fnv
+        {
+            public const ulong Offset = 14695981039346656037UL;
+            private const ulong Prime = 1099511628211UL;
+
+            public static ulong Add(ulong h, ulong v)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    h ^= (byte)(v >> (i * 8));
+                    h *= Prime;
+                }
+                return h;
+            }
+
+            public static ulong String(string s)
+            {
+                ulong h = Offset;
+                foreach (char c in s)
+                {
+                    h ^= c;
+                    h *= Prime;
+                }
+                return h;
+            }
+
+            // splitmix64 finalizer: spreads bits so the per-entity sum doesn't cancel out.
+            public static ulong Mix(ulong z)
+            {
+                z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL;
+                z = (z ^ (z >> 27)) * 0x94d049bb133111ebUL;
+                return z ^ (z >> 31);
+            }
+        }
+
+        [StructLayout(LayoutKind.Explicit)]
+        private struct Bits
+        {
+            [FieldOffset(0)] private float _f;
+            [FieldOffset(0)] private int _i;
+
+            public static int Of(float f) => new Bits { _f = f }._i;
+            public static string R(float f) => f.ToString("R", CultureInfo.InvariantCulture);
+        }
+    }
+}
