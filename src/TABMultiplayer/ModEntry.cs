@@ -37,7 +37,18 @@ namespace TABMultiplayer
                 Log.Info("Config: " + config);
                 Determinism.SaveRestorer.RestoreIfConfigured(mod.ModPath, config);
                 Determinism.AutoRunner.Init(config);
-                Harmony.PatchAll(Assembly.GetExecutingAssembly());
+                // One patch class at a time, so a single failing patch doesn't disable all the others.
+                foreach (Type type in AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly()))
+                {
+                    try
+                    {
+                        Harmony.CreateClassProcessor(type).Patch();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Patch class " + type.FullName + " failed", ex);
+                    }
+                }
                 Determinism.SceneRandomPatcher.Apply(Harmony, typeof(DXVision.DXScene).Assembly, typeof(ZX.ZXGame).Assembly);
                 Log.Info("Harmony patched methods: " + string.Join(", ",
                     Harmony.GetPatchedMethods().Select(m => m.DeclaringType?.Name + "." + m.Name)));

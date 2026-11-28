@@ -125,16 +125,16 @@ namespace TABMultiplayer.Determinism
         private static readonly System.Collections.Generic.HashSet<string> OffTickCallers =
             new System.Collections.Generic.HashSet<string>();
 
-        [HarmonyPatch]
+        // Harmony cannot patch members of the generic DXBehaviour<T>, so observe the generator itself:
+        // every DXRandom draw goes through the private genrand_uint32.
+        [HarmonyPatch(typeof(DXRandom), "genrand_uint32")]
         private static class BehaviourRandomPatch
         {
-            private static MethodBase TargetMethod() =>
-                AccessTools.PropertyGetter(typeof(DXBehaviour<ZX.Behaviours.BData>), "GlobalRandom");
-
             [HarmonyPrefix]
-            private static void Prefix()
+            private static void Prefix(DXRandom __instance)
             {
                 if (!Enabled || !DXGame.IsIADeterministic) return;
+                if (!ReferenceEquals(__instance, DXBehaviour<ZX.Behaviours.BData>._GlobalRandom)) return;
                 if (OnLogicTick)
                 {
                     BehaviourCalls++;

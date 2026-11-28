@@ -39,6 +39,10 @@ function Start-GameInstance([int]$expected) {
         throw "The game did not start within $StartTimeoutSec s"
     }
     # Steam usually refuses a second launch of a running game, so start further instances directly.
+    # Steam itself sets these when it launches a game; with them the Steam API doesn't restart the
+    # process through the Steam client (which would drop the second instance).
+    $env:SteamAppId = "644930"
+    $env:SteamGameId = "644930"
     Start-Process -FilePath $exe -WorkingDirectory $GameDir
     if (Wait-ForCount $expected 60) { return }
     Write-Warning "Direct start did not give instance $expected; trying through Steam"
