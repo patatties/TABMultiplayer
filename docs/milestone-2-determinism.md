@@ -146,3 +146,28 @@ runs could stall without window input (repaint pump on the UI thread + watchdog 
 
 **Round 14 (60 s): 3 of 3 runs bit-identical for 1,800 ticks** (67,213 seeded calls, 34,993 IDs, 84,318 behaviour draws in every run).
 
+
+## Milestone 4 (2026-11-28): player input and camera independence
+
+**Input recording/replay** (`InputCapture`): player input reaches the simulation through five UI handlers
+(`_OWorld_MouseRightDown`, `OnSelectedTargetForCurrentCommand` via the command buttons, `CancelCurrentCommand`,
+`RepairAll`, minimap right click). They run on the UI thread between ticks. In deterministic mode each top-level call
+is recorded to `inputs.csv` (tick, handler, selected IDs, mouse world position, entity under mouse, command, target),
+runs in the simulation scope, and sees the selection in ID order (`CSelectable.AllSelected` is a hash set of objects
+with per-run hash codes). `ReplayInputs` replays them at the same tick with the context restored; confirmation
+questions are suppressed. First manual recording: 22 events, all replayed, but the runs diverged at tick 69, before
+the first input: **the simulation depended on the camera**.
+
+**Camera dependence** (test: `ModeSequence` entry `MPCAM` = the camera jumps along a fixed path every second):
+
+| Cause | Fix |
+|---|---|
+| `DXWorldGrid.VisibleCells` gates hit effects and zombie sounds that draw seeded random numbers | inside the simulation all cells are visible (`FieldReadPatcher`) |
+| `SysSoundSystem` shuffles sound variants with `DXRandom.Global` | sound code runs outside the simulation scope |
+| `CMovable` scales the walk force with `CSprite._CurrentFactorFrame`, computed only in the render update of on-screen sprites | computed fresh in the simulation (same formula, game time) |
+| render update sets `Position = Body.InterpolatedPosition` only for on-screen entities | all dynamic entities are interpolated before each tick (render write becomes a no-op) |
+| `SceneObject.IsPixelAreaVisible` / `SkipRenderingInNextFrame` gate blood/death effects, fire, ... | always visible inside the simulation |
+
+Result: static vs moving camera identical up to tick 879 of 900 (was 5); two moving-camera runs identical for 900 ticks.
+Remaining: one behaviour decision of a zombie at tick 877 differs (not a random draw); still to find.
+Also found: the round-7 body rebuild never matched a body (removed); native mass/type/mask getters crash for some bodies.
