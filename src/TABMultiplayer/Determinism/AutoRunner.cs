@@ -14,18 +14,21 @@ namespace TABMultiplayer.Determinism
     /// </summary>
     internal static class AutoRunner
     {
-        private enum State { Off, WaitForMenu, Loading, Running, Closing, Done }
+        private enum State { Off, WaitForMenu, Loading, Running, Closing, Done, Error }
 
         private static State _state = State.Off;
         private static string _save;
         private static readonly Stopwatch Timer = new Stopwatch();
         private static readonly Stopwatch Total = new Stopwatch();
         private const double MaxRunSeconds = 300;
+        private const double MaxMenuSeconds = 90;    // game start until the main menu is idle
+        private const double MaxLoadingSeconds = 60; // savegame load until the level is visible
+        private static string _error = "";
+        private static Stopwatch _levelVisible;
 
         public static void Init(Config config)
         {
             _save = config.AutoRun?.Trim();
-            if (!string.IsNullOrEmpty(_save)) _save += Instance.SaveSuffix; // each instance loads its own copy
             if (string.IsNullOrEmpty(_save)) return;
             if (!config.HasSequenceStepsLeft)
             {
@@ -55,16 +58,16 @@ namespace TABMultiplayer.Determinism
         // If frames stop, the heartbeat stops too, so the script can detect a stalled run within seconds.
         private static readonly Stopwatch HeartbeatTimer = Stopwatch.StartNew();
 
-        private static void WriteHeartbeat()
+        private static void WriteHeartbeat(bool force = false)
         {
-            if (HeartbeatTimer.ElapsedMilliseconds < 500) return;
+            if (!force && HeartbeatTimer.ElapsedMilliseconds < 500) return;
             HeartbeatTimer.Restart();
             try
             {
                 int tick = DeterminismTest.CurrentRecorder?.Tick ?? -1;
                 System.IO.File.WriteAllText(
                     System.IO.Path.Combine(ModEntry.Mod.ModPath, "heartbeat" + Instance.FileSuffix + ".txt"),
-                    _state + "," + tick);
+                    _state + "," + tick + (_error.Length > 0 ? "," + _error : ""));
             }
             catch
             {
@@ -124,6 +127,7 @@ namespace TABMultiplayer.Determinism
             private static void Prefix(DXGame __instance)
             {
                 if (_state == State.Off || _state == State.Done) return;
+                if (_state == State.Error) { WriteHeartbeat(); return; }
                 System.Threading.Interlocked.Exchange(ref _lastFrameTicks, Stopwatch.GetTimestamp());
                 WriteHeartbeat();
                 try
@@ -142,8 +146,7 @@ namespace TABMultiplayer.Determinism
         {
             if (Total.Elapsed.TotalSeconds > MaxRunSeconds && _state != State.Closing)
             {
-                Log.Error("AutoRun: timeout after " + MaxRunSeconds + " s in state " + _state + ", closing");
-                Close();
+                Fail("timeout after " + MaxRunSeconds + " s");
                 return;
             }
 
@@ -153,6 +156,11 @@ namespace TABMultiplayer.Determinism
                     ZXGame zx = ZXGame.get_Current();
                     // The scene change into the menu must be completely finished (its last fade owns the
                     // fade callback); starting a load during it leaves the game stuck on a black screen.
+                    if (Total.Elapsed.TotalSeconds > MaxMenuSeconds)
+                    {
+                        Fail("main menu not ready after " + MaxMenuSeconds + " s");
+                        return;
+                    }
                     if (!(zx?.CurrentGameSystem is ZXSystem_StartScreen) || zx.ChangingScene || zx.IsLoading)
                     {
                         Timer.Restart();
@@ -168,10 +176,14 @@ namespace TABMultiplayer.Determinism
                 case State.Loading:
                     if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || DeterminismTest.CurrentRecorder == null)
                     {
-                        Timer.Restart();
+                        _levelVisible = null;
+                        if (Timer.Elapsed.TotalSeconds > MaxLoadingSeconds)
+                            Fail("savegame '" + _save + "' not loaded after " + MaxLoadingSeconds + " s");
                         return;
                     }
-                    if (Timer.Elapsed.TotalSeconds < 2) return; // level visible for a moment, like a human
+                    if (_levelVisible == null) _levelVisible = Stopwatch.StartNew();
+                    if (_levelVisible.Elapsed.TotalSeconds < 2) return; // level visible for a moment, like a human
+                    _levelVisible = null;
                     Log.Info("AutoRun: level loaded, unpausing");
                     game.Paused = false;
                     _state = State.Running;
@@ -208,6 +220,32 @@ namespace TABMultiplayer.Determinism
             var cell = new System.Drawing.Point(CameraRandom.Next(n), CameraRandom.Next(n));
             ZXSystem_GameLevel.get_Current()?.CenterCameraAtCell(cell, 20 + CameraRandom.Next(40));
             CameraMoves++;
+        }
+
+        /// <summary>Unattended run went wrong: log it, tell run-tests.ps1 through the heartbeat ("Error,tick,reason") and close.</summary>
+        private static void Fail(string reason)
+        {
+            if (_state == State.Off || _state == State.Done || _state == State.Error) return;
+            Log.Error("AutoRun: FAILED in state " + _state + ": " + reason);
+            _error = (reason ?? "").Replace("\r", " ").Replace("\n", " ");
+            _state = State.Error;
+            WriteHeartbeat(force: true);
+            if (!Process.GetCurrentProcess().CloseMainWindow()) Log.Error("AutoRun: CloseMainWindow failed");
+        }
+
+        /// <summary>Any message box during an unattended run is unexpected (load errors and the like).</summary>
+        [HarmonyPatch(typeof(ZX.GUI.ZXMessageBox), nameof(ZX.GUI.ZXMessageBox.ShowOK))]
+        private static class ShowOkPatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(string title, string description) => Fail("dialog '" + title + "': " + description);
+        }
+
+        [HarmonyPatch(typeof(ZX.GUI.ZXMessageBox), nameof(ZX.GUI.ZXMessageBox.ShowMessage))]
+        private static class ShowMessagePatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(object message) => Fail("message window " + message?.GetType().Name);
         }
 
         private static void Close()

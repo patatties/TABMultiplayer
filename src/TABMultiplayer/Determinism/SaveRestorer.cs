@@ -12,6 +12,9 @@ namespace TABMultiplayer.Determinism
         public static string SavesFolder => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games", "They Are Billions", "Saves");
 
+        /// <summary>Save folder of this instance: Saves for instance 1, Saves.i2 for instance 2, ...</summary>
+        public static string InstanceSavesFolder => SavesFolder + Instance.FileSuffix;
+
         public static void RestoreIfConfigured(string modPath, Config config)
         {
             string name = config.RestoreSaveOnStart?.Trim();
@@ -30,10 +33,12 @@ namespace TABMultiplayer.Determinism
                 }
                 foreach (string ext in extensions)
                 {
-                    // Each instance gets its own copy (alphabeta12, alphabeta12_i2, ...): the game saves on exit.
-                    File.Copy(Path.Combine(pinned, name + ext), Path.Combine(SavesFolder, name + Instance.SaveSuffix + ext), overwrite: true);
+                    // Each instance gets its own copy in its own folder (Saves, Saves.i2, ...; see SharedGameFiles):
+                    // the game saves on exit, and a save's password depends on its file name, so no renaming.
+                    Directory.CreateDirectory(InstanceSavesFolder);
+                    File.Copy(Path.Combine(pinned, name + ext), Path.Combine(InstanceSavesFolder, name + ext), overwrite: true);
                 }
-                Log.Info("Restored savegame '" + name + Instance.SaveSuffix + "' from " + pinned);
+                Log.Info("Restored savegame '" + name + "' into " + InstanceSavesFolder);
             }
             catch (Exception ex)
             {

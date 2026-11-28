@@ -28,6 +28,23 @@ namespace TABMultiplayer
             }
         }
 
+        /// <summary>
+        /// Savegames are encrypted with a password derived from their FILE NAME, so a renamed copy can't be read.
+        /// Instances 2+ therefore get their own save folder (Saves.i2, ...) and keep the original file names.
+        /// </summary>
+        [HarmonyPatch(typeof(ZX.ZXGame), nameof(ZX.ZXGame.get_SaveGameFolder))]
+        private static class SaveFolderPatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(ref string __result)
+            {
+                if (Instance.Id <= 1 || __result == null) return;
+                string folder = __result.TrimEnd('\\', '/') + Instance.FileSuffix;
+                if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
+                __result = folder;
+            }
+        }
+
         [HarmonyPatch(typeof(DXVision.Serialization.ZipResourceManager), MethodType.Constructor, new[] { typeof(string) })]
         private static class PrivateCopyPatch
         {

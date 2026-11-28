@@ -30,6 +30,83 @@ Add-Type -Namespace TabMp -Name Native -MemberDefinition @'
 '@
 $script:nudges = 0
 
+# Native Windows dialogs of the game processes (#32770), e.g. the mod loader's "the game did not exit
+# normally, disable all mods?" prompt, which waits for an answer before the game even starts.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace TabMp {
+public static class Dialogs {
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    static string Cls(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
+    static string Txt(IntPtr h) { var s = new StringBuilder(2048); GetWindowText(h, s, 2048); return s.ToString(); }
+
+    /// Returns "title | text" of every visible dialog owned by one of the pids. When the text matches
+    /// mustContain and a button is labelled like one of answers, that button is clicked ("CLICKED x: ...").
+    public static string[] Handle(int[] pids, string mustContain, string[] answers) {
+        var result = new List<string>();
+        var wanted = new HashSet<uint>();
+        foreach (int p in pids) wanted.Add((uint)p);
+        EnumWindows((h, l) => {
+            uint pid; GetWindowThreadProcessId(h, out pid);
+            if (!wanted.Contains(pid) || !IsWindowVisible(h) || Cls(h) != "#32770") return true;
+            var text = new StringBuilder();
+            var buttons = new List<KeyValuePair<IntPtr, string>>();
+            EnumChildWindows(h, (c, l2) => {
+                string t = Txt(c);
+                if (Cls(c) == "Button") buttons.Add(new KeyValuePair<IntPtr, string>(c, t.Replace("&", "").Trim()));
+                else if (t.Length > 0) text.Append(t).Append(' ');
+                return true;
+            }, IntPtr.Zero);
+            string all = Txt(h) + " | " + text.ToString().Trim();
+            string clicked = null;
+            if (all.IndexOf(mustContain, StringComparison.OrdinalIgnoreCase) >= 0)
+                foreach (var b in buttons)
+                    foreach (string a in answers)
+                        if (clicked == null && string.Equals(b.Value, a, StringComparison.OrdinalIgnoreCase)) {
+                            PostMessage(b.Key, 0x00F5, IntPtr.Zero, IntPtr.Zero); // BM_CLICK
+                            clicked = b.Value;
+                        }
+            result.Add(clicked != null ? "CLICKED " + clicked + ": " + all : all);
+            return true;
+        }, IntPtr.Zero);
+        return result.ToArray();
+    }
+}
+}
+'@
+$script:seenDialogs = @{}
+
+# The mod loader asks to disable all mods when the previous game did not exit normally (it sets
+# LastGameExitedNormally = false while a game runs, so a second instance would always ask). Answer it
+# ourselves: never disable the mods. Any other dialog is reported once as an ERROR.
+function Watch-Dialogs {
+    $pids = [int[]]@(Get-GameProcesses | ForEach-Object { $_.Id })
+    if ($pids.Count -eq 0) { return }
+    foreach ($d in [TabMp.Dialogs]::Handle($pids, "mod", [string[]]@("No", "Nee"))) {
+        if ($d.StartsWith("CLICKED")) { Write-Note "DIALOG answered: $d"; continue }
+        if (-not $script:seenDialogs.ContainsKey($d)) { $script:seenDialogs[$d] = $true; Write-Note "ERROR dialog open: $d" }
+    }
+}
+
+function Clear-CrashFlag {
+    $loaderConfig = Join-Path $GameDir "Mods\ModLoaderConfig.json"
+    if (-not (Test-Path $loaderConfig)) { return }
+    $json = Get-Content $loaderConfig -Raw
+    if ($json -match '"LastGameExitedNormally"\s*:\s*false') {
+        [IO.File]::WriteAllText($loaderConfig, ($json -replace '("LastGameExitedNormally"\s*:\s*)false', '${1}true'))
+    }
+}
+
 # Progress notes also go to a log file, so a monitor can follow the run live.
 $progressLog = Join-Path $mod "run-tests.progress.log"
 function Write-Note([string]$msg) {
@@ -59,13 +136,15 @@ function Send-Nudge {
 function Wait-ForCount([int]$count, [int]$seconds) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $deadline) {
+        Watch-Dialogs
         if ((Get-GameProcesses).Count -ge $count) { return $true }
-        Start-Sleep -Seconds 2
+        Start-Sleep -Seconds 1
     }
     return $false
 }
 
 function Start-GameInstance([int]$expected) {
+    Clear-CrashFlag # per instance: the instances already running have set it to false again
     if ($expected -eq 1) {
         Start-Process "steam://rungameid/644930"
         if (Wait-ForCount 1 $StartTimeoutSec) { return }
@@ -98,27 +177,19 @@ if ($old) {
 for ($i = 1; $i -le $Runs; $i++) {
     # After a crash the mod loader asks "The game did not shut down normally... disable all mods?" and waits.
     # Answering "No" just keeps the mods enabled; skip the question by marking the last exit as normal.
-    $loaderConfig = Join-Path $GameDir "Mods\ModLoaderConfig.json"
-    if (Test-Path $loaderConfig) {
-        $json = Get-Content $loaderConfig -Raw
-        if ($json -match '"LastGameExitedNormally"\s*:\s*false') {
-            Write-Host "   previous run did not exit normally; suppressing the mod loader's crash prompt"
-            [IO.File]::WriteAllText($loaderConfig, ($json -replace '("LastGameExitedNormally"\s*:\s*)false', '${1}true'))
-        }
-    }
-
     $batchStart = Get-Date
     Write-Note "== Batch $i/${Runs}: starting $Parallel instance(s)"
     for ($k = 1; $k -le $Parallel; $k++) {
         Start-GameInstance $k
         Write-Host "   instance $k started"
-        if ($k -lt $Parallel) { Start-Sleep -Seconds 10 } # stagger: loader start-up writes shared files
+        if ($k -lt $Parallel) { for ($s = 0; $s -lt 10; $s++) { Start-Sleep -Seconds 1; Watch-Dialogs } } # stagger: loader start-up writes shared files
     }
 
     # Watch: every second read each instance's heartbeat ("<state>,<tick>", rewritten every 0.5 s by the mod
     # from the frame). No heartbeat or no tick progress for 2 s -> nudge; for 5 s -> report a STALL.
     $deadline = (Get-Date).AddSeconds($RunTimeoutSec)
     $watch = @{}
+    $logPos = @{}
     $lastReport = Get-Date
     while ((Get-GameProcesses).Count -gt 0) {
         if ((Get-Date) -gt $deadline) {
@@ -130,15 +201,48 @@ for ($i = 1; $i -le $Runs; $i++) {
         }
         Start-Sleep -Seconds 1
         $now = Get-Date
+        Watch-Dialogs
+        # Forward new errors and desyncs from the mod logs as they happen.
+        foreach ($log in Get-ChildItem $mod -Filter "TABMultiplayer*.log" -ErrorAction SilentlyContinue) {
+            if (-not $logPos.ContainsKey($log.Name)) { $logPos[$log.Name] = if ($log.LastWriteTime -lt $batchStart) { $log.Length } else { 0 } }
+            if ($log.Length -lt $logPos[$log.Name]) { $logPos[$log.Name] = 0 }
+            if ($log.Length -eq $logPos[$log.Name]) { continue }
+            try {
+                $fs = [IO.File]::Open($log.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+                $fs.Seek($logPos[$log.Name], [IO.SeekOrigin]::Begin) | Out-Null
+                $reader = New-Object IO.StreamReader($fs)
+                $newText = $reader.ReadToEnd()
+                $logPos[$log.Name] = $fs.Position
+                $reader.Close()
+                foreach ($line in ($newText -split "`r?`n")) {
+                    if ($line -match "\[ERROR\]|DESYNC") { Write-Note ("{0}: {1}" -f $log.Name, $line.Substring(0, [Math]::Min(300, $line.Length))) }
+                }
+            } catch { }
+        }
         foreach ($hb in Get-ChildItem $mod -Filter "heartbeat*.txt" -ErrorAction SilentlyContinue) {
             if ($hb.LastWriteTime -lt $batchStart) { continue } # from an earlier batch
             $text = (Get-Content $hb.FullName -ErrorAction SilentlyContinue) -join ""
-            $state, $tick = $text -split ","
+            $state, $tick, $reason = $text -split ",", 3
             $key = $hb.Name
-            if (-not $watch.ContainsKey($key)) { $watch[$key] = @{ Tick = $tick; Since = $now; Stalled = $false } }
+            if (-not $watch.ContainsKey($key)) { $watch[$key] = @{ Tick = $tick; Since = $now; Stalled = $false; State = $state; StateSince = $now; Failed = $false } }
             $w = $watch[$key]
+            if ($state -ne $w.State) { $w.State = $state; $w.StateSince = $now }
+            if ($state -eq "Error") {
+                if (-not $w.Failed) {
+                    $w.Failed = $true
+                    Write-Note ("ERROR {0}: {1} (tick {2})" -f $key, $reason, $tick)
+                }
+                continue
+            }
+            # Menu and loading take seconds; staying there much longer means the run is not going anywhere.
+            $stateLimit = @{ WaitForMenu = 60; Loading = 30 }[$state]
+            if ($stateLimit -and ($now - $w.StateSince).TotalSeconds -ge $stateLimit -and -not $w.Stalled) {
+                $w.Stalled = $true
+                Write-Note ("STALL {0}: still in state {1} after {2:N0} s" -f $key, $state, ($now - $w.StateSince).TotalSeconds)
+            }
             $fresh = ($now - $hb.LastWriteTime).TotalSeconds -lt 2
             $progressing = $fresh -and ($state -ne "Running" -or $tick -ne $w.Tick)
+            if ($progressing -and $stateLimit -and $w.Stalled) { continue } # keep the stall until the state changes
             if ($progressing) {
                 if ($w.Stalled) { Write-Note ("RECOVERED {0} after {1:N0} s (state {2}, tick {3})" -f $key, ($now - $w.Since).TotalSeconds, $state, $tick) }
                 $w.Tick = $tick; $w.Since = $now; $w.Stalled = $false
@@ -153,7 +257,7 @@ for ($i = 1; $i -le $Runs; $i++) {
         }
         if (($now - $lastReport).TotalSeconds -ge 10) {
             $lastReport = $now
-            $summary = ($watch.Keys | Sort-Object | ForEach-Object { "$_ tick $($watch[$_].Tick)" }) -join "; "
+            $summary = ($watch.Keys | Sort-Object | ForEach-Object { "$_ $($watch[$_].State) tick $($watch[$_].Tick)" }) -join "; "
             if ($summary) { Write-Note "progress: $summary" }
         }
     }
