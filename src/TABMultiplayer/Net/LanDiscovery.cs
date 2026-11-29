@@ -57,6 +57,7 @@ namespace TABMultiplayer.Net
                 var udp = new UdpClient(AddressFamily.InterNetwork);
                 udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                 udp.Client.Bind(new IPEndPoint(bindAll ? IPAddress.Any : IPAddress.Loopback, Port));
+                IgnoreConnectionReset(udp);
                 _responder = udp;
             }
             catch (Exception ex)
@@ -76,6 +77,10 @@ namespace TABMultiplayer.Net
                         byte[] answer = Encoding.UTF8.GetBytes(Session.LanAnswer());
                         _responder.Send(answer, answer.Length, from);
                     }
+                    catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionReset)
+                    {
+                        // an earlier answer found nobody listening any more (the searcher had stopped): keep answering
+                    }
                     catch (Exception ex)
                     {
                         if (gen == _generation) Log.Error("LAN: responder failed", ex);
@@ -84,6 +89,19 @@ namespace TABMultiplayer.Net
                 }
             }) { IsBackground = true, Name = "TABMultiplayer LAN responder" }.Start();
             Log.Info("LAN: answering lobby searches on UDP " + (bindAll ? "*" : "127.0.0.1") + ":" + Port);
+        }
+
+        /// <summary>
+        /// Windows reports an ICMP "port unreachable" for an earlier UDP send as an error on the NEXT receive
+        /// (WSAECONNRESET). Seen 2026-11-29: the responder's answer reached a searcher that had already closed, the
+        /// next Receive threw, and the responder thread ended, so the lobby no longer showed up in LAN searches.
+        /// SIO_UDP_CONNRESET = false switches that report off.
+        /// </summary>
+        private static void IgnoreConnectionReset(UdpClient udp)
+        {
+            const int SIO_UDP_CONNRESET = -1744830452;
+            try { udp.Client.IOControl(SIO_UDP_CONNRESET, new byte[] { 0, 0, 0, 0 }, null); }
+            catch { } // not on this platform: the catch in the responder loop still keeps it alive
         }
 
         public static void StopResponder()
@@ -104,6 +122,7 @@ namespace TABMultiplayer.Net
                 using (var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0)))
                 {
                     udp.EnableBroadcast = true;
+                    IgnoreConnectionReset(udp);
                     byte[] q = Encoding.UTF8.GetBytes(Question);
                     foreach (IPAddress target in Targets())
                     {
