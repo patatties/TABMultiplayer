@@ -33,7 +33,7 @@ namespace TABMultiplayer.Determinism
     /// </summary>
     internal static class InputCapture
     {
-        internal enum Kind { RightClick, SelectedTarget, CancelCurrent, RepairAll, MiniMapTravel }
+        internal enum Kind { RightClick, SelectedTarget, CancelCurrent, RepairAll, MiniMapTravel, CancelQueue }
 
         internal sealed class InputEvent
         {
@@ -50,6 +50,7 @@ namespace TABMultiplayer.Determinism
             public PointF TargetOrigin;
             public bool Alert;
             public ulong ObjEntity;
+            public int Slot; // CancelQueue: 0 = the running order, n = queued order n (as the game's queue icons count)
 
             public string Serialize()
             {
@@ -63,7 +64,8 @@ namespace TABMultiplayer.Determinism
                     F(TargetPosition.X) + "," + F(TargetPosition.Y),
                     F(TargetSize.Width) + "," + F(TargetSize.Height),
                     F(TargetOrigin.X) + "," + F(TargetOrigin.Y),
-                    Alert ? "1" : "0", ObjEntity.ToString(CultureInfo.InvariantCulture));
+                    Alert ? "1" : "0", ObjEntity.ToString(CultureInfo.InvariantCulture),
+                    Slot.ToString(CultureInfo.InvariantCulture));
             }
 
             public static InputEvent Parse(string line)
@@ -88,6 +90,7 @@ namespace TABMultiplayer.Determinism
                     TargetOrigin = Pt(p[10]),
                     Alert = p[11] == "1",
                     ObjEntity = U(p[12]),
+                    Slot = p.Length > 13 ? int.Parse(p[13], CultureInfo.InvariantCulture) : 0, // older recordings have no slot
                 };
             }
         }
@@ -105,7 +108,7 @@ namespace TABMultiplayer.Determinism
         public static void Reset(string replayPath)
         {
             Recorded.Clear();
-            Recorded.AppendLine("# tick|kind|selected|mouse|mouseEntity|command|wasActivated|targetEntity|targetPos|targetSize|targetOrigin|alert|objEntity");
+            Recorded.AppendLine("# tick|kind|selected|mouse|mouseEntity|command|wasActivated|targetEntity|targetPos|targetSize|targetOrigin|alert|objEntity|slot");
             RecordedCount = 0;
             ReplayedCount = 0;
             Replay.Clear();
@@ -322,6 +325,77 @@ namespace TABMultiplayer.Determinism
         }
 
         /// <summary>
+        /// The order queue icons in a building's or unit's command panel: a left click cancels the running order
+        /// (icon 0) or a queued one, e.g. a soldier in training. The game does that straight from the UI
+        /// (CCommandable.CancelCurrentCommand / CancelCommandQueued in an anonymous MouseLeftDown handler), outside
+        /// every handler above, so it changed only the clicking player's game. Found 2026-11-29: the host cancelled a
+        /// training, the friend's game still trained the soldier (tick 3663), and the games drifted apart.
+        /// The handler is found by its IL (the closure method that calls CancelCommandQueued) and becomes the
+        /// CancelQueue input: the selected entity and the icon number go through lockstep like any other order.
+        /// </summary>
+        [HarmonyPatch]
+        private static class CancelQueuePatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                MethodInfo cancelQueued = AccessTools.Method(typeof(CCommandable), nameof(CCommandable.CancelCommandQueued));
+                var found = new List<MethodBase>();
+                foreach (Type t in typeof(ZXSystem_GameLevel).GetNestedTypes(AccessTools.all))
+                {
+                    foreach (MethodInfo m in t.GetMethods(AccessTools.allDeclared))
+                    {
+                        if (m.IsAbstract || m.ContainsGenericParameters || m.GetMethodBody() == null) continue;
+                        if (AccessTools.Field(t, "nCol") == null) continue; // the closure that holds the icon number
+                        try
+                        {
+                            if (PatchProcessor.GetOriginalInstructions(m).Any(ci => Equals(ci.operand, cancelQueued))) found.Add(m);
+                        }
+                        catch
+                        {
+                            // not readable: not ours
+                        }
+                    }
+                }
+                Log.Info("InputCapture: order-queue cancel handler(s) found: " + found.Count + (found.Count == 1 ? "" : " (expected 1)"));
+                return found;
+            }
+
+            [HarmonyPrefix]
+            private static bool Prefix(object __instance, out bool __state)
+            {
+                __state = false;
+                int slot = Traverse.Create(__instance).Field("nCol").GetValue<int>();
+                ulong entity = CSelectable.get_CurrentEntitySelected()?.ID ?? 0;
+                Func<InputEvent> capture = () =>
+                {
+                    InputEvent e = CaptureLevelContext();
+                    e.ObjEntity = entity;
+                    e.Slot = slot;
+                    return e;
+                };
+                if (Defer(Kind.CancelQueue, capture)) return false;
+                __state = Enter(Kind.CancelQueue, capture);
+                return true;
+            }
+
+            [HarmonyFinalizer]
+            private static void Finalizer(bool __state) => Leave(__state);
+        }
+
+        /// <summary>The same as the game's queue icon handler, for the entity and icon of a CancelQueue input.</summary>
+        private static void CancelQueued(ZXEntity entity, int slot)
+        {
+            CCommandable commandable = entity?.get_CCommandable();
+            if (commandable?.OrdersQueued == null) return;
+            lock (commandable.OrdersQueued)
+            {
+                if (slot >= commandable.OrdersQueued.Count + 1) return;
+                if (slot == 0) commandable.CancelCurrentCommand();
+                else commandable.CancelCommandQueued(slot - 1);
+            }
+        }
+
+        /// <summary>
         /// Minimap right click reads the raw mouse position, so it is replaced in deterministic mode:
         /// the world point is computed here and the travel order goes through MiniMapTravel.
         /// </summary>
@@ -434,7 +508,8 @@ namespace TABMultiplayer.Determinism
                 }
                 int missing = e.Selected.Count(id => game.GetEntityByID(id) == null);
                 Log.Info("Order " + e.Kind + " at " + e.Tick + (isLocal ? " (own)" : "") + ": " + e.Selected.Length + " selected (" + missing + " missing)"
-                         + ", mouse " + Desc(e.MouseEntity) + ", target " + Desc(e.TargetEntity) + ", obj " + Desc(e.ObjEntity) + ", command " + e.CommandId);
+                         + ", mouse " + Desc(e.MouseEntity) + ", target " + Desc(e.TargetEntity) + ", obj " + Desc(e.ObjEntity) + ", command " + e.CommandId
+                         + (e.Kind == Kind.CancelQueue ? ", queue icon " + e.Slot : ""));
             }
             catch (Exception ex) { Log.Error("Order log failed", ex); }
         }
@@ -520,6 +595,17 @@ namespace TABMultiplayer.Determinism
                         });
                         try { MiniMapTravel(e.TargetPosition); }
                         finally { Leave(entered); }
+                        break;
+                    case Kind.CancelQueue:
+                        bool enteredCancel = Enter(Kind.CancelQueue, () =>
+                        {
+                            InputEvent r = CaptureLevelContext();
+                            r.ObjEntity = e.ObjEntity;
+                            r.Slot = e.Slot;
+                            return r;
+                        });
+                        try { CancelQueued(game.GetEntityByID(e.ObjEntity) as ZXEntity, e.Slot); }
+                        finally { Leave(enteredCancel); }
                         break;
                 }
             }

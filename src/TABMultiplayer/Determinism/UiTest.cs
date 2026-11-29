@@ -45,12 +45,84 @@ namespace TABMultiplayer.Determinism
                 Check("D after lockstep applied the commands: no command waiting", level?._CurrentCommand == null,
                     "current command " + level?._CurrentCommand?.GetType().Name);
             }
+            QueueFrame();
             if (Poll.ElapsedMilliseconds < 250 || !Net.Lockstep.Active || DeterministicClock.Ticks <= 0) return;
             Poll.Restart();
+            string queuePath = Path.Combine(ModEntry.Mod.ModPath, "queuetest" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(queuePath))
+            {
+                File.Delete(queuePath);
+                QueueStart();
+            }
             string path = Path.Combine(ModEntry.Mod.ModPath, "uitest" + Instance.FileSuffix + ".trigger");
             if (!File.Exists(path)) return;
             File.Delete(path);
             Run();
+        }
+
+        // ---------------- QueueTest ----------------
+        // run-tests.ps1 -Actions "N:1:QueueTest": the order queue icons of a building's command panel cancel training
+        // straight from the UI (2026-11-29 desync). Train 3 soldiers through lockstep, then click queue icon 1 through
+        // the game's own MouseLeftDown handler; the cancel must wait for lockstep, then shorten the queue by one.
+
+        private static ZXEntity _queueBuilding;
+        private static int _queueStep, _queueFrames, _queueBefore;
+
+        private static int QueueLength(ZXEntity e)
+        {
+            CCommandable c = e?.get_CCommandable();
+            if (c == null) return -1;
+            return (c.get_Command() is Train ? 1 : 0) + (c.OrdersQueued?.Count ?? 0);
+        }
+
+        private static void QueueStart()
+        {
+            var level = ZXSystem_GameLevel.get_Current();
+            _queueBuilding = DXGame.Current.Entities.OfType<ZXEntity>()
+                .Where(e => !e.Disposed && e.Team == ZXTeamType.Player && Available(e, typeof(Train)) != null)
+                .OrderBy(e => e.ID).FirstOrDefault();
+            if (level == null || _queueBuilding == null) { Log.Error("UiTest: FAIL queue test: no building that trains"); return; }
+            ZXCommand train = Available(_queueBuilding, typeof(Train));
+            Log.Info("UiTest: queue test with " + _queueBuilding.Template?.Name + " " + _queueBuilding.ID + ", " + train.GetName(_queueBuilding) + ", queue " + QueueLength(_queueBuilding));
+            for (int i = 0; i < 3; i++)
+            {
+                CSelectable.UnSelectAll();
+                _queueBuilding.get_CSelectable().Selected = true;
+                level._CurrentCommand = train;
+                level._WasCurrentCommandActivated = false;
+                level._CurrentTarget.Clear();
+                level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
+            }
+            CSelectable.UnSelectAll();
+            _queueBuilding.get_CSelectable().Selected = true;
+            _queueStep = 1;
+            _queueFrames = 60;
+        }
+
+        private static void QueueFrame()
+        {
+            if (_queueStep == 0 || --_queueFrames > 0) return;
+            var level = ZXSystem_GameLevel.get_Current();
+            if (_queueStep == 1)
+            {
+                _queueBefore = QueueLength(_queueBuilding);
+                if (_queueBefore < 2) { Log.Error("UiTest: FAIL queue test: the 3 train orders gave a queue of " + _queueBefore); _queueStep = 0; return; }
+                CSelectable.UnSelectAll();
+                _queueBuilding.get_CSelectable().Selected = true;
+                level.UpdateCommands();
+                DXObject icon = level._OGridCommandsQueue[1, 0].Object;
+                var handler = AccessTools.Field(typeof(DXObject), "MouseLeftDown").GetValue(icon) as Action<DXObject>;
+                if (handler == null) { Log.Error("UiTest: FAIL queue test: queue icon 1 has no click handler"); _queueStep = 0; return; }
+                handler(icon); // a left click on queue icon 1 = cancel the first queued order
+                Check("queue icon click is not applied locally before lockstep", QueueLength(_queueBuilding) == _queueBefore,
+                    "queue " + _queueBefore + " -> " + QueueLength(_queueBuilding) + " at once");
+                _queueStep = 2;
+                _queueFrames = 60;
+                return;
+            }
+            Check("queue icon click cancels one order through lockstep", QueueLength(_queueBuilding) == _queueBefore - 1,
+                "queue " + _queueBefore + " -> " + QueueLength(_queueBuilding));
+            _queueStep = 0;
         }
 
         private static void Check(string what, bool ok, string detail)

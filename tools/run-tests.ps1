@@ -64,6 +64,10 @@ function Invoke-Actions([double]$sinceRunning) {
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "uitest$suffix.trigger") ""
             }
+            "QueueTest" { # file trigger read by the mod (Determinism/UiTest.cs): train, then cancel via the queue icon
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "queuetest$suffix.trigger") ""
+            }
             "PauseKey" { # file trigger read by the mod (PauseVote); works for a Steam-started instance too
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "pausekey$suffix.trigger") ""
@@ -217,6 +221,17 @@ if (-not (Test-Path $iniBackup)) { Copy-Item $iniPath $iniBackup }
 $gameConfig = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "My Games\They Are Billions\Configuration.txt"
 $gameConfigBackup = "$gameConfig.before-run-tests"
 if ((Test-Path $gameConfig) -and -not (Test-Path $gameConfigBackup)) { Copy-Item $gameConfig $gameConfigBackup }
+# RestoreSaveOnStart puts the pinned test copy of $Save into the player's Saves folder (instance 1), and the game saves
+# over it on exit: keep the player's own save of that name and put it back afterwards (2026-11-29: a test overwrote
+# the save of a real game with a friend, so that game could not be replayed).
+$playerSaves = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "My Games\They Are Billions\Saves"
+$saveBackups = @()
+foreach ($ext in ".zxsav", ".zxcheck") {
+    $file = Join-Path $playerSaves "$Save$ext"
+    $backup = "$file.before-run-tests"
+    if ((Test-Path $file) -and -not (Test-Path $backup)) { Copy-Item $file $backup }
+    if (Test-Path $backup) { $saveBackups += [pscustomobject]@{ File = $file; Backup = $backup } }
+}
 $testSettings = [ordered]@{
     DeterministicMode = "true"; RecordTicks = "3600"; DumpEvery = "30"; PauseWhenDone = "true"
     ModeSequence = ((1..$Runs | ForEach-Object { "MP" }) -join ","); RestoreSaveOnStart = $Save; AutoRun = $Save
@@ -364,6 +379,7 @@ finally {
     # The player's own settings back, and no unfinished test sequence left behind (it would auto-start a game).
     if (Test-Path $iniBackup) { Copy-Item $iniBackup $iniPath -Force; Remove-Item $iniBackup }
     if (Test-Path $gameConfigBackup) { Copy-Item $gameConfigBackup $gameConfig -Force; Remove-Item $gameConfigBackup }
+    foreach ($s in $saveBackups) { Copy-Item $s.Backup $s.File -Force; Remove-Item $s.Backup }
     Get-ChildItem $mod -Filter "ModeSequence*.state" -ErrorAction SilentlyContinue | Remove-Item
-    Write-Host "ini restored"
+    Write-Host "ini and save restored"
 }
