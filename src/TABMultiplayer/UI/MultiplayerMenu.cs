@@ -66,6 +66,7 @@ namespace TABMultiplayer.UI
         private static readonly ZXButtonScreen[] _slotColor = new ZXButtonScreen[4], _slotTeam = new ZXButtonScreen[4], _slotAction = new ZXButtonScreen[4];
         private static DXListView _saves;
         private static List<string> _saveNames = new List<string>();
+        private static ZXButtonScreen _newMapButton, _themeButton, _durationButton, _infectedButton;
         private static readonly DXTextObject[] _chatLines = new DXTextObject[7];
         private static TextField _chatField;
         private static ZXButtonScreen _readyStartButton, _leaveButton;
@@ -385,8 +386,7 @@ namespace TABMultiplayer.UI
                 if (Session.Host(PlayerName(), ParsePort(_hostPortField), _hostOnNetwork, _hostPasswordField.Value))
                 {
                     SteamNet.HostLobby(SteamNet.Ready ? _steamKind : SteamNet.LobbyKind.Off);
-                    string newest = DefaultSave();
-                    if (newest != null) Session.SetSave(newest);
+                    Session.SetNewMap(Session.MapSettings); // a game normally starts on a new map; a save is one click away
                 }
             });
         }
@@ -424,8 +424,18 @@ namespace TABMultiplayer.UI
             Label(c, half + U * 10f, y, half, "Chat", title: true);
             y += U * 28f;
             _saveText = Label(c, 0, y, half, "");
-            float listTop = y + U * 26f, listH = panel.Height - listTop - U * 45f;
-            _saves = List(c, 0, listTop, half, listH, ("Save game (host chooses)", 100f));
+            // Host: a new random map (theme, duration, infected; each button cycles) or a save game from the list.
+            float mapY = y + U * 26f, bw = half / 4f - U * 4f;
+            _newMapButton = Button(c, 0, mapY, bw, "New map", () => Session.SetNewMap(Session.MapSettings));
+            _themeButton = Button(c, (bw + U * 5f), mapY, bw, "", () => ChangeMap(m =>
+            {
+                List<ZXMapThemeType> themes = NewMapGame.Themes();
+                m.Theme = themes[(themes.IndexOf(m.Theme) + 1) % themes.Count];
+            }));
+            _durationButton = Button(c, (bw + U * 5f) * 2, mapY, bw, "", () => ChangeMap(m => m.Duration = (m.Duration + 1) % NewMapGame.Durations.Length));
+            _infectedButton = Button(c, (bw + U * 5f) * 3, mapY, bw, "", () => ChangeMap(m => m.Infected = (m.Infected + 1) % NewMapGame.InfectedLevels.Length));
+            float listTop = mapY + U * 28f, listH = panel.Height - listTop - U * 45f;
+            _saves = List(c, 0, listTop, half, listH, ("Or continue a save game", 100f));
             _saves.SelectedItemChanged += _ =>
             {
                 int i = _saves.SelectedIndex;
@@ -443,6 +453,15 @@ namespace TABMultiplayer.UI
             _leaveButton = Button(c, w * 0.23f, bottom, w * 0.14f, "Leave", () => Session.Leave("left the lobby"));
             _inviteButton = Button(c, w * 0.39f, bottom, w * 0.25f, "Invite Steam friends", SteamNet.Invite);
             _lobbyStatus = Label(c, w * 0.66f, bottom + U * 2f, w * 0.34f, "");
+        }
+
+        /// <summary>Host: change one of the new-map settings (and switch to a new map).</summary>
+        private static void ChangeMap(Action<NewMapGame.Settings> change)
+        {
+            if (!Session.IsHost) return;
+            NewMapGame.Settings m = NewMapGame.Settings.Parse(Session.MapSettings.Serialize(false));
+            change(m);
+            Session.SetNewMap(m);
         }
 
         /// <summary>The newest normal save (not the game's automatic _Crash/_Backup copies).</summary>
@@ -559,8 +578,7 @@ namespace TABMultiplayer.UI
                     if (Session.Host(PlayerName(), Session.DefaultPort, p[0] == "host", _hostPasswordField?.Value ?? ""))
                     {
                         SteamNet.HostLobby(SteamNet.Ready ? _steamKind : SteamNet.LobbyKind.Off);
-                        string newest = DefaultSave();
-                        if (newest != null) Session.SetSave(newest);
+                        Session.SetNewMap(Session.MapSettings); // same default as the Create lobby button
                     }
                     break;
                 case "join":
@@ -575,6 +593,8 @@ namespace TABMultiplayer.UI
                 case "team": CycleTeam(Session.LocalPlayer); break;
                 case "leave": Session.Leave("left the lobby"); break;
                 case "save": Session.SetSave(arg); break;
+                case "newmap": Session.SetNewMap(NewMapGame.Settings.Parse(arg)); break; // newmap theme,duration,infected
+                case "maptheme": ChangeMap(m => { List<ZXMapThemeType> t = NewMapGame.Themes(); m.Theme = t[(t.IndexOf(m.Theme) + 1) % t.Count]; }); break;
                 case "hostpw": _hostPasswordField?.SetValue(arg); break;
                 case "steam": _steamKind = arg == "off" ? SteamNet.LobbyKind.Off : arg == "public" ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.FriendsOnly; Refresh(); break;
                 case "invite": SteamNet.Invite(); break;
@@ -622,13 +642,21 @@ namespace TABMultiplayer.UI
                     _slotAction[i].Visible = hostAction;
                     if (hostAction) SetText(_slotAction[i], s.Taken ? "Kick" : s.Open ? "Close slot" : "Open slot");
                 }
-                _saveText.Text = !inLobby ? "" : "Save game: " + (string.IsNullOrEmpty(Session.SaveName) ? "(none chosen)" : Session.SaveName)
-                    + "   |   New map: coming soon";
-                _saves.Visible = inLobby && Session.IsHost;
-                if (inLobby && Session.IsHost)
+                bool newMap = Session.Mode == "newmap";
+                _saveText.Text = !inLobby ? ""
+                    : newMap ? "New map: " + Session.MapSettings.Describe()
+                    : "Save game: " + (string.IsNullOrEmpty(Session.SaveName) ? "(none chosen)" : Session.SaveName);
+                bool hostControls = inLobby && Session.IsHost;
+                foreach (ZXButtonScreen b in new[] { _newMapButton, _themeButton, _durationButton, _infectedButton }) b.Visible = hostControls;
+                SetText(_newMapButton, newMap ? "New map ✓" : "New map");
+                SetText(_themeButton, NewMapGame.ThemeName(Session.MapSettings.Theme) + " >");
+                SetText(_durationButton, NewMapGame.Durations[Session.MapSettings.Duration].Label + " >");
+                SetText(_infectedButton, "Infected: " + NewMapGame.InfectedLevels[Session.MapSettings.Infected].Label + " >");
+                _saves.Visible = hostControls;
+                if (hostControls)
                 {
                     FillSaves();
-                    int sel = _saveNames.IndexOf(Session.SaveName);
+                    int sel = newMap ? -1 : _saveNames.IndexOf(Session.SaveName);
                     if (sel >= 0 && _saves.SelectedIndex != sel) _saves.SelectedIndex = sel;
                 }
                 List<string> chat = Session.ChatLines;

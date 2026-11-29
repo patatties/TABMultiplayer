@@ -261,7 +261,14 @@ namespace TABMultiplayer.Determinism
                     WaitForGameLogic(__instance);
 
                     double last = DXGame.LastGameTimeIAUpdate;
-                    if (last == 0.0) return; // UpdateGameLogic initialises it from GameTime this frame
+                    if (last == 0.0)
+                    {
+                        // UpdateGameLogic initialises it from GameTime this frame. A brand-new map starts at GameTime 0,
+                        // which leaves it at 0 for ever (vanilla's game-time task, which we replace, moves GameTime on):
+                        // start such a game one tick in, the same on every PC.
+                        if (__instance.GameTime == 0.0) __instance.GameTime = TickMs;
+                        return;
+                    }
 
                     // Lockstep: the next tick may only run once every player's input for this boundary is applied.
                     if (Net.Lockstep.Active && !Net.Lockstep.CanStep()) return;

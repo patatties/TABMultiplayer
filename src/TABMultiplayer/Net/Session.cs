@@ -24,13 +24,15 @@ namespace TABMultiplayer.Net
     ///   S.HELLO|protocol|build|name            client -> host
     ///   S.WELCOME|player                       host -> client
     ///   S.REJECT|reason                        host -> client (then the link closes)
-    ///   S.LOBBY|mode;save|slot1|slot2|slot3|slot4   host -> all; slot = state,name,color,team,ready (state open/closed/player)
+    ///   S.LOBBY|mode;save;map|slot1|slot2|slot3|slot4   host -> all; mode save/newmap, map = theme,duration,infected;
+    ///                                          slot = state,name,color,team,ready (state open/closed/player)
     ///   S.SET|color|team                       client -> host
     ///   S.READY|0/1                            client -> host
     ///   S.CHAT|text                            client -> host;  S.CHAT|player|text  host -> all
     ///   S.KICK|reason                          host -> client
     ///   S.SAVE|name|ext|index|count|base64     host -> client (the save game, in chunks)
     ///   S.START|gameId|save|players            host -> all: load the save now; players = "1,2,3"
+    ///   S.START|gameId|NEW:theme,duration,infected,seed,name|players   host -> all: build this new map now
     /// All state changes run on the main thread (network threads queue them), so the UI reads it without locks.
     /// </summary>
     internal static class Session
@@ -64,6 +66,8 @@ namespace TABMultiplayer.Net
         public static int LocalPlayer { get; private set; }
         public static string Mode { get; private set; } = "save";
         public static string SaveName { get; private set; } = "";
+        /// <summary>Mode "newmap": the host's map choice (theme, duration, infected); seed and name are added at the start.</summary>
+        public static NewMapGame.Settings MapSettings { get; private set; } = new NewMapGame.Settings();
         public static string Status { get; private set; } = "";
         public static readonly Slot[] Slots = Enumerable.Range(1, MaxPlayers).Select(n => new Slot { Player = n, Color = n - 1, Team = n }).ToArray();
         public static readonly List<string> ChatLines = new List<string>();
@@ -256,13 +260,23 @@ namespace TABMultiplayer.Net
             Notify("Save game: " + SaveName);
         }
 
+        /// <summary>Host: start on a new random map with these settings instead of a save game.</summary>
+        public static void SetNewMap(NewMapGame.Settings settings)
+        {
+            if (!IsHost) return;
+            Mode = "newmap";
+            MapSettings = settings;
+            foreach (Slot s in Slots) if (s.Player != 1) s.Ready = false; // settings changed: everyone confirms again
+            BroadcastLobby();
+            Notify("New map: " + settings.Describe());
+        }
+
         /// <summary>Host: why the game can't start yet (null = it can).</summary>
         public static string CannotStartReason()
         {
             if (!IsHost || Current != Phase.Lobby) return "Only the host can start, from the lobby.";
             if (Mode == "save" && string.IsNullOrEmpty(SaveName)) return "Choose a save game.";
             if (Mode == "save" && !File.Exists(Path.Combine(ZXGame.get_SaveGameFolder(), SaveName + ".zxsav"))) return "Save game '" + SaveName + "' not found.";
-            if (Mode == "newmap") return "New maps are not available yet.";
             Slot notReady = Slots.FirstOrDefault(s => s.Taken && !s.Ready);
             if (notReady != null) return notReady.Name + " is not ready.";
             return null;
@@ -275,6 +289,16 @@ namespace TABMultiplayer.Net
             if (why != null) { Notify(why); return false; }
             Current = Phase.Starting;
             List<int> players = Slots.Where(s => s.Taken).Select(s => s.Player).ToList();
+            if (Mode == "newmap")
+            {
+                // Nothing to send but the settings: every player builds the same map from the same seed.
+                NewMapGame.Settings map = NewMapGame.ForStart(MapSettings);
+                string what = "NEW:" + map.Serialize(true);
+                int id = (Environment.TickCount & 0x7fffffff) | 1;
+                foreach (int player in players.Where(n => n != 1)) Send(player, "S.START|" + id + "|" + what + "|" + string.Join(",", players));
+                BeginGame(id, what, players);
+                return true;
+            }
             string folder = ZXGame.get_SaveGameFolder();
             var files = new List<(string Ext, byte[] Data)>();
             foreach (string ext in new[] { ".zxsav", ".zxcheck" })
@@ -433,7 +457,7 @@ namespace TABMultiplayer.Net
         private static void BroadcastLobby()
         {
             if (!IsHost) return;
-            Broadcast("S.LOBBY|" + Mode + ";" + SaveName + "|" + string.Join("|", Slots.Select(s => s.Encode())));
+            Broadcast("S.LOBBY|" + Mode + ";" + SaveName + ";" + MapSettings.Serialize(false) + "|" + string.Join("|", Slots.Select(s => s.Encode())));
             SteamNet.UpdateLobbyData();
         }
 
@@ -580,6 +604,7 @@ namespace TABMultiplayer.Net
                     string[] ms = p[1].Split(';');
                     Mode = ms[0];
                     SaveName = ms.Length > 1 ? ms[1] : "";
+                    if (ms.Length > 2) MapSettings = NewMapGame.Settings.Parse(ms[2]);
                     for (int i = 0; i < MaxPlayers && i + 2 < p.Length; i++)
                     {
                         string[] f = p[i + 2].Split(',');
@@ -631,12 +656,19 @@ namespace TABMultiplayer.Net
             _gameId = gameId;
             _gameStart = DateTime.Now;
             _gamePlayers = players;
-            SaveName = save;
+            NewMapGame.Settings map = save.StartsWith("NEW:") ? NewMapGame.Settings.Parse(save.Substring(4)) : null;
+            SaveName = map != null ? map.Name : save;
             Current = Phase.Starting;
             _pendingLevel = true;
             _unpausePending = true;
             SinceStart.Restart();
             if (IsHost) SteamNet.CloseForJoining();
+            if (map != null)
+            {
+                Notify("Game " + gameId + " starts with players " + string.Join(",", players) + " on a new map: " + map.Describe() + " ('" + map.Name + "')");
+                DXGame.Current.InvokeOnStartFrame(() => NewMapGame.Start(map));
+                return;
+            }
             Notify("Game " + gameId + " starts with players " + string.Join(",", players) + ", loading '" + save + "'");
             DXGame.Current.InvokeOnStartFrame(() => ZXGame.get_Current().LoadGameSaved(save));
         }

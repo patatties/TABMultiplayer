@@ -1,0 +1,148 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using DXVision;
+using TABMultiplayer.Determinism;
+using ZX;
+using ZX.GameSystems;
+
+namespace TABMultiplayer.Net
+{
+    /// <summary>
+    /// A session game on a new random map (survival), the way every game should normally start (user, 2026-11-29).
+    /// The host picks theme, duration and infected population in the lobby; at the start it adds a seed and a game
+    /// name and sends them in S.START. Every player then builds the map itself, like the game's own "New survival
+    /// game" (ZXSystem_StartScreen.NewSurvivalGame), but deterministically:
+    ///  - the game is in multiplayer player mode before anything is generated (seeded random numbers);
+    ///  - the seeded generators are reset from the map seed, and the whole set-up (game state, level system,
+    ///    ZXLevelGenerator.Create) runs in level-load scope: the generator creates its entities BEFORE LoadLevel,
+    ///    where our usual reset and scope start, so their IDs would otherwise differ per PC.
+    /// The game is saved under its name like any survival game (Save and Exit), so the host can continue it later
+    /// as a save game from the lobby.
+    /// </summary>
+    internal static class NewMapGame
+    {
+        public sealed class Settings
+        {
+            public ZXMapThemeType Theme = ZXMapThemeType.BR;
+            public int Duration = 0;  // index into Durations
+            public int Infected = 2;  // index into Infected
+            public int Seed;
+            public string Name = "";
+
+            /// <summary>theme,duration,infected[,seed,name]</summary>
+            public string Serialize(bool withSeedAndName) =>
+                string.Join(",", new[] { ((int)Theme).ToString(CultureInfo.InvariantCulture), Duration.ToString(CultureInfo.InvariantCulture), Infected.ToString(CultureInfo.InvariantCulture) }
+                    .Concat(withSeedAndName ? new[] { Seed.ToString(CultureInfo.InvariantCulture), Name.Replace(",", " ") } : new string[0]));
+
+            public static Settings Parse(string s)
+            {
+                string[] f = (s ?? "").Split(',');
+                int I(int i, int fallback) => f.Length > i && int.TryParse(f[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
+                return new Settings
+                {
+                    Theme = (ZXMapThemeType)I(0, (int)ZXMapThemeType.BR),
+                    Duration = Math.Max(0, Math.Min(Durations.Length - 1, I(1, 0))),
+                    Infected = Math.Max(0, Math.Min(InfectedLevels.Length - 1, I(2, 2))),
+                    Seed = I(3, 0),
+                    Name = f.Length > 4 ? f[4] : "",
+                };
+            }
+
+            public string Describe() =>
+                ThemeName(Theme) + " · " + Durations[Duration].Label + " · infected: " + InfectedLevels[Infected].Label;
+        }
+
+        // The game's own choices (NewSurvivalGame): game duration factor and infected population factor.
+        public static readonly (float Factor, string Label)[] Durations =
+            { (1.5f, "150 days"), (1.2f, "120 days"), (1f, "100 days"), (0.8f, "80 days") };
+
+        public static readonly (float Factor, string Label)[] InfectedLevels =
+            { (0.2f, "very low"), (0.5f, "low"), (0.8f, "medium"), (1f, "high"), (1.2f, "very high"), (1.5f, "nightmare") };
+
+        /// <summary>The map themes this player can choose, in the game's order (locked ones left out).</summary>
+        public static List<ZXMapThemeType> Themes()
+        {
+            try
+            {
+                return ZXMapTheme.get_AllThemes().Values.Where(t => !t.Locked).OrderBy(t => t.Order).Select(t => t.MapThemeType).ToList();
+            }
+            catch
+            {
+                return new List<ZXMapThemeType> { ZXMapThemeType.BR };
+            }
+        }
+
+        public static string ThemeName(ZXMapThemeType theme)
+        {
+            try { return ZXMapTheme.get_AllThemes().TryGetValue(theme, out ZXMapTheme t) ? t.Name : theme.ToString(); }
+            catch { return theme.ToString(); }
+        }
+
+        /// <summary>Host, at the start: a fresh seed and a name the host can find back in the save list.</summary>
+        public static Settings ForStart(Settings lobby)
+        {
+            var s = Settings.Parse(lobby.Serialize(false));
+            s.Seed = new Random().Next(1, int.MaxValue);
+            s.Name = "Co-op " + DateTime.Now.ToString("yyyy-MM-dd HHmm", CultureInfo.InvariantCulture);
+            return s;
+        }
+
+        /// <summary>Main thread: build and load the map (everyone, with the same settings).</summary>
+        public static void Start(Settings s)
+        {
+            Log.Info("NewMapGame: generating '" + s.Name + "': " + s.Describe() + ", seed " + s.Seed);
+            ZXGame game = ZXGame.get_Current();
+            game.DeleteSaveGames(s.Name);
+            game.ChangeScene(20, () =>
+            {
+                // Seeded from here on: multiplayer mode, generators reset from the map seed, level-load scope.
+                ZXGame.set_PlayerMode(ZXGame.ZXPlayerModeType.Multiplayer);
+                SimRandom.Reset(true, seed: s.Seed);
+                DXLevel level;
+                SimRandom.EnterLevelLoad();
+                try
+                {
+                    var p = new ZXRandomLevelParams
+                    {
+                        Name = s.Name,
+                        Seed = s.Seed,
+                        NCells = 256,
+                        ThemeType = s.Theme,
+                        FactorGameDuration = Durations[s.Duration].Factor,
+                        FactorZombiePopulation = InfectedLevels[s.Infected].Factor,
+                        DifficultyType = (ZXSurvivalDifficultyType)Math.Min(s.Duration, s.Infected),
+                    };
+                    ZXGameState.set_Current(new ZXGameState(s.Name));
+                    ZXGameState.get_Current().GameMode = ZXGameModeType.Survival;
+                    ZXGameState.get_Current().SurvivalModeParams = p;
+                    ZXLevelState.set_Current(new ZXLevelState());
+                    ZXLevelState.get_Current().WriteCurrentGameState();
+                    game.CurrentGameSystem = DXSystem.Load<ZXSystem_GameLevel>(false);
+                    level = ZXLevelGenerator.Create(p);
+                }
+                finally
+                {
+                    SimRandom.ExitLevelLoad();
+                }
+                // LoadLevel resets the generators again (its own fixed seed) and starts the session's lockstep.
+                (game.CurrentGameSystem as ZXSystem_GameLevel).LoadLevel(level);
+            }, () => game.CurrentGameSystem.ShowScene(), LoadingMessages(game), showLoadingScreen: true);
+        }
+
+        /// <summary>The loading screen tips, as the game's own new-game button passes them.</summary>
+        private static List<string> LoadingMessages(ZXGame game)
+        {
+            try
+            {
+                int col = ZXGame.GetNColTranslated("LoadingMessages", "Text");
+                return game.TableManagerStrings["LoadingMessages"].Rows.Select(r => r.Value[col]).ToList();
+            }
+            catch
+            {
+                return new List<string> { "" };
+            }
+        }
+    }
+}
