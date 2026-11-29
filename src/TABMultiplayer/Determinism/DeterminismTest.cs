@@ -37,9 +37,14 @@ namespace TABMultiplayer.Determinism
 
                 _config = Config.Load(ModEntry.Mod.ModPath);
                 bool steamGame = Net.SteamSession.TakePendingGame();
+                bool sessionGame = !steamGame && Net.Session.TakePendingGame();
                 if (steamGame)
                 {
                     _config.ForSteamSession();
+                }
+                else if (sessionGame)
+                {
+                    _config.ForSession(keepTestSettings: Net.AutoSession.Enabled);
                 }
                 else if (ZXGame.get_Current()?.LoadingSaveGame == true)
                 {
@@ -61,7 +66,9 @@ namespace TABMultiplayer.Determinism
                 // Milestone 5: network lockstep (NetMode = host / client / auto; auto = instance 1 hosts).
                 string netMode = _config.NetMode;
                 if (netMode == "auto") netMode = Instance.Id == 1 ? "host" : "client";
-                if (steamGame)
+                if (sessionGame)
+                    Net.Session.StartLockstep(_config.InputDelay);
+                else if (steamGame)
                     Net.Lockstep.StartOnLink(Net.SteamSession.IsHost, _config.InputDelay, Net.SteamSession.GameSave, Net.SteamSession.AttachLockstep);
                 else if (_config.DeterministicMode && (netMode == "host" || netMode == "client"))
                     Net.Lockstep.Start(netMode, _config.NetAddress, _config.NetPort, _config.InputDelay, _config.AutoRun, _config.NetPlayers);

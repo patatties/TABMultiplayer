@@ -147,6 +147,42 @@ namespace TABMultiplayer.Net
             Log.Info("Lockstep: " + (isHost ? "host" : "client") + " over Steam P2P, input delay " + InputDelay + " ticks, save '" + _saveTag + "'");
         }
 
+        /// <summary>
+        /// Game started from a Session lobby: the links are already open and the players are known (S.START), so there is
+        /// no HELLO/WELCOME. Host: <paramref name="links"/> has one link per client. Client: one link, to player 1.
+        /// Incoming game messages are handed over by Session through <see cref="Deliver"/>.
+        /// </summary>
+        public static void StartSession(bool isHost, int localPlayer, IDictionary<int, ILink> links, IEnumerable<int> players, int inputDelay, string saveTag)
+        {
+            List<int> all = players.OrderBy(n => n).ToList();
+            Reset(isHost, inputDelay, saveTag, all.Count);
+            LocalPlayer = localPlayer;
+            lock (Sync)
+            {
+                foreach (var kv in links) Peers[kv.Key] = new Peer { Player = kv.Key, Link = kv.Value, Hello = true };
+                _activePlayers = all;
+            }
+            _allJoined = true;
+            Log.Info("Lockstep: session game as player " + localPlayer + " of " + string.Join(",", all) + ", input delay " + InputDelay
+                     + " ticks, save '" + _saveTag + "', mod build " + BuildInfo.Id);
+        }
+
+        /// <summary>Session: a game message from a player's link.</summary>
+        public static void Deliver(int player, string line)
+        {
+            Peer peer;
+            lock (Sync) Peers.TryGetValue(player, out peer);
+            if (peer != null) OnMessage(peer, line);
+        }
+
+        /// <summary>Session: a player's link closed during the game.</summary>
+        public static void LinkLost(int player, string reason)
+        {
+            Peer peer;
+            lock (Sync) Peers.TryGetValue(player, out peer);
+            if (peer != null) PlayerLost(peer, reason);
+        }
+
         private static void Reset(bool isHost, int inputDelay, string saveTag, int expectedPlayers)
         {
             Stop();

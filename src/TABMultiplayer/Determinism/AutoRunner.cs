@@ -171,9 +171,14 @@ namespace TABMultiplayer.Determinism
                         return;
                     }
                     if (Timer.Elapsed.TotalSeconds < 3) return; // menu idle for 3 s
-                    Log.Info("AutoRun: main menu ready, loading '" + _save + "'");
                     _state = State.Loading;
                     Timer.Restart();
+                    if (Net.AutoSession.Enabled)
+                    {
+                        Log.Info("AutoRun: main menu ready; the lobby (AutoSession) will load the game");
+                        return;
+                    }
+                    Log.Info("AutoRun: main menu ready, loading '" + _save + "'");
                     game.InvokeOnStartFrame(() => ZXGame.get_Current().LoadGameSaved(_save));
                     return;
 
@@ -181,7 +186,7 @@ namespace TABMultiplayer.Determinism
                     if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || (!_play && DeterminismTest.CurrentRecorder == null))
                     {
                         _levelVisible = null;
-                        if (Timer.Elapsed.TotalSeconds > MaxLoadingSeconds)
+                        if (Timer.Elapsed.TotalSeconds > (Net.AutoSession.Enabled ? 240 : MaxLoadingSeconds))
                             Fail("savegame '" + _save + "' not loaded after " + MaxLoadingSeconds + " s");
                         return;
                     }

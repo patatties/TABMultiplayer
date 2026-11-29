@@ -1,0 +1,611 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using DXVision;
+using HarmonyLib;
+using ZX;
+
+namespace TABMultiplayer.Net
+{
+    /// <summary>
+    /// The pre-game lobby (up to 4 players) over TCP: host on a port, join by address (LAN or IP), lobby state, chat,
+    /// ready, save transfer and the start. The same TCP links then carry the game (Lockstep.StartSession).
+    /// Steam P2P links plug into the same layer later (step 5); LAN discovery and the UI build on top of it.
+    ///
+    /// The host is authoritative: clients ask (S.SET, S.READY, S.CHAT), the host decides and sends the whole lobby
+    /// state to everyone (S.LOBBY). Lobby messages start with "S."; everything else is a game message for Lockstep.
+    ///   S.HELLO|protocol|build|name            client -> host
+    ///   S.WELCOME|player                       host -> client
+    ///   S.REJECT|reason                        host -> client (then the link closes)
+    ///   S.LOBBY|mode;save|slot1|slot2|slot3|slot4   host -> all; slot = state,name,color,team,ready (state open/closed/player)
+    ///   S.SET|color|team                       client -> host
+    ///   S.READY|0/1                            client -> host
+    ///   S.CHAT|text                            client -> host;  S.CHAT|player|text  host -> all
+    ///   S.KICK|reason                          host -> client
+    ///   S.SAVE|name|ext|index|count|base64     host -> client (the save game, in chunks)
+    ///   S.START|gameId|save|players            host -> all: load the save now; players = "1,2,3"
+    /// All state changes run on the main thread (network threads queue them), so the UI reads it without locks.
+    /// </summary>
+    internal static class Session
+    {
+        public const int ProtocolVersion = 1;
+        public const int DefaultPort = 27750;
+        public const int MaxPlayers = Lockstep.MaxPlayers;
+        private const int ChunkBytes = 256 * 1024;
+        public const string SessionSaveFolderName = "TABMultiplayer-session";
+
+        public static readonly string[] ColorNames = { "Red", "Blue", "Green", "Yellow" };
+
+        public enum Phase { Idle, Connecting, Lobby, Starting, InGame }
+
+        public sealed class Slot
+        {
+            public int Player;           // 1..4 (slot number = player number)
+            public bool Open = true;     // free for a player to join
+            public bool Taken;           // a player sits here
+            public string Name = "";
+            public int Color;
+            public int Team;
+            public bool Ready;
+
+            public string Encode() =>
+                (Taken ? "player" : Open ? "open" : "closed") + "," + Clean(Name) + "," + Color + "," + Team + "," + (Ready ? 1 : 0);
+        }
+
+        public static Phase Current { get; private set; } = Phase.Idle;
+        public static bool IsHost { get; private set; }
+        public static int LocalPlayer { get; private set; }
+        public static string Mode { get; private set; } = "save";
+        public static string SaveName { get; private set; } = "";
+        public static string Status { get; private set; } = "";
+        public static readonly Slot[] Slots = Enumerable.Range(1, MaxPlayers).Select(n => new Slot { Player = n, Color = n - 1, Team = n }).ToArray();
+        public static readonly List<string> ChatLines = new List<string>();
+
+        /// <summary>Raised on the main thread after any change (lobby, chat, status). For the UI.</summary>
+        public static event Action Changed;
+
+        private static readonly ConcurrentQueue<Action> MainThread = new ConcurrentQueue<Action>();
+        private static readonly Dictionary<int, ILink> Links = new Dictionary<int, ILink>(); // host: per client; client: {1: host}
+        private static readonly object LinksGate = new object();
+        private static TcpListener _listener;
+        private static int _generation; // bumps on every Host/Join/Leave: callbacks of older links are ignored
+
+        // Game start
+        private static int _gameId;
+        private static List<int> _gamePlayers = new List<int>();
+        private static bool _pendingLevel;
+        private static bool _unpausePending;
+        private static readonly Stopwatch LevelVisible = new Stopwatch();
+        private static readonly ConcurrentQueue<(int Player, string Line)> GameBuffer = new ConcurrentQueue<(int, string)>();
+        private static volatile bool _lockstepAttached;
+        private static readonly Dictionary<string, string[]> IncomingSave = new Dictionary<string, string[]>();
+
+        /// <summary>The client keeps the host's save in its own folder, so it never overwrites a save of its own.</summary>
+        public static bool UseSessionSaveFolder => !IsHost && Current >= Phase.Starting;
+
+        private static string Clean(string s) => (s ?? "").Replace("|", "/").Replace(",", " ").Replace(";", " ").Trim();
+
+        private static void Notify(string status = null)
+        {
+            if (status != null)
+            {
+                Status = status;
+                Log.Info("Session: " + status);
+            }
+            try { Changed?.Invoke(); }
+            catch (Exception ex) { Log.Error("Session: UI update failed", ex); }
+        }
+
+        // ================= host =================
+
+        /// <summary>Open a lobby on <paramref name="port"/>. <paramref name="bindAll"/>: reachable over the network (LAN/IP), else only this PC.</summary>
+        public static bool Host(string name, int port, bool bindAll)
+        {
+            Leave("starting a new lobby");
+            int gen = ++_generation;
+            try
+            {
+                _listener = new TcpListener(bindAll ? IPAddress.Any : IPAddress.Loopback, port);
+                _listener.Start();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Session: could not listen on port " + port, ex);
+                Notify("Could not open port " + port + ": " + ex.Message);
+                return false;
+            }
+            IsHost = true;
+            LocalPlayer = 1;
+            foreach (Slot s in Slots) { s.Taken = false; s.Open = true; s.Ready = false; s.Name = ""; s.Color = s.Player - 1; s.Team = s.Player; }
+            Slots[0].Taken = true;
+            Slots[0].Name = Clean(name);
+            Slots[0].Ready = true; // the host starts the game
+            Current = Phase.Lobby;
+            ChatLines.Clear();
+            new Thread(() => AcceptLoop(gen)) { IsBackground = true, Name = "TABMultiplayer session accept" }.Start();
+            Notify("Hosting on port " + port + (bindAll ? " (LAN/IP)" : " (this PC only)") + ", mod build " + BuildInfo.Id);
+            return true;
+        }
+
+        private static void AcceptLoop(int gen)
+        {
+            try
+            {
+                while (gen == _generation)
+                {
+                    TcpClient client = _listener.AcceptTcpClient();
+                    client.NoDelay = true;
+                    var holder = new ILink[1];
+                    int player = 0; // known after S.HELLO
+                    holder[0] = new Lockstep.TcpLink(client,
+                        line => Received(gen, () => player, p => player = p, holder[0], line),
+                        reason => Closed(gen, () => player, reason));
+                    Log.Info("Session: connection from " + client.Client.RemoteEndPoint);
+                }
+            }
+            catch (Exception ex)
+            {
+                if (gen == _generation) Log.Error("Session: accept failed", ex);
+            }
+        }
+
+        /// <summary>Host: let a player in (after S.HELLO) or refuse.</summary>
+        private static void OnHello(ILink link, string[] p, Action<int> setPlayer)
+        {
+            string protocol = p.Length > 1 ? p[1] : "?", build = p.Length > 2 ? p[2] : "?", name = p.Length > 3 ? Clean(p[3]) : "?";
+            string refuse = null;
+            Slot slot = Slots.FirstOrDefault(s => s.Open && !s.Taken);
+            if (protocol != ProtocolVersion.ToString(CultureInfo.InvariantCulture)) refuse = "Different lobby protocol (" + protocol + ", the host has " + ProtocolVersion + ").";
+            else if (build != BuildInfo.Id) refuse = "Different build of TAB Multiplayer. Host: " + BuildInfo.Id + " (" + BuildInfo.BuiltUtc + " UTC), you: " + build + ". Install the same zip as the host.";
+            else if (Current != Phase.Lobby) refuse = "This game has already started.";
+            else if (slot == null) refuse = "The lobby is full.";
+            if (refuse != null)
+            {
+                Log.Info("Session: refused '" + name + "': " + refuse);
+                try { link.Send("S.REJECT|" + Clean(refuse).Replace(",", " ")); } catch { }
+                try { link.Close(); } catch { }
+                return;
+            }
+            slot.Taken = true;
+            slot.Name = name;
+            slot.Ready = false;
+            setPlayer(slot.Player);
+            lock (LinksGate) Links[slot.Player] = link;
+            Send(slot.Player, "S.WELCOME|" + slot.Player);
+            AddChat(name + " joined (player " + slot.Player + ")");
+            BroadcastLobby();
+            Notify(name + " joined as player " + slot.Player);
+        }
+
+        /// <summary>Host: open or close an empty slot (closed = nobody can join there).</summary>
+        public static void SetSlotOpen(int player, bool open)
+        {
+            if (!IsHost || player < 2 || player > MaxPlayers) return;
+            Slot s = Slots[player - 1];
+            if (s.Taken) return;
+            s.Open = open;
+            BroadcastLobby();
+            Notify();
+        }
+
+        /// <summary>Host: remove a player from the lobby.</summary>
+        public static void Kick(int player, string reason = "The host removed you from the lobby.")
+        {
+            if (!IsHost || player < 2) return;
+            Send(player, "S.KICK|" + Clean(reason));
+            DropPlayer(player, "kicked");
+        }
+
+        public static void SetSave(string saveName)
+        {
+            if (!IsHost) return;
+            Mode = "save";
+            SaveName = Clean(saveName);
+            foreach (Slot s in Slots) if (s.Player != 1) s.Ready = false; // settings changed: everyone confirms again
+            BroadcastLobby();
+            Notify("Save game: " + SaveName);
+        }
+
+        /// <summary>Host: why the game can't start yet (null = it can).</summary>
+        public static string CannotStartReason()
+        {
+            if (!IsHost || Current != Phase.Lobby) return "Only the host can start, from the lobby.";
+            if (Mode == "save" && string.IsNullOrEmpty(SaveName)) return "Choose a save game.";
+            if (Mode == "save" && !File.Exists(Path.Combine(ZXGame.get_SaveGameFolder(), SaveName + ".zxsav"))) return "Save game '" + SaveName + "' not found.";
+            if (Mode == "newmap") return "New maps are not available yet.";
+            Slot notReady = Slots.FirstOrDefault(s => s.Taken && !s.Ready);
+            if (notReady != null) return notReady.Name + " is not ready.";
+            return null;
+        }
+
+        /// <summary>Host: send the save to every client and start.</summary>
+        public static bool Start()
+        {
+            string why = CannotStartReason();
+            if (why != null) { Notify(why); return false; }
+            Current = Phase.Starting;
+            List<int> players = Slots.Where(s => s.Taken).Select(s => s.Player).ToList();
+            string folder = ZXGame.get_SaveGameFolder();
+            var files = new List<(string Ext, byte[] Data)>();
+            foreach (string ext in new[] { ".zxsav", ".zxcheck" })
+            {
+                string path = Path.Combine(folder, SaveName + ext);
+                if (!File.Exists(path))
+                {
+                    Current = Phase.Lobby;
+                    Notify("Save file " + path + " not found.");
+                    return false;
+                }
+                files.Add((ext, File.ReadAllBytes(path)));
+            }
+            foreach (int player in players.Where(n => n != 1))
+            {
+                foreach (var (ext, data) in files)
+                {
+                    int count = Math.Max(1, (data.Length + ChunkBytes - 1) / ChunkBytes);
+                    for (int i = 0; i < count; i++)
+                    {
+                        int offset = i * ChunkBytes;
+                        Send(player, "S.SAVE|" + SaveName + "|" + ext + "|" + i + "|" + count + "|" + Convert.ToBase64String(data, offset, Math.Min(ChunkBytes, data.Length - offset)));
+                    }
+                }
+            }
+            int gameId = (Environment.TickCount & 0x7fffffff) | 1;
+            string playerList = string.Join(",", players);
+            foreach (int player in players.Where(n => n != 1)) Send(player, "S.START|" + gameId + "|" + SaveName + "|" + playerList);
+            Log.Info("Session: sent '" + SaveName + "' (" + files.Sum(f => f.Data.Length) + " bytes) to " + (players.Count - 1) + " client(s)");
+            BeginGame(gameId, SaveName, players);
+            return true;
+        }
+
+        // ================= client =================
+
+        /// <summary>Connect to a lobby at <paramref name="address"/>:<paramref name="port"/> (LAN or internet).</summary>
+        public static void Join(string name, string address, int port)
+        {
+            Leave("joining another lobby");
+            int gen = ++_generation;
+            IsHost = false;
+            LocalPlayer = 0;
+            Current = Phase.Connecting;
+            ChatLines.Clear();
+            Notify("Connecting to " + address + ":" + port + "...");
+            new Thread(() =>
+            {
+                try
+                {
+                    var client = new TcpClient();
+                    IAsyncResult ar = client.BeginConnect(address, port, null, null);
+                    if (!ar.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(10)) || !client.Connected)
+                    {
+                        try { client.Close(); } catch { }
+                        Queue(gen, () => { Current = Phase.Idle; Notify("Could not connect to " + address + ":" + port + " (no answer within 10 s)."); });
+                        return;
+                    }
+                    client.EndConnect(ar);
+                    client.NoDelay = true;
+                    var holder = new ILink[1];
+                    int hostPlayer = 1;
+                    holder[0] = new Lockstep.TcpLink(client,
+                        line => Received(gen, () => hostPlayer, _ => { }, holder[0], line),
+                        reason => Closed(gen, () => hostPlayer, reason));
+                    lock (LinksGate) Links[1] = holder[0];
+                    holder[0].Send("S.HELLO|" + ProtocolVersion + "|" + BuildInfo.Id + "|" + Clean(name));
+                }
+                catch (Exception ex)
+                {
+                    Queue(gen, () => { Current = Phase.Idle; Notify("Could not connect to " + address + ":" + port + ": " + ex.Message); });
+                }
+            }) { IsBackground = true, Name = "TABMultiplayer session connect" }.Start();
+        }
+
+        public static void SetReady(bool ready)
+        {
+            if (IsHost || Current != Phase.Lobby) return;
+            Send(1, "S.READY|" + (ready ? 1 : 0));
+        }
+
+        public static void SetColorTeam(int color, int team)
+        {
+            if (Current != Phase.Lobby) return;
+            if (IsHost) { ApplySet(1, color, team); return; }
+            Send(1, "S.SET|" + color + "|" + team);
+        }
+
+        public static void Chat(string text)
+        {
+            text = Clean(text);
+            if (text.Length == 0 || Current < Phase.Lobby) return;
+            if (IsHost) HostChat(1, text);
+            else Send(1, "S.CHAT|" + text);
+        }
+
+        // ================= both =================
+
+        /// <summary>Leave the lobby (or the session after the game). Closes every link.</summary>
+        public static void Leave(string reason = "left")
+        {
+            _generation++;
+            List<ILink> links;
+            lock (LinksGate) { links = Links.Values.ToList(); Links.Clear(); }
+            foreach (ILink l in links) { try { l.Close(); } catch { } }
+            try { _listener?.Stop(); } catch { }
+            _listener = null;
+            bool wasActive = Current != Phase.Idle;
+            Current = Phase.Idle;
+            IsHost = false;
+            LocalPlayer = 0;
+            foreach (Slot s in Slots) { s.Taken = false; s.Open = true; s.Ready = false; s.Name = ""; }
+            _lockstepAttached = false;
+            while (GameBuffer.TryDequeue(out _)) { }
+            if (wasActive) Notify("Left the lobby (" + reason + ")");
+        }
+
+        private static void Send(int player, string message)
+        {
+            ILink link;
+            lock (LinksGate) Links.TryGetValue(player, out link);
+            if (link == null) return;
+            try { link.Send(message); }
+            catch (Exception ex) { Log.Error("Session: sending to player " + player + " failed: " + ex.Message); }
+        }
+
+        private static void Broadcast(string message)
+        {
+            List<int> players;
+            lock (LinksGate) players = Links.Keys.ToList();
+            foreach (int p in players) Send(p, message);
+        }
+
+        private static void BroadcastLobby()
+        {
+            if (!IsHost) return;
+            Broadcast("S.LOBBY|" + Mode + ";" + SaveName + "|" + string.Join("|", Slots.Select(s => s.Encode())));
+        }
+
+        private static void ApplySet(int player, int color, int team)
+        {
+            Slot s = Slots[player - 1];
+            if (!s.Taken) return;
+            if (color >= 0 && color < ColorNames.Length && !Slots.Any(o => o != s && o.Taken && o.Color == color)) s.Color = color;
+            if (team >= 1 && team <= MaxPlayers) s.Team = team;
+            BroadcastLobby();
+            Notify();
+        }
+
+        private static void HostChat(int player, string text)
+        {
+            string line = Slots[player - 1].Name + ": " + text;
+            AddChat(line);
+            Broadcast("S.CHAT|" + player + "|" + text);
+            Notify();
+        }
+
+        private static void AddChat(string line)
+        {
+            ChatLines.Add(line);
+            if (ChatLines.Count > 50) ChatLines.RemoveAt(0);
+        }
+
+        private static void DropPlayer(int player, string reason)
+        {
+            ILink link;
+            lock (LinksGate) { Links.TryGetValue(player, out link); Links.Remove(player); }
+            try { link?.Close(); } catch { }
+            Slot s = Slots[player - 1];
+            if (!s.Taken) return;
+            AddChat(s.Name + " left (" + reason + ")");
+            s.Taken = false;
+            s.Ready = false;
+            s.Name = "";
+            BroadcastLobby();
+            Notify("Player " + player + " left the lobby (" + reason + ")");
+        }
+
+        /// <summary>Network thread: hand the action to the main thread, unless it belongs to an older lobby.</summary>
+        private static void Queue(int gen, Action action) => MainThread.Enqueue(() => { if (gen == _generation) action(); });
+
+        /// <summary>A line from a link (network thread). Game messages go to Lockstep, lobby messages to the main thread.</summary>
+        private static void Received(int gen, Func<int> player, Action<int> setPlayer, ILink link, string line)
+        {
+            if (gen != _generation) return;
+            if (!line.StartsWith("S.", StringComparison.Ordinal))
+            {
+                // A game message: straight to Lockstep (its own thread rules), or keep it until our level has loaded.
+                if (_lockstepAttached) Lockstep.Deliver(player(), line);
+                else GameBuffer.Enqueue((player(), line));
+                return;
+            }
+            string[] p = line.Split('|');
+            if (p[0] == "S.SAVE") // big; handle the chunk here, not on the main thread
+            {
+                Queue(gen, () => ReceiveSaveChunk(p[1], p[2], int.Parse(p[3], CultureInfo.InvariantCulture), int.Parse(p[4], CultureInfo.InvariantCulture), p[5]));
+                return;
+            }
+            Queue(gen, () => Handle(player(), setPlayer, link, p));
+        }
+
+        private static void Closed(int gen, Func<int> player, string reason)
+        {
+            if (gen != _generation) return;
+            int who = player();
+            if (_lockstepAttached && who > 0)
+            {
+                Lockstep.LinkLost(who, reason); // in the game: Lockstep decides (the game goes on)
+                return;
+            }
+            Queue(gen, () =>
+            {
+                if (IsHost)
+                {
+                    if (who > 0) DropPlayer(who, reason);
+                }
+                else if (Current != Phase.Idle && Current != Phase.InGame)
+                {
+                    Leave("the host closed the connection");
+                    Notify("The connection to the host was closed.");
+                }
+            });
+        }
+
+        /// <summary>Main thread: a lobby message.</summary>
+        private static void Handle(int from, Action<int> setPlayer, ILink link, string[] p)
+        {
+            switch (p[0])
+            {
+                // ---- host side ----
+                case "S.HELLO":
+                    if (IsHost) OnHello(link, p, setPlayer);
+                    break;
+                case "S.READY":
+                    if (IsHost && from > 1 && Current == Phase.Lobby) { Slots[from - 1].Ready = p.Length > 1 && p[1] == "1"; BroadcastLobby(); Notify(); }
+                    break;
+                case "S.SET":
+                    if (IsHost && from > 1 && p.Length > 2) ApplySet(from, ParseInt(p[1], -1), ParseInt(p[2], 0));
+                    break;
+                case "S.CHAT":
+                    if (IsHost && from > 1 && p.Length > 1) HostChat(from, Clean(p[1]));
+                    else if (!IsHost && p.Length > 2) { int who = ParseInt(p[1], 0); AddChat((who >= 1 && who <= MaxPlayers ? Slots[who - 1].Name : "?") + ": " + p[2]); Notify(); }
+                    break;
+
+                // ---- client side ----
+                case "S.WELCOME":
+                    LocalPlayer = ParseInt(p[1], 0);
+                    Current = Phase.Lobby;
+                    Notify("Joined the lobby as player " + LocalPlayer);
+                    break;
+                case "S.REJECT":
+                    Leave("refused");
+                    Notify("The host refused: " + (p.Length > 1 ? p[1] : "?"));
+                    break;
+                case "S.KICK":
+                    Leave("kicked");
+                    Notify(p.Length > 1 ? p[1] : "The host removed you from the lobby.");
+                    break;
+                case "S.LOBBY": // S.LOBBY|mode;save|slot1..4
+                {
+                    string[] ms = p[1].Split(';');
+                    Mode = ms[0];
+                    SaveName = ms.Length > 1 ? ms[1] : "";
+                    for (int i = 0; i < MaxPlayers && i + 2 < p.Length; i++)
+                    {
+                        string[] f = p[i + 2].Split(',');
+                        Slot s = Slots[i];
+                        s.Taken = f[0] == "player";
+                        s.Open = f[0] != "closed";
+                        s.Name = f.Length > 1 ? f[1] : "";
+                        s.Color = f.Length > 2 ? ParseInt(f[2], i) : i;
+                        s.Team = f.Length > 3 ? ParseInt(f[3], i + 1) : i + 1;
+                        s.Ready = f.Length > 4 && f[4] == "1";
+                    }
+                    Notify();
+                    break;
+                }
+                case "S.START": // S.START|gameId|save|players
+                {
+                    var players = p[3].Split(',').Select(s => ParseInt(s, 0)).Where(n => n > 0).ToList();
+                    BeginGame(ParseInt(p[1], 1), p[2], players);
+                    break;
+                }
+            }
+        }
+
+        private static int ParseInt(string s, int fallback) =>
+            int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
+
+        // ================= save transfer and start =================
+
+        /// <summary>Folder for the host's save on a client (inside this instance's save folder).</summary>
+        public static string SessionSaveFolder() => Path.Combine(Determinism.SaveRestorer.InstanceSavesFolder, SessionSaveFolderName);
+
+        private static void ReceiveSaveChunk(string name, string ext, int index, int count, string b64)
+        {
+            string key = name + ext;
+            if (!IncomingSave.TryGetValue(key, out string[] chunks) || chunks.Length != count) IncomingSave[key] = chunks = new string[count];
+            chunks[index] = b64;
+            if (chunks.Any(c => c == null)) return;
+            IncomingSave.Remove(key);
+            var bytes = new MemoryStream();
+            foreach (string chunk in chunks) { byte[] part = Convert.FromBase64String(chunk); bytes.Write(part, 0, part.Length); }
+            string folder = SessionSaveFolder();
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, name + ext), bytes.ToArray()); // same file name: the save's password derives from it
+            Log.Info("Session: received " + name + ext + " (" + bytes.Length + " bytes) into " + folder);
+        }
+
+        private static void BeginGame(int gameId, string save, List<int> players)
+        {
+            _gameId = gameId;
+            _gamePlayers = players;
+            SaveName = save;
+            Current = Phase.Starting;
+            _pendingLevel = true;
+            _unpausePending = true;
+            Notify("Game " + gameId + " starts with players " + string.Join(",", players) + ", loading '" + save + "'");
+            DXGame.Current.InvokeOnStartFrame(() => ZXGame.get_Current().LoadGameSaved(save));
+        }
+
+        /// <summary>Called on level load: true once for the level load that starts the session game.</summary>
+        public static bool TakePendingGame()
+        {
+            if (!_pendingLevel) return false;
+            _pendingLevel = false;
+            return true;
+        }
+
+        /// <summary>Level load of the session game: start lockstep on the session's links and deliver what arrived early.</summary>
+        public static void StartLockstep(int inputDelay)
+        {
+            Dictionary<int, ILink> links;
+            lock (LinksGate) links = new Dictionary<int, ILink>(Links);
+            Lockstep.StartSession(IsHost, LocalPlayer, links, _gamePlayers, inputDelay, SaveName);
+            _lockstepAttached = true;
+            while (GameBuffer.TryDequeue(out var m)) Lockstep.Deliver(m.Player, m.Line);
+            Current = Phase.InGame;
+            Notify();
+        }
+
+        // ================= main thread =================
+
+        [HarmonyPatch(typeof(DXGame), "SetCamera")]
+        private static class FramePatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(DXGame __instance)
+            {
+                try { Frame(__instance); }
+                catch (Exception ex) { Log.Error("Session: frame failed", ex); }
+            }
+        }
+
+        private static void Frame(DXGame game)
+        {
+            while (MainThread.TryDequeue(out Action action))
+            {
+                try { action(); }
+                catch (Exception ex) { Log.Error("Session: action failed", ex); }
+            }
+            AutoSession.Frame();
+            if (_unpausePending)
+            {
+                ZXGame zx = ZXGame.get_Current();
+                bool levelShown = DXScene.Current?.RootObject is DXIsometricGridObject && zx != null && !zx.IsLoading && !zx.ChangingScene;
+                if (!levelShown) LevelVisible.Reset();
+                else if (!LevelVisible.IsRunning) LevelVisible.Start();
+                if (LevelVisible.Elapsed.TotalSeconds > 1)
+                {
+                    _unpausePending = false;
+                    game.Paused = false;
+                    Log.Info("Session: game loaded, unpaused");
+                }
+            }
+        }
+    }
+}

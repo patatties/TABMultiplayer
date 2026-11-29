@@ -1,0 +1,83 @@
+using System.Diagnostics;
+using System.Linq;
+using ZX;
+
+namespace TABMultiplayer.Net
+{
+    /// <summary>
+    /// Unattended lobby for tests (no UI): "AutoSession = auto" makes instance 1 host and the other instances join
+    /// 127.0.0.1 (AutoSessionAddress/AutoSessionPort). Clients mark themselves ready; the host chooses AutoSessionSave
+    /// and starts once AutoSessionPlayers players are in the lobby and ready. From there the normal session code runs:
+    /// save transfer, S.START, level load, Lockstep.StartSession. Combine with AutoRun (any value) so AutoRunner keeps
+    /// the heartbeat for run-tests.ps1 and closes the game when the recording is done.
+    /// </summary>
+    internal static class AutoSession
+    {
+        private static string _role = "";   // "", "host", "join"
+        private static int _players = 2;
+        private static string _save = "";
+        private static string _address = "127.0.0.1";
+        private static int _port = Session.DefaultPort;
+        private static bool _opened, _started;
+        private static readonly Stopwatch MenuIdle = new Stopwatch();
+        private static readonly Stopwatch Retry = new Stopwatch();
+
+        public static bool Enabled => _role.Length > 0;
+
+        public static void Configure(Config config)
+        {
+            string mode = (config.AutoSession ?? "").Trim().ToLowerInvariant();
+            if (mode == "auto") mode = Instance.Id == 1 ? "host" : "join";
+            _role = mode == "host" || mode == "join" ? mode : "";
+            if (!Enabled) return;
+            _players = config.AutoSessionPlayers;
+            _save = config.AutoSessionSave;
+            _address = config.AutoSessionAddress;
+            _port = config.AutoSessionPort;
+            Log.Info("AutoSession: " + _role + (_role == "host" ? " for " + _players + " player(s), save '" + _save + "'" : " " + _address) + ", port " + _port);
+        }
+
+        /// <summary>Main thread, every frame (from Session's frame hook).</summary>
+        public static void Frame()
+        {
+            if (!Enabled || _started) return;
+            ZXGame zx = ZXGame.get_Current();
+            bool menuIdle = zx?.CurrentGameSystem is ZXSystem_StartScreen && !zx.ChangingScene && !zx.IsLoading;
+            if (!menuIdle) { MenuIdle.Reset(); return; }
+            if (!MenuIdle.IsRunning) MenuIdle.Start();
+            if (MenuIdle.Elapsed.TotalSeconds < 3) return;
+
+            if (_role == "host")
+            {
+                if (!_opened)
+                {
+                    _opened = Session.Host("Instance " + Instance.Id, _port, bindAll: false);
+                    if (_opened) Session.SetSave(_save);
+                    return;
+                }
+                if (Session.Slots.Count(s => s.Taken) >= _players && Session.CannotStartReason() == null)
+                {
+                    _started = true;
+                    Log.Info("AutoSession: everyone is ready, starting");
+                    Session.Start();
+                }
+                return;
+            }
+
+            // join: connect (again after a failure, e.g. the host was not listening yet), then stay ready
+            if (Session.Current == Session.Phase.Idle && (!Retry.IsRunning || Retry.Elapsed.TotalSeconds > 2))
+            {
+                Retry.Restart();
+                Session.Join("Instance " + Instance.Id, _address, _port);
+                return;
+            }
+            if (Session.Current == Session.Phase.Lobby && Session.LocalPlayer > 0 && !Session.Slots[Session.LocalPlayer - 1].Ready
+                && Session.Slots[Session.LocalPlayer - 1].Taken && (!Retry.IsRunning || Retry.Elapsed.TotalSeconds > 1))
+            {
+                Retry.Restart();
+                Session.SetReady(true);
+            }
+            if (Session.Current >= Session.Phase.Starting) _started = true;
+        }
+    }
+}

@@ -79,6 +79,13 @@ namespace TABMultiplayer
         /// <summary>TCP test sessions: number of players the host waits for (2-4); instances 2..N join as clients.</summary>
         public int NetPlayers { get; private set; } = 2;
 
+        /// <summary>Unattended lobby test (Net.AutoSession): off / auto / host / join.</summary>
+        public string AutoSession { get; private set; } = "";
+        public int AutoSessionPlayers { get; private set; } = 2;
+        public string AutoSessionSave { get; private set; } = "";
+        public string AutoSessionAddress { get; private set; } = "127.0.0.1";
+        public int AutoSessionPort { get; private set; } = 27750;
+
         /// <summary>Lockstep input delay in ticks (30 ticks = 1 s).</summary>
         public int InputDelay { get; private set; } = 4;
 
@@ -89,8 +96,18 @@ namespace TABMultiplayer
         /// The level load of a Steam session game: always deterministic, never paused by the recorder,
         /// no replay of recorded test input.
         /// </summary>
-        public void ForSteamSession()
+        public void ForSteamSession() => ForSession(keepTestSettings: false);
+
+        /// <summary>
+        /// The level load of a session game (lobby or Steam): always deterministic, never paused by the recorder, no camera
+        /// test. A real game records everything (see below); an AutoSession test keeps its RecordTicks and ReplayInputs.
+        /// </summary>
+        public void ForSession(bool keepTestSettings)
         {
+            DeterministicMode = true;
+            PauseWhenDone = false;
+            CameraWander = false;
+            if (keepTestSettings) return;
             DeterministicMode = true;
             PauseWhenDone = false;
             // Keep all diagnostics on in real sessions for now (user, 2026-11-29): record the whole game (state hash every
@@ -240,6 +257,11 @@ SteamHost =
                 if (values.TryGetValue("NetAddress", out var na) && na.Trim().Length > 0) config.NetAddress = na.Trim();
                 config.NetPort = GetInt(values, "NetPort", 27750);
                 config.NetPlayers = Math.Max(1, Math.Min(4, GetInt(values, "NetPlayers", 2)));
+                if (values.TryGetValue("AutoSession", out var autoSession) && autoSession.Trim().ToLowerInvariant() != "off") config.AutoSession = autoSession.Trim();
+                config.AutoSessionPlayers = Math.Max(1, Math.Min(4, GetInt(values, "AutoSessionPlayers", 2)));
+                config.AutoSessionSave = values.TryGetValue("AutoSessionSave", out var ass) && ass.Trim().Length > 0 ? ass.Trim() : config.RestoreSaveOnStart;
+                if (values.TryGetValue("AutoSessionAddress", out var asa) && asa.Trim().Length > 0) config.AutoSessionAddress = asa.Trim();
+                config.AutoSessionPort = GetInt(values, "AutoSessionPort", 27750);
                 config.InputDelay = GetInt(values, "InputDelay", 4);
                 if (values.TryGetValue("TraceEntity", out var te) && ulong.TryParse(te, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong teId))
                     config.TraceEntity = teId;
