@@ -60,7 +60,7 @@ namespace TABMultiplayer
                     Log.Info("Updater: up to date (build " + BuildInfo.Id + ", checked " + LatestRelease + ")");
                     return false;
                 }
-                if (releaseTime <= localTime.AddMinutes(1))
+                if (releaseTime <= localTime) // your own build is recognised by its id above; this only stops downgrades
                 {
                     Log.Info("Updater: the installed build " + BuildInfo.Id + " (" + localTime.ToString("u") + ") is newer than release build "
                              + releaseBuild + " (" + releaseTime.ToString("u") + "); not updating");

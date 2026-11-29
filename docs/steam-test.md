@@ -11,7 +11,8 @@ different accounts, so that part is what this test is for.
 
 - They Are Billions 1.0.14.29 on Steam, with TABModLoader v1.1.9 and the mod installed:
   step by step in [install.md](install.md).
-- **Exactly the same TABMultiplayer build**: the host makes a zip with `tools\package.ps1` and sends it.
+- **Exactly the same TABMultiplayer build**: the host publishes it with `tools\release.ps1`, and every game installs
+  it by itself at the next start.
   The game checks this itself: the first line of each log shows the build (for example `build C21B4A102820`), and a
   guest with a different build can't join.
 - Steam friends with the host, and the Steam overlay enabled (Steam > Settings > In Game).

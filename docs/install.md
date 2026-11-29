@@ -1,7 +1,8 @@
 # Installing TAB Multiplayer (for a player with only the Steam game)
 
 This is for a friend who has *They Are Billions* from Steam and nothing else. It takes about 10 minutes.
-You need two things: the **mod loader** (free, from the internet) and the **mod zip** (from the host).
+You need two things: the **mod loader** and the **mod**, both free downloads. After that the mod keeps itself
+up to date: at every game start it installs a newer version by itself.
 
 > The mod replaces the game's start program. Your game and saves stay intact, and step 6 shows how to
 > undo everything.
@@ -35,7 +36,7 @@ If Windows says "Windows protected your PC", click **More info** > **Run anyway*
 
 ## 4. Install the mod
 
-1. The host sends you a file like `TABMultiplayer-20261129-1200.zip`.
+1. Download `TABMultiplayer.zip` from the latest release: <https://github.com/patatties/TABMultiplayer/releases/latest>
 2. Unzip it. You get a folder `TABMultiplayer` with `TABMultiplayer.dll` and `ModInfos.json`.
 3. Copy that whole folder into `Mods` in the game folder, so you end up with:
    ```
@@ -51,8 +52,9 @@ switch on.
 1. Start the game from Steam and wait for the main menu.
 2. In `Mods\TABMultiplayer` there is now a file `TABMultiplayer.log` (and a settings file `TABMultiplayer.ini`;
    don't change it, the guest needs no settings).
-3. Open the log. Near the top it should say `TABMultiplayer ... loaded` and a bit later
-   `Steam: ready as <your Steam name>`.
+3. Open the log. Near the top it should say `TABMultiplayer ... build ... loaded`, then `Updater: up to date`
+   (or that it installed a newer build and restarted the game), and a bit later `SteamNet: ready as <your Steam name>`.
+4. The main menu has a new entry: **Multiplayer**.
 
 If the log is missing, the folder is in the wrong place (check step 4.3). If the loader asks
 "disable all mods?" after a crash, answer **No**.
@@ -78,13 +80,21 @@ full Codeberg repo, with all tags up to v1.1.9, and the v1.1.9 `ModLoaderUpdate.
 `gh release download v1.1.9-backup --repo patatties/TABModLoader-backup` and send it to the guest yourself.
 Keep that repo private: the loader exe contains the game's own engine code.
 
-## For the host: making the zip
+## Updates
+
+Installed mods update themselves: at every start the game checks the latest release on GitHub. If there is a
+newer build, it downloads it, replaces `TABMultiplayer.dll` (your settings, logs and recordings stay) and restarts
+the game once. To switch this off, set `AutoUpdate = false` in `Mods\TABMultiplayer\TABMultiplayer.ini`.
+
+All players need **exactly the same build**; the game checks it and refuses a guest with another build. So when
+someone could not join with "Different mod version", restarting the game usually fixes it.
+
+## For the host: publishing a new version
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\tools\package.ps1
+powershell -ExecutionPolicy Bypass -File .	oolselease.ps1 -Notes "what changed"
 ```
 
-This builds the mod and writes `build\TABMultiplayer-<date>.zip` with only the DLL and `ModInfos.json`.
-It also prints the build ID (the start of the DLL's SHA256). You and the guest need **exactly the same build**. The
-game checks it: a guest with a different build gets a "Different mod version" window and can't join. After every change to the mod, send a new zip and install it
-on your own game as well (`dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true`).
+This builds the mod, installs it into your own game, and publishes it as a GitHub release (`build-<date>`, with
+`TABMultiplayer.zip`). Everyone else gets it at their next game start. Commit and push first; the script refuses
+otherwise. (`tools\package.ps1` still makes a zip without publishing, for testing.)
