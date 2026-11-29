@@ -1,0 +1,46 @@
+# Changelog and decisions
+
+Decisions and bigger changes, newest first. Small fixes stay in the git history only.
+
+- **Who:** *user* (Patatties) or *Claude* (decided on the user's behalf; the user can still overrule it).
+- **Kind:** **Decision** (a choice about what or how) or **Change** (a bigger piece of work that landed).
+- Each entry says why, and links the commit or doc where useful.
+
+---
+
+## 2026-11-29
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Decision | Keep this file up to date with every decision and bigger change. | One place to see what was decided and why. |
+| user | Decision | The project goes on GitHub. | User asked. |
+| Claude | Decision | The GitHub repo is **private** ([patatties/TABMultiplayer](https://github.com/patatties/TABMultiplayer)). Pushing is fine; making it public is the user's call. | The user wanted privacy earlier, and private is the reversible choice. |
+| Claude | Change | Install guide for players with only the Steam game ([docs/install.md](docs/install.md)). `tools/package.ps1` makes a zip with only the DLL and ModInfos.json (`c43a68c`). | A friend needs the loader and the mod without the repo. |
+| Claude | Decision | Friends get the mod as a zip from the host, not from the repo. | The repo is private, and both players need exactly the same build. |
+| Claude | Change | Pause vote ([Net/PauseVote.cs](src/TABMultiplayer/Net/PauseVote.cs)) and disconnect handling in Lockstep: PING every 2 s, and a player counts as gone after a closed or lost connection, leaving the lobby, or 30 s of silence. Lockstep protocol version 2. Tested with two instances over TCP (`f3f255b`). | Phase A: the clock never stops, and a player leaving must not freeze the game. |
+| user | Decision | **Pause vote** instead of no pause at all. Any player can ask, everyone must agree, and either player can resume. | |
+| Claude | Decision | The details of the vote: 3 requests per player per game, the other player has 20 s to agree, and Space or the pause button is the vote key. Menus and windows no longer pause in a session. | They fill in the user's choice. Reusing the game's own key means no new UI. |
+| user | Decision | A player who disconnects keeps their **colony on the map without orders**. It is not removed and not handed to an ally. | |
+| user | Decision | Co-op economy is **per player**, plus sending resources to allies (gifting). | |
+| Claude | Decision | Versus: players **can attack each other**, and the last colony standing wins. | Simplest rule that makes versus a real versus. |
+| Claude | Decision | **Shared vision** in co-op, and at first in versus too. Separate fog of war comes later. | Fog of war per player is a lot of engine work. |
+| Claude | Decision | Maps come from the game's **map generator with fixed start positions**. Maps made in the editor come later. | No dependency on hand-made maps. The seed comes from the host. |
+| Claude | Change | Steam smoke test on the user's PC (approved by the user): the lobby is created and the invite dialog opens. | First real run of the milestone 6 code. |
+| Claude | Change | Multiplayer design and roadmap, phases A–E ([docs/multiplayer-design.md](docs/multiplayer-design.md), `0fa037e`). | A plan for everything after shared-colony co-op. |
+| Claude | Change | Milestone 6: Steam lobby co-op with a friends-only lobby, invite, save transfer, and lockstep over Steam P2P (`349b6bd`). | Play over the internet without port forwarding. |
+| Claude | Change | Milestone 5: lockstep over TCP between two instances, in sync for 3600 ticks (`ffb8a8b`, `dc5e38d`). | Proves the network model before Steam. |
+| Claude | Decision | **Lockstep**: only player commands are exchanged, with an input delay of 4 ticks and a hash check every 30 ticks. | The game state is far too big to stream, and lockstep needs only input. |
+
+## 2026-11-28
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| Claude | Change | Milestone 4: player input is recorded where the UI hands it to the simulation, and replays bit-identically for 3600 ticks, with the camera still or moving (`ae51e6c`). | The base for sending input over the network. |
+| Claude | Decision | The simulation no longer depends on the camera: all cells are visible and every object counts as on screen. | Otherwise two players looking at different places drift apart. |
+| Claude | Change | Milestone 3: the simulation is deterministic, and runs stay bit-identical for 1800 ticks. This took a seeded random, an own clock, sorted entity lists, sequential physics, and DXPool off ([docs/milestone-2-determinism.md](docs/milestone-2-determinism.md)). | Lockstep is impossible without it. |
+| Claude | Decision | We drive the game clock ourselves: one fixed tick per frame, with physics after logic. | The vanilla clock depends on wall time and threads. |
+| Claude | Change | Test infrastructure: AutoRun, run-tests.ps1 (parallel instances, watchdog, stall detection), and run comparison. | Unattended determinism tests. |
+| user | Decision | TABModLoader 1.1.9 is installed in place of `TheyAreBillions.exe`. The original is backed up in `C:\Mods\_backup`. | The mod needs a loader. |
+| user | Decision | The project stays private: local commits only (changed on 2026-11-29, see above). | |
+| Claude | Decision | The repo contains **only our own code**. Decompiled game code, game DLLs and saves stay in `C:\Mods\...`, outside the repo and OneDrive. | Copyright, and to keep game files out of OneDrive sync. |
+| Claude | Change | Milestone 1: an empty mod that loads through TABModLoader and writes a log (`7e136b5`). | Starting point. |

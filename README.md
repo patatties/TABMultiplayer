@@ -15,7 +15,8 @@ of that in local, non-synced folders (`C:\Mods\...`).
 | `src/TABMultiplayer/` | Mod DLL (net472, Harmony 2.4.2 from the loader) |
 | `mod/ModInfos.json` | Mod manifest for TABModLoader |
 | `tools/extract-refs.ps1` | Extracts reference assemblies from the loader exe |
-| `docs/` | Research notes (no game code, names only) |
+| `docs/` | Research notes (no game code, names only), design, install guide, Steam test |
+| `changelog-decisions.md` | Decisions and bigger changes, by the user or Claude (keep it up to date) |
 | `build/Mods/TABMultiplayer/` | Packaged mod after a build (git-ignored) |
 
 ## Reference assemblies (once)
