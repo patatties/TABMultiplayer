@@ -57,7 +57,7 @@ namespace TABMultiplayer
                 DateTime localTime = File.GetLastWriteTimeUtc(dllPath);
                 if (releaseBuild == BuildInfo.Id)
                 {
-                    Log.Info("Updater: up to date (build " + BuildInfo.Id + ")");
+                    Log.Info("Updater: up to date (build " + BuildInfo.Id + ", checked " + LatestRelease + ")");
                     return false;
                 }
                 if (releaseTime <= localTime.AddMinutes(1))
