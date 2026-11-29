@@ -41,8 +41,7 @@ namespace TABMultiplayer
                 if (__result == null) return;
                 string folder = __result.TrimEnd('\\', '/') + Instance.FileSuffix;
                 // Steam co-op client: the host's save is kept apart, so it never overwrites a save of the friend's own.
-                if (Net.SteamSession.UseSessionSaveFolder) folder = Path.Combine(folder, Net.SteamSession.SessionSaveFolderName);
-                else if (Net.Session.UseSessionSaveFolder) folder = Path.Combine(folder, Net.Session.SessionSaveFolderName);
+                if (Net.Session.UseSessionSaveFolder) folder = Path.Combine(folder, Net.Session.SessionSaveFolderName);
                 if (folder == __result) return;
                 if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
                 __result = folder;

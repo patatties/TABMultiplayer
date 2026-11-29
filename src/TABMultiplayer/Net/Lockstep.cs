@@ -45,7 +45,7 @@ namespace TABMultiplayer.Net
     ///   PAUSE|...                           pause vote, relayed by the host (PauseVote)
     ///   PING                                both ways, keep-alive
     /// Transport (ILink): TCP with one text line per message (NetMode host/client, and later LAN/IP sessions), or Steam
-    /// P2P (SteamSession; one packet per message).
+    /// P2P (SteamNet; one packet per message), both through Session.
     /// </summary>
     internal static class Lockstep
     {
@@ -122,29 +122,6 @@ namespace TABMultiplayer.Net
             }
             Log.Info("Lockstep: " + mode + " on " + address + ":" + port + ", " + _expectedPlayers + " player(s), input delay "
                      + InputDelay + " ticks, save '" + _saveTag + "', mod build " + BuildInfo.Id);
-        }
-
-        /// <summary>
-        /// Two-player session over an already open link (Steam P2P). <paramref name="attach"/> connects the link's
-        /// incoming messages to the given handler and returns the link to send on.
-        /// </summary>
-        public static void StartOnLink(bool isHost, int inputDelay, string saveTag, Func<Action<string>, ILink> attach)
-        {
-            Reset(isHost, inputDelay, saveTag, 2);
-            if (isHost)
-            {
-                Peer peer = new Peer { Player = 2 };
-                peer.Link = attach(line => OnMessage(peer, line));
-                lock (Sync) Peers[2] = peer;
-            }
-            else
-            {
-                Peer host = new Peer { Player = 1 };
-                host.Link = attach(line => OnMessage(host, line));
-                lock (Sync) Peers[1] = host;
-                SendHello(host);
-            }
-            Log.Info("Lockstep: " + (isHost ? "host" : "client") + " over Steam P2P, input delay " + InputDelay + " ticks, save '" + _saveTag + "'");
         }
 
         /// <summary>
@@ -319,14 +296,6 @@ namespace TABMultiplayer.Net
             string list = string.Join(",", ActivePlayers());
             Log.Info("Lockstep: all " + _expectedPlayers + " player(s) joined: " + list);
             Broadcast("PLAYERS|" + list);
-        }
-
-        /// <summary>Steam: the other side of the P2P link is gone (lobby left, P2P failure).</summary>
-        public static void PeerLost(string reason)
-        {
-            List<Peer> peers;
-            lock (Sync) peers = Peers.Values.ToList();
-            foreach (Peer p in peers) PlayerLost(p, reason);
         }
 
         /// <summary>

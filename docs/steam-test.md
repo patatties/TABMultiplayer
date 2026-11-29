@@ -1,58 +1,54 @@
-# Steam test with two accounts (phase A)
+# Steam test with a friend
 
-Goal: two different Steam accounts on two PCs play one shared colony over Steam P2P and stay in sync.
-Smoke test on one PC, 2026-11-29: the lobby is created and Steam's "Choose Friend to Invite" dialog opens.
+Goal: two (up to four) different Steam accounts on different PCs play together over Steam, through the
+multiplayer screen, and stay in sync. Steam connects the players (relayed by Steam when needed): no port forwarding.
 
-## What both players need
+Checked on one PC (one Steam account): the Steam lobby is created, "Invite Steam friends" opens Steam's
+"Choose Friend to Invite" dialog, and a second window finds the lobby in the list. Joining over Steam needs two
+different accounts, so that part is what this test is for.
+
+## What every player needs
 
 - They Are Billions 1.0.14.29 on Steam, with TABModLoader v1.1.9 and the mod installed:
   step by step in [install.md](install.md).
 - **Exactly the same TABMultiplayer build**: the host makes a zip with `tools\package.ps1` and sends it.
   The game checks this itself: the first line of each log shows the build (for example `build C21B4A102820`), and a
   guest with a different build can't join.
-- Steam friends with each other, and the Steam overlay enabled (Steam > Settings > In Game).
+- Steam friends with the host, and the Steam overlay enabled (Steam > Settings > In Game).
 
 ## Host (player 1)
 
-1. Pick a savegame to play; the tests so far used `alphabeta12`. Campaign saves are untested.
-   Note its exact name without extension.
-2. In `<game>\Mods\TABMultiplayer\TABMultiplayer.ini`, set:
-   ```ini
-   SteamHost = alphabeta12
-   AutoRun =
-   ModeSequence =
-   ReplayInputs =
-   NetMode = off
-   ```
-3. Start the game from Steam. Wait on the main menu: after about 2 seconds the invite dialog opens.
-4. Invite player 2. Then don't touch the menu: the game loads the save by itself once player 2 joins.
+1. Start the game from Steam. In the main menu: **Multiplayer** > **Host game**.
+2. **Steam lobby: Friends only** (or Public). Optional: a password. Leave "Who can join" on LAN / internet.
+3. **Create lobby**. Choose the save game in the list (the tests used `alphabeta12`; very old saves may not load).
+4. **Invite Steam friends** and pick your friend.
+5. When everyone shows **ready**: **Start game**.
 
-## Guest (player 2)
+## Guest (player 2, 3, 4)
 
-1. Nothing to set in the ini (a fresh default ini is fine).
-2. Accept the invite in Steam chat, or right-click the host in the friends list > "Join Game".
-   If the game isn't running, Steam starts it and joins automatically.
-3. The save arrives from the host and loads. It is stored separately, in
-   `Documents\My Games\They Are Billions\Saves\...\TABMultiplayer-session`, so your own saves stay untouched.
+1. Accept the invite in Steam chat, or right-click the host in the friends list > **Join Game**.
+   The game opens the multiplayer screen and joins by itself (also when Steam has to start the game first).
+   Or: Multiplayer > Find game > the line marked **Steam (friend)** > Join.
+2. If the lobby has a password: type it under Find game first, then use Join in the list.
+3. Click **Ready**. When the host starts, the save arrives and loads. It is stored separately, in
+   `Documents\My Games\They Are Billions\Saves\TABMultiplayer-session`, so your own saves stay untouched.
 
-## What to test (both players)
+## What to test
 
 | # | Do | Expect |
 |---|---|---|
-| 1 | Both: just play for 2 minutes, both giving orders | Both see the same thing. Log: `Lockstep: in sync at tick ...`, no `DESYNC` |
-| 2 | Player 1: press Space | Gold text: "Pause requested (2 left)". Player 2 sees "The other player wants to pause" |
-| 3 | Player 2: press Space within 20 s | Both pause |
-| 4 | Either player: press Space | Both continue |
-| 5 | Player 1: press Esc (menu) | The menu opens, but the game keeps running (no free pause) |
-| 6 | Player 2: close the game (or pull the network cable) | Player 1 sees "The other player left the game" and keeps playing (after a cable pull: within 30 s) |
-| 7 | (Optional) Player 2 installs an older or newer zip and joins | Player 2 gets the window "Different mod version" with both builds and leaves the lobby again. Player 2's log: `host runs mod build ... leaving the lobby`. The host's log: player 2 entered and left the lobby |
+| 1 | Guest: join, chat, change colour/team, Ready | The host sees it at once |
+| 2 | Everyone: play for a few minutes, everyone giving orders (move, attack, build, research, Chase, repair) | Everyone sees the same thing. Log: `Lockstep: in sync with player ...`, no `DESYNC` |
+| 3 | One player: press Space; the others press Space within 20 s | The game pauses once everyone agreed; Space again resumes |
+| 4 | Esc menu | Opens, but the game keeps running (no free pause) |
+| 5 | Alt-tab out of the game for 30 s | The others keep playing normally (the window keeps running in the background) |
+| 6 | A guest closes the game | The others see "Player N left the game" and keep playing |
+| 7 | (Optional) A guest with an older or newer zip joins | Refused with a message naming both builds |
 
 ## Afterwards: send these files to the host
 
 - `<game>\Mods\TABMultiplayer\TABMultiplayer.log`
-- `Documents\My Games\They Are Billions\ZXLog.txt`
+- `<game>\Mods\TABMultiplayer\runs\` (the newest folder: the recording of the game, for desync analysis)
 
-Look for: `Steam:` lines (lobby, P2P, save transfer), `Lockstep:` lines (in sync / DESYNC / left),
-`PauseVote:` lines, and any `[ERROR]`.
-
-Remove `SteamHost = ...` from the host's ini afterwards, or the game will host a lobby on every start.
+Look for: `SteamNet:` lines (lobby, P2P), `Session:` lines (join, save transfer), `Lockstep:` lines
+(in sync / DESYNC / left), `PauseVote:` lines, and any `[ERROR]`.

@@ -104,6 +104,9 @@ namespace TABMultiplayer.Net
 
         private static string Clean(string s) => (s ?? "").Replace("|", "/").Replace(",", " ").Replace(";", " ").Trim();
 
+        /// <summary>Update the UI (and the status line) from outside Session, e.g. SteamNet. Main thread.</summary>
+        public static void RaiseChanged(string status = null) => Notify(status);
+
         private static void Notify(string status = null)
         {
             if (status != null)
@@ -168,18 +171,28 @@ namespace TABMultiplayer.Net
                 {
                     TcpClient client = _listener.AcceptTcpClient();
                     client.NoDelay = true;
-                    var holder = new ILink[1];
-                    int player = 0; // known after S.HELLO
-                    holder[0] = new Lockstep.TcpLink(client,
-                        line => Received(gen, () => player, p => player = p, holder[0], line),
-                        reason => Closed(gen, () => player, reason));
-                    Log.Info("Session: connection from " + client.Client.RemoteEndPoint);
+                    AcceptIncoming((onMessage, onClosed) => new Lockstep.TcpLink(client, onMessage, onClosed), "TCP " + client.Client.RemoteEndPoint);
                 }
             }
             catch (Exception ex)
             {
                 if (gen == _generation) Log.Error("Session: accept failed", ex);
             }
+        }
+
+        /// <summary>
+        /// Host: a new incoming connection of any transport (TCP, Steam P2P). <paramref name="create"/> builds the link
+        /// from the message and close handlers. The player number is known after S.HELLO.
+        /// </summary>
+        public static ILink AcceptIncoming(Func<Action<string>, Action<string>, ILink> create, string from)
+        {
+            int gen = _generation;
+            if (!IsHost || Current == Phase.Idle) return null;
+            var holder = new ILink[1];
+            int player = 0;
+            holder[0] = create(line => Received(gen, () => player, p => player = p, holder[0], line), reason => Closed(gen, () => player, reason));
+            Log.Info("Session: connection from " + from);
+            return holder[0];
         }
 
         /// <summary>Host: let a player in (after S.HELLO) or refuse.</summary>
@@ -295,16 +308,38 @@ namespace TABMultiplayer.Net
         // ================= client =================
 
         /// <summary>Connect to a lobby at <paramref name="address"/>:<paramref name="port"/> (LAN or internet).</summary>
-        public static void Join(string name, string address, int port, string password = "")
+        /// <summary>Client, any transport: leave what we had and wait for a connection. Returns the generation to pass on.</summary>
+        public static int BeginJoin(string description)
         {
-            string passwordHash = HashPassword(password);
             Leave("joining another lobby");
             int gen = ++_generation;
             IsHost = false;
             LocalPlayer = 0;
             Current = Phase.Connecting;
             ChatLines.Clear();
-            Notify("Connecting to " + address + ":" + port + "...");
+            Notify("Connecting to " + description + "...");
+            return gen;
+        }
+
+        /// <summary>Client: the connection to the host is open; say hello over it. Any thread.</summary>
+        public static void JoinOverLink(int gen, string name, string passwordHash, Func<Action<string>, Action<string>, ILink> create)
+        {
+            if (gen != _generation) return;
+            var holder = new ILink[1];
+            int hostPlayer = 1;
+            holder[0] = create(line => Received(gen, () => hostPlayer, _ => { }, holder[0], line), reason => Closed(gen, () => hostPlayer, reason));
+            lock (LinksGate) Links[1] = holder[0];
+            holder[0].Send("S.HELLO|" + ProtocolVersion + "|" + BuildInfo.Id + "|" + Clean(name) + "|" + passwordHash);
+        }
+
+        /// <summary>Client: connecting did not work. Any thread.</summary>
+        public static void JoinFailed(int gen, string message) =>
+            Queue(gen, () => { Current = Phase.Idle; Notify(message); });
+
+        public static void Join(string name, string address, int port, string password = "")
+        {
+            string passwordHash = HashPassword(password);
+            int gen = BeginJoin(address + ":" + port);
             new Thread(() =>
             {
                 try
@@ -314,22 +349,16 @@ namespace TABMultiplayer.Net
                     if (!ar.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(10)) || !client.Connected)
                     {
                         try { client.Close(); } catch { }
-                        Queue(gen, () => { Current = Phase.Idle; Notify("Could not connect to " + address + ":" + port + " (no answer within 10 s)."); });
+                        JoinFailed(gen, "Could not connect to " + address + ":" + port + " (no answer within 10 s).");
                         return;
                     }
                     client.EndConnect(ar);
                     client.NoDelay = true;
-                    var holder = new ILink[1];
-                    int hostPlayer = 1;
-                    holder[0] = new Lockstep.TcpLink(client,
-                        line => Received(gen, () => hostPlayer, _ => { }, holder[0], line),
-                        reason => Closed(gen, () => hostPlayer, reason));
-                    lock (LinksGate) Links[1] = holder[0];
-                    holder[0].Send("S.HELLO|" + ProtocolVersion + "|" + BuildInfo.Id + "|" + Clean(name) + "|" + passwordHash);
+                    JoinOverLink(gen, name, passwordHash, (onMessage, onClosed) => new Lockstep.TcpLink(client, onMessage, onClosed));
                 }
                 catch (Exception ex)
                 {
-                    Queue(gen, () => { Current = Phase.Idle; Notify("Could not connect to " + address + ":" + port + ": " + ex.Message); });
+                    JoinFailed(gen, "Could not connect to " + address + ":" + port + ": " + ex.Message);
                 }
             }) { IsBackground = true, Name = "TABMultiplayer session connect" }.Start();
         }
@@ -368,6 +397,7 @@ namespace TABMultiplayer.Net
             _listener = null;
             LanDiscovery.StopResponder();
             _passwordHash = "";
+            SteamNet.LeaveLobby();
             bool wasActive = Current != Phase.Idle;
             Current = Phase.Idle;
             IsHost = false;
@@ -398,6 +428,7 @@ namespace TABMultiplayer.Net
         {
             if (!IsHost) return;
             Broadcast("S.LOBBY|" + Mode + ";" + SaveName + "|" + string.Join("|", Slots.Select(s => s.Encode())));
+            SteamNet.UpdateLobbyData();
         }
 
         private static void ApplySet(int player, int color, int team)
@@ -579,6 +610,7 @@ namespace TABMultiplayer.Net
             _pendingLevel = true;
             _unpausePending = true;
             SinceStart.Restart();
+            if (IsHost) SteamNet.CloseForJoining();
             Notify("Game " + gameId + " starts with players " + string.Join(",", players) + ", loading '" + save + "'");
             DXGame.Current.InvokeOnStartFrame(() => ZXGame.get_Current().LoadGameSaved(save));
         }

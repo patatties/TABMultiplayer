@@ -32,15 +32,33 @@ namespace TABMultiplayer.UI
 
         // Find
         private static DXListView _games;
-        private static List<LanDiscovery.Game> _found = new List<LanDiscovery.Game>();
+        /// <summary>One row of the game list: a LAN lobby or a Steam lobby.</summary>
+        private sealed class Entry
+        {
+            public LanDiscovery.Game Lan;
+            public SteamNet.Found Steam;
+            public string Name => Lan?.Name ?? Steam.Name;
+            public bool Locked => Lan?.Locked ?? Steam.Locked;
+            public bool SameBuild => Lan?.SameBuild ?? Steam.SameBuild;
+            public bool Joinable => Lan?.Joinable ?? Steam.Joinable;
+            public string Build => Lan?.Build ?? Steam.Build;
+            public string Players => Lan != null ? Lan.Players + "/" + Lan.MaxPlayers : Steam.Players + "/" + Steam.MaxPlayers;
+            public string Save => Lan?.Save ?? Steam.Save;
+            public string Where => Lan != null ? "LAN " + Lan.Address : Steam.Friend ? "Steam (friend)" : "Steam";
+        }
+
+        private static List<Entry> _found = new List<Entry>();
+        private static List<LanDiscovery.Game> _lanResult;
+        private static List<SteamNet.Found> _steamResult;
         private static DXTextObject _findStatus;
         private static TextField _ipField, _portField, _joinPasswordField;
         private static bool _searching;
 
         // Host
         private static TextField _nameField, _hostPortField, _hostPasswordField;
-        private static ZXButtonScreen _scopeButton;
+        private static ZXButtonScreen _scopeButton, _steamButton, _inviteButton;
         private static bool _hostOnNetwork = true;
+        private static SteamNet.LobbyKind _steamKind = SteamNet.LobbyKind.FriendsOnly;
 
         // Lobby
         private static DXTextObject _lobbyTitle, _lobbyStatus, _saveText;
@@ -226,7 +244,7 @@ namespace TABMultiplayer.UI
             return t;
         }
 
-        private static string PlayerName()
+        internal static string PlayerName()
         {
             if (_nameField != null && _nameField.Value.Trim().Length > 0) return _nameField.Value.Trim();
             try { return Steamworks.SteamFriends.GetPersonaName(); }
@@ -270,38 +288,46 @@ namespace TABMultiplayer.UI
             _joinPasswordField.Submitted += _ => ConnectDirect();
         }
 
+        /// <summary>LAN and Steam searches run at the same time; the list fills when both answered.</summary>
         private static void Search()
         {
             if (_searching) return;
             _searching = true;
-            _findStatus.Text = "Searching the network...";
-            LanDiscovery.SearchAsync(games =>
+            _lanResult = null;
+            _steamResult = SteamNet.Ready ? null : new List<SteamNet.Found>();
+            _findStatus.Text = SteamNet.Ready ? "Searching the network and Steam..." : "Searching the network...";
+            LanDiscovery.SearchAsync(games => { _lanResult = games; FillGames(); });
+            if (SteamNet.Ready) SteamNet.Search(lobbies => { _steamResult = lobbies; FillGames(); });
+        }
+
+        private static void FillGames()
+        {
+            if (_lanResult == null || _steamResult == null) return;
+            _searching = false;
+            _found = _steamResult.Select(s => new Entry { Steam = s }).Concat(_lanResult.Select(g => new Entry { Lan = g })).ToList();
+            if (_window == null) return;
+            _games.DeleteAllRows();
+            foreach (Entry e in _found)
             {
-                _searching = false;
-                _found = games;
-                if (_window == null) return;
-                _games.DeleteAllRows();
-                foreach (LanDiscovery.Game g in games)
-                {
-                    Color color = g.Joinable ? Color.White : Color.Gray;
-                    _games.AddRow(Cell(g.Name + (g.Locked ? " [password]" : ""), color), Cell(g.Players + "/" + g.MaxPlayers, color), Cell(g.Save, color),
-                        Cell("LAN " + g.Address, color), Cell(g.SameBuild ? "OK" : "other build", g.SameBuild ? Color.LightGreen : Color.Salmon));
-                }
-                _games.Update();
-                if (games.Count > 0) _games.SelectedIndex = 0;
-                _findStatus.Text = games.Count == 0 ? "No games found. Host one, or connect by IP address." : games.Count + " game(s) found.";
-            });
+                Color color = e.Joinable ? Color.White : Color.Gray;
+                _games.AddRow(Cell(e.Name + (e.Locked ? " [password]" : ""), color), Cell(e.Players, color), Cell(e.Save, color),
+                    Cell(e.Where, color), Cell(e.SameBuild ? "OK" : "other build", e.SameBuild ? Color.LightGreen : Color.Salmon));
+            }
+            _games.Update();
+            if (_found.Count > 0) _games.SelectedIndex = 0;
+            _findStatus.Text = _found.Count == 0 ? "No games found. Host one, or connect by IP address." : _found.Count + " game(s) found.";
         }
 
         private static void JoinSelected()
         {
             int i = _games.SelectedIndex;
             if (i < 0 || i >= _found.Count) { _findStatus.Text = "Select a game first."; return; }
-            LanDiscovery.Game g = _found[i];
-            if (!g.SameBuild) { _findStatus.Text = "That game runs another build of TAB Multiplayer (" + g.Build + ")."; return; }
-            if (!g.Joinable) { _findStatus.Text = "That game is full or has started."; return; }
-            if (g.Locked && _joinPasswordField.Value.Length == 0) { _findStatus.Text = "That game has a password: type it in the Password field first."; return; }
-            Session.Join(PlayerName(), g.Address, g.TcpPort, _joinPasswordField.Value);
+            Entry e = _found[i];
+            if (!e.SameBuild) { _findStatus.Text = "That game runs another build of TAB Multiplayer (" + e.Build + ")."; return; }
+            if (!e.Joinable) { _findStatus.Text = "That game is full or has started."; return; }
+            if (e.Locked && _joinPasswordField.Value.Length == 0) { _findStatus.Text = "That game has a password: type it in the Password field first."; return; }
+            if (e.Steam != null) SteamNet.JoinLobby(e.Steam.Lobby, PlayerName(), _joinPasswordField.Value);
+            else Session.Join(PlayerName(), e.Lan.Address, e.Lan.TcpPort, _joinPasswordField.Value);
         }
 
         private static void ConnectDirect()
@@ -339,6 +365,14 @@ namespace TABMultiplayer.UI
             _hostPasswordField = Field(c, U * 160f, y, U * 250f, "", "optional: leave empty for an open game");
             _hostPasswordField.MaxLength = 32;
             _hostPasswordField.Masked = true;
+            y += U * 32f;
+            Label(c, 0, y + U * 2f, U * 150f, "Steam lobby");
+            _steamButton = Button(c, U * 160f, y, U * 250f, "", () =>
+            {
+                _steamKind = _steamKind == SteamNet.LobbyKind.Off ? SteamNet.LobbyKind.FriendsOnly
+                    : _steamKind == SteamNet.LobbyKind.FriendsOnly ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.Off;
+                Refresh();
+            });
             y += U * 40f;
             Label(c, 0, y, w,
                 "LAN / internet: players on your network find the game under Find game. Over the internet they connect to your\n" +
@@ -350,6 +384,7 @@ namespace TABMultiplayer.UI
                 TextField.ClearFocus();
                 if (Session.Host(PlayerName(), ParsePort(_hostPortField), _hostOnNetwork, _hostPasswordField.Value))
                 {
+                    SteamNet.HostLobby(SteamNet.Ready ? _steamKind : SteamNet.LobbyKind.Off);
                     string newest = DefaultSave();
                     if (newest != null) Session.SetSave(newest);
                 }
@@ -403,9 +438,11 @@ namespace TABMultiplayer.UI
             _chatField.Submitted += f => { Session.Chat(f.Value); f.SetValue(""); };
             Button(c, w - U * 75f, chatY, U * 75f, "Send", () => { Session.Chat(_chatField.Value); _chatField.SetValue(""); });
             float bottom = panel.Height - U * 32f;
-            _readyStartButton = Button(c, 0, bottom, U * 160f, "", ReadyOrStart);
-            _leaveButton = Button(c, U * 170f, bottom, U * 120f, "Leave", () => Session.Leave("left the lobby"));
-            _lobbyStatus = Label(c, U * 300f, bottom + U * 2f, w - U * 300f, "");
+            // Bottom row as fractions of the page width: Ready/Start | Leave | Invite Steam friends | status
+            _readyStartButton = Button(c, 0, bottom, w * 0.21f, "", ReadyOrStart);
+            _leaveButton = Button(c, w * 0.23f, bottom, w * 0.14f, "Leave", () => Session.Leave("left the lobby"));
+            _inviteButton = Button(c, w * 0.39f, bottom, w * 0.25f, "Invite Steam friends", SteamNet.Invite);
+            _lobbyStatus = Label(c, w * 0.66f, bottom + U * 2f, w * 0.34f, "");
         }
 
         /// <summary>The newest normal save (not the game's automatic _Crash/_Backup copies).</summary>
@@ -521,6 +558,7 @@ namespace TABMultiplayer.UI
                     if (arg.Length > 0) _nameField?.SetValue(arg);
                     if (Session.Host(PlayerName(), Session.DefaultPort, p[0] == "host", _hostPasswordField?.Value ?? ""))
                     {
+                        SteamNet.HostLobby(SteamNet.Ready ? _steamKind : SteamNet.LobbyKind.Off);
                         string newest = DefaultSave();
                         if (newest != null) Session.SetSave(newest);
                     }
@@ -538,6 +576,8 @@ namespace TABMultiplayer.UI
                 case "leave": Session.Leave("left the lobby"); break;
                 case "save": Session.SetSave(arg); break;
                 case "hostpw": _hostPasswordField?.SetValue(arg); break;
+                case "steam": _steamKind = arg == "off" ? SteamNet.LobbyKind.Off : arg == "public" ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.FriendsOnly; Refresh(); break;
+                case "invite": SteamNet.Invite(); break;
                 case "pw": _joinPasswordField?.SetValue(arg); break;
             }
         }
@@ -557,6 +597,8 @@ namespace TABMultiplayer.UI
                     return;
                 }
                 SetText(_scopeButton, _hostOnNetwork ? "LAN / internet" : "This PC only");
+                SetText(_steamButton, !SteamNet.Ready ? "Steam not available" : _steamKind == SteamNet.LobbyKind.Off ? "Off" : _steamKind == SteamNet.LobbyKind.Public ? "Public (anyone can find it)" : "Friends only");
+                _inviteButton.Visible = Session.Current == Session.Phase.Lobby && SteamNet.InLobby;
                 bool inLobby = Session.Current == Session.Phase.Lobby;
                 if (Session.Current == Session.Phase.Connecting) _findStatus.Text = Session.Status;
                 else if (Session.Current == Session.Phase.Idle && !string.IsNullOrEmpty(Session.Status)) _findStatus.Text = Session.Status;
