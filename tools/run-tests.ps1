@@ -43,12 +43,13 @@ foreach ($a in ($Actions -split "," | Where-Object { $_.Trim() })) {
     $script:actionList += [pscustomobject]@{ At = [int]$sec; Instance = [int]$inst; What = $what; Done = $false }
 }
 function Invoke-Actions([double]$sinceRunning) {
-    $procs = @(Get-GameProcesses | Sort-Object StartTime)
     foreach ($a in $script:actionList) {
         if ($a.Done -or $sinceRunning -lt $a.At) { continue }
         $a.Done = $true
-        if ($a.Instance -gt $procs.Count) { Write-Note "ACTION $($a.What) on instance $($a.Instance): not running"; continue }
-        $proc = $procs[$a.Instance - 1]
+        # The mod writes instance[.iN].pid: "instance N" is that process (the Steam-started one is not the first).
+        $pidFile = Join-Path $mod ("instance" + $(if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }) + ".pid")
+        $proc = if (Test-Path $pidFile) { Get-Process -Id ([int](Get-Content $pidFile -Raw).Trim()) -ErrorAction SilentlyContinue } else { $null }
+        if (-not $proc) { Write-Note "ACTION $($a.What) on instance $($a.Instance): not running"; continue }
         switch ($a.What) {
             "Space" {
                 [TabMp.Native]::PostMessage($proc.MainWindowHandle, 0x0100, [IntPtr]0x20, [IntPtr]0x00390001) | Out-Null # WM_KEYDOWN VK_SPACE

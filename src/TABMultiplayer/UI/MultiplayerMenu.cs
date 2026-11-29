@@ -1,0 +1,606 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using DXVision;
+using DXVision.GUI;
+using HarmonyLib;
+using TABMultiplayer.Net;
+using ZX;
+using ZX.GUI;
+
+namespace TABMultiplayer.UI
+{
+    /// <summary>
+    /// The multiplayer screen, opened from "Multiplayer" in the main menu (below "Survival Game"). Built from the
+    /// game's own widgets, like TABModLoader's Mod Manager: a tabbed window with
+    ///  - Find game: lobbies found on the LAN (Steam lobbies later), Refresh, Join, and connect by IP address and port;
+    ///  - Host game: your name, port, LAN/internet or this PC only, Create lobby;
+    ///  - Lobby: 4 player slots (name, colour, team, ready; the host opens/closes/kicks), the save game (host chooses),
+    ///    chat, Ready / Start, Leave.
+    /// All objects are created once; Refresh() updates texts and visibility from Session (Session.Changed).
+    /// The window closes by itself when the game starts.
+    /// </summary>
+    internal static class MultiplayerMenu
+    {
+        private const int PageFind = 0, PageHost = 1, PageLobby = 2;
+
+        private static ZXWindowTab _window;
+        private static float U => DXScene.ScreenVirtualUnit;
+
+        // Find
+        private static DXListView _games;
+        private static List<LanDiscovery.Game> _found = new List<LanDiscovery.Game>();
+        private static DXTextObject _findStatus;
+        private static TextField _ipField, _portField;
+        private static bool _searching;
+
+        // Host
+        private static TextField _nameField, _hostPortField;
+        private static ZXButtonScreen _scopeButton;
+        private static bool _hostOnNetwork = true;
+
+        // Lobby
+        private static DXTextObject _lobbyTitle, _lobbyStatus, _saveText;
+        private static readonly DXTextObject[] _slotName = new DXTextObject[4], _slotReady = new DXTextObject[4];
+        private static readonly ZXButtonScreen[] _slotColor = new ZXButtonScreen[4], _slotTeam = new ZXButtonScreen[4], _slotAction = new ZXButtonScreen[4];
+        private static DXListView _saves;
+        private static List<string> _saveNames = new List<string>();
+        private static readonly DXTextObject[] _chatLines = new DXTextObject[7];
+        private static TextField _chatField;
+        private static ZXButtonScreen _readyStartButton, _leaveButton;
+
+        // ================= main menu button =================
+
+        [HarmonyPatch(typeof(ZXSystem_StartScreen), nameof(ZXSystem_StartScreen.OnLoad))]
+        private static class MainMenuPatch
+        {
+            private static readonly AccessTools.FieldRef<ZXSystem_StartScreen, DXGridLayout> Menu =
+                AccessTools.FieldRefAccess<ZXSystem_StartScreen, DXGridLayout>("_OMainGameMenu");
+
+            [HarmonyPostfix]
+            private static void Postfix(ZXSystem_StartScreen __instance)
+            {
+                try
+                {
+                    var button = new ZXButtonLink("Multiplayer");
+                    if (__instance._ButtonContinue != null) button.TextRenderer = __instance._ButtonContinue.TextRenderer; // same size as the other entries
+                    button.Activated += _ => Show();
+                    // The normal main menu is a list per category (Main: New Game, Continue, -, Options, Mods, More, -, Exit);
+                    // UpdateMenu rebuilds the grid from it. Put Multiplayer right after Continue, like AoE2's main menu.
+                    var categories = __instance._MenuCategories;
+                    if (categories != null && categories.TryGetValue(ZXSystem_StartScreen.TMenuCategory.Main, out var main))
+                    {
+                        int index = main.IndexOf(__instance._ButtonContinue);
+                        main.Insert(index >= 0 ? index + 1 : Math.Min(1, main.Count), button);
+                        __instance.UpdateMenu(ZXSystem_StartScreen.TMenuCategory.Main);
+                        return;
+                    }
+                    // Editor builds show one flat menu: add it at the end.
+                    Menu(__instance)?.AddRow(button);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("UI: could not add the Multiplayer button to the main menu", ex);
+                }
+            }
+        }
+
+        // ================= window =================
+
+        public static void Show()
+        {
+            if (_window != null) return;
+            try
+            {
+                _window = new ZXWindowTab("Multiplayer");
+                _window.Center = DXScene.Current.RootObject.Center;
+                CreateFindPage(_window.AddPage("Find game").Panel);
+                CreateHostPage(_window.AddPage("Host game").Panel);
+                CreateLobbyPage(_window.AddPage("Lobby").Panel);
+                _window.AddButton(ZXWindow.TButtonPosition.Left, "Close", null, DXKeys.Escape, -120).Activated += _ => Close(leave: true);
+                Session.Changed += Refresh;
+                _window.Show(null, ZXWindowAnimationType.Blend);
+                Refresh();
+                if (Session.Current == Session.Phase.Idle) Search();
+                Log.Info("UI: multiplayer screen opened");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("UI: could not open the multiplayer screen", ex);
+                _window = null;
+            }
+        }
+
+        private static void Close(bool leave)
+        {
+            if (_window == null) return;
+            Session.Changed -= Refresh;
+            TextField.ClearFocus();
+            if (leave && (Session.Current == Session.Phase.Lobby || Session.Current == Session.Phase.Connecting)) Session.Leave("closed the multiplayer screen");
+            ZXWindowTab w = _window;
+            _window = null;
+            try { w.Hide(null); } catch (Exception ex) { Log.Error("UI: closing failed", ex); }
+        }
+
+        private static void SelectPage(int page)
+        {
+            try { if (_window.TabControl.SelectedIndex != page) _window.TabControl.SelectedIndex = page; }
+            catch (Exception ex) { Log.Error("UI: page switch failed", ex); }
+        }
+
+        // ================= building blocks =================
+
+        private static DXTextObject Label(DXObject parent, float x, float y, float w, string text, bool title = false, ContentAlignment align = ContentAlignment.MiddleLeft)
+        {
+            var t = new DXTextObject
+            {
+                TextRenderer = (title ? TextTemplates.Interface.get_TitleSmall() : TextTemplates.Interface.get_NormalBig()).GetNewStyle(null, align),
+                Text = text,
+                Clip = true,
+            };
+            t.Width = w;
+            t.SetHeightAutomatically();
+            t.Location = new PointF(x, y);
+            parent.AddObject(t);
+            return t;
+        }
+
+        private static ZXButtonScreen Button(DXObject parent, float x, float y, float w, string text, Action onClick)
+        {
+            var b = new ZXButtonScreen(text)
+            {
+                TextRenderer = TextTemplates.Interface.get_ButtonGreen(),
+                Height = U * 22f,
+                Width = w,
+            };
+            b.Update();
+            b.Location = new PointF(x, y);
+            parent.AddObject(b);
+            b.Activated += _ =>
+            {
+                try { onClick(); }
+                catch (Exception ex) { Log.Error("UI: button '" + text + "' failed", ex); }
+            };
+            return b;
+        }
+
+        private static TextField Field(DXObject parent, float x, float y, float w, string value, string placeholder)
+        {
+            var f = new TextField(w, U * 22f, value, placeholder);
+            f.Object.Location = new PointF(x, y);
+            parent.AddObject(f.Object);
+            return f;
+        }
+
+        private static void SetText(ZXButtonScreen b, string text)
+        {
+            if (b.Text == text) return;
+            b.Text = text;
+            b.Update();
+        }
+
+        private static DXListView List(DXObject parent, float x, float y, float w, float h, params (string Title, float Width)[] columns)
+        {
+            var list = new DXListView
+            {
+                Size = new SizeF(w, h),
+                Location = new PointF(x, y),
+                Border = ZXPalette.ShaderBorderControlFine,
+                ColumnsRowVisible = true,
+                ColumnsRowHeight = U * 26f,
+            };
+            list.GridRows.DefaultRowHeight = U * 22f;
+            list.GridRows.DefaultRowFitToContent = false;
+            list.GridRows.DefaultColFitToContent = false;
+            list.GridCols.DefaultRowHeight = U * 26f;
+            list.OSelector.Image = DXImage.FromColor(ZXPalette.ColorBackgroundControlSelected);
+            list.OIluminator.Image = DXImage.FromColor(ZXPalette.ColorBackgroundControlIlluminated);
+            list.OSelector.BlendMode = DXObject.TBlendMode.Add;
+            list.OIluminator.BlendMode = DXObject.TBlendMode.Add;
+            ZXPalette.SetScrollbarStyle(list.VerticalScrollbar);
+            foreach (var (title, width) in columns)
+            {
+                list.AddColumn(TextTemplates.Interface.get_TitleSmall().CreateObject(title, ContentAlignment.MiddleLeft));
+                list.Cols.Last().Width = width;
+                list.Cols.Last().Align = DXGridLayout.TAlignment.Fill;
+                list.ColsInHeader.Last().Width = width;
+            }
+            parent.AddObject(list);
+            return list;
+        }
+
+        private static DXTextObject Cell(string text, Color? color = null)
+        {
+            var t = new DXTextObject
+            {
+                TextRenderer = TextTemplates.Interface.get_NormalBig().GetNewStyle(null, ContentAlignment.MiddleLeft),
+                Text = text,
+                Clip = true,
+            };
+            if (color.HasValue) t.ColorHue = color.Value;
+            t.SetHeightAutomatically();
+            return t;
+        }
+
+        private static string PlayerName()
+        {
+            if (_nameField != null && _nameField.Value.Trim().Length > 0) return _nameField.Value.Trim();
+            try { return Steamworks.SteamFriends.GetPersonaName(); }
+            catch { return Environment.UserName; }
+        }
+
+        private static int ParsePort(TextField f) =>
+            int.TryParse(f.Value.Trim(), out int p) && p > 0 && p < 65536 ? p : Session.DefaultPort;
+
+        // ================= Find game =================
+
+        private static void CreateFindPage(DXScrollablePanel panel)
+        {
+            DXObject c = panel.Content;
+            float w = panel.ContentWidth, y = U * 5f;
+            Label(c, 0, y, w, "Games on your network", title: true);
+            y += U * 30f;
+            float listH = panel.Height - U * 175f;
+            _games = List(c, 0, y, w, listH, ("Name", 34f), ("Players", 12f), ("Save / map", 26f), ("Where", 14f), ("Version", 14f));
+            _games.RowActivated += _ => JoinSelected();
+            y += listH + U * 8f;
+            Button(c, 0, y, U * 120f, "Refresh", Search);
+            Button(c, U * 130f, y, U * 120f, "Join", JoinSelected);
+            _findStatus = Label(c, U * 260f, y, w - U * 260f, "");
+            y += U * 40f;
+            Label(c, 0, y, w, "Connect directly (IP address and port)", title: true);
+            y += U * 30f;
+            _ipField = Field(c, 0, y, U * 220f, "", "IP address, e.g. 192.168.1.20");
+            _ipField.Allowed = ch => char.IsLetterOrDigit(ch) || ch == '.' || ch == '-' || ch == ':';
+            _portField = Field(c, U * 230f, y, U * 80f, Session.DefaultPort.ToString(), "port");
+            _portField.Allowed = char.IsDigit;
+            _portField.MaxLength = 5;
+            _ipField.Submitted += _ => ConnectDirect();
+            _portField.Submitted += _ => ConnectDirect();
+            Button(c, U * 320f, y, U * 120f, "Connect", ConnectDirect);
+        }
+
+        private static void Search()
+        {
+            if (_searching) return;
+            _searching = true;
+            _findStatus.Text = "Searching the network...";
+            LanDiscovery.SearchAsync(games =>
+            {
+                _searching = false;
+                _found = games;
+                if (_window == null) return;
+                _games.DeleteAllRows();
+                foreach (LanDiscovery.Game g in games)
+                {
+                    Color color = g.Joinable ? Color.White : Color.Gray;
+                    _games.AddRow(Cell(g.Name, color), Cell(g.Players + "/" + g.MaxPlayers, color), Cell(g.Save, color),
+                        Cell("LAN " + g.Address, color), Cell(g.SameBuild ? "OK" : "other build", g.SameBuild ? Color.LightGreen : Color.Salmon));
+                }
+                _games.Update();
+                if (games.Count > 0) _games.SelectedIndex = 0;
+                _findStatus.Text = games.Count == 0 ? "No games found. Host one, or connect by IP address." : games.Count + " game(s) found.";
+            });
+        }
+
+        private static void JoinSelected()
+        {
+            int i = _games.SelectedIndex;
+            if (i < 0 || i >= _found.Count) { _findStatus.Text = "Select a game first."; return; }
+            LanDiscovery.Game g = _found[i];
+            if (!g.SameBuild) { _findStatus.Text = "That game runs another build of TAB Multiplayer (" + g.Build + ")."; return; }
+            if (!g.Joinable) { _findStatus.Text = "That game is full or has started."; return; }
+            Session.Join(PlayerName(), g.Address, g.TcpPort);
+        }
+
+        private static void ConnectDirect()
+        {
+            string address = _ipField.Value.Trim();
+            int port = ParsePort(_portField);
+            int colon = address.LastIndexOf(':');
+            if (colon > 0 && int.TryParse(address.Substring(colon + 1), out int p)) { port = p; address = address.Substring(0, colon); }
+            if (address.Length == 0) { _findStatus.Text = "Type an IP address first."; return; }
+            TextField.ClearFocus();
+            Session.Join(PlayerName(), address, port);
+        }
+
+        // ================= Host game =================
+
+        private static void CreateHostPage(DXScrollablePanel panel)
+        {
+            DXObject c = panel.Content;
+            float w = panel.ContentWidth, y = U * 5f;
+            Label(c, 0, y, w, "Host a game", title: true);
+            y += U * 35f;
+            Label(c, 0, y + U * 2f, U * 150f, "Your name");
+            _nameField = Field(c, U * 160f, y, U * 250f, PlayerName(), "name");
+            _nameField.MaxLength = 24;
+            y += U * 32f;
+            Label(c, 0, y + U * 2f, U * 150f, "Port (TCP)");
+            _hostPortField = Field(c, U * 160f, y, U * 80f, Session.DefaultPort.ToString(), "port");
+            _hostPortField.Allowed = char.IsDigit;
+            _hostPortField.MaxLength = 5;
+            y += U * 32f;
+            Label(c, 0, y + U * 2f, U * 150f, "Who can join");
+            _scopeButton = Button(c, U * 160f, y, U * 250f, "", () => { _hostOnNetwork = !_hostOnNetwork; Refresh(); });
+            y += U * 40f;
+            Label(c, 0, y, w,
+                "LAN / internet: players on your network find the game under Find game. Over the internet they connect to your\n" +
+                "public IP address; forward the TCP port on your router. Windows may ask once to allow the game through the firewall.\n" +
+                "This PC only: for testing with several game windows on one computer.");
+            y += U * 75f;
+            Button(c, 0, y, U * 160f, "Create lobby", () =>
+            {
+                TextField.ClearFocus();
+                if (Session.Host(PlayerName(), ParsePort(_hostPortField), _hostOnNetwork))
+                {
+                    string newest = DefaultSave();
+                    if (newest != null) Session.SetSave(newest);
+                }
+            });
+        }
+
+        // ================= Lobby =================
+
+        private static void CreateLobbyPage(DXScrollablePanel panel)
+        {
+            DXObject c = panel.Content;
+            float w = panel.ContentWidth, y = U * 5f;
+            _lobbyTitle = Label(c, 0, y, w, "Not in a lobby", title: true);
+            y += U * 32f;
+            // Columns as fractions of the page width: # | player | colour | team | ready | host action
+            float cNum = 0, cName = w * 0.05f, cColor = w * 0.40f, cTeam = w * 0.56f, cReady = w * 0.70f, cAction = w * 0.82f;
+            Label(c, cNum, y, w * 0.05f, "#");
+            Label(c, cName, y, w * 0.34f, "Player");
+            Label(c, cColor, y, w * 0.15f, "Colour");
+            Label(c, cTeam, y, w * 0.13f, "Team");
+            Label(c, cReady, y, w * 0.11f, "Ready");
+            y += U * 26f;
+            for (int i = 0; i < 4; i++)
+            {
+                int slot = i + 1;
+                Label(c, cNum, y + U * 2f, w * 0.05f, slot.ToString());
+                _slotName[i] = Label(c, cName, y + U * 2f, w * 0.34f, "");
+                _slotColor[i] = Button(c, cColor, y, w * 0.15f, "", () => CycleColor(slot));
+                _slotTeam[i] = Button(c, cTeam, y, w * 0.13f, "", () => CycleTeam(slot));
+                _slotReady[i] = Label(c, cReady, y + U * 2f, w * 0.11f, "");
+                _slotAction[i] = Button(c, cAction, y, w * 0.18f, "", () => SlotAction(slot));
+                y += U * 28f;
+            }
+            y += U * 8f;
+            float half = w * 0.5f - U * 5f;
+            Label(c, 0, y, half, "Game", title: true);
+            Label(c, half + U * 10f, y, half, "Chat", title: true);
+            y += U * 28f;
+            _saveText = Label(c, 0, y, half, "");
+            float listTop = y + U * 26f, listH = panel.Height - listTop - U * 45f;
+            _saves = List(c, 0, listTop, half, listH, ("Save game (host chooses)", 100f));
+            _saves.SelectedItemChanged += _ =>
+            {
+                int i = _saves.SelectedIndex;
+                if (Session.IsHost && i >= 0 && i < _saveNames.Count && _saveNames[i] != Session.SaveName) Session.SetSave(_saveNames[i]);
+            };
+            for (int i = 0; i < _chatLines.Length; i++) _chatLines[i] = Label(c, half + U * 10f, y + i * U * 20f, half, "");
+            float chatY = y + _chatLines.Length * U * 20f + U * 6f;
+            _chatField = Field(c, half + U * 10f, chatY, half - U * 90f, "", "type a message, Enter to send");
+            _chatField.MaxLength = 120;
+            _chatField.Submitted += f => { Session.Chat(f.Value); f.SetValue(""); };
+            Button(c, w - U * 75f, chatY, U * 75f, "Send", () => { Session.Chat(_chatField.Value); _chatField.SetValue(""); });
+            float bottom = panel.Height - U * 32f;
+            _readyStartButton = Button(c, 0, bottom, U * 160f, "", ReadyOrStart);
+            _leaveButton = Button(c, U * 170f, bottom, U * 120f, "Leave", () => Session.Leave("left the lobby"));
+            _lobbyStatus = Label(c, U * 300f, bottom + U * 2f, w - U * 300f, "");
+        }
+
+        /// <summary>The newest normal save (not the game's automatic _Crash/_Backup copies).</summary>
+        private static string DefaultSave() =>
+            SaveGames().FirstOrDefault(n => !n.EndsWith("_Crash") && !n.EndsWith("_Backup") && !n.EndsWith("~")) ?? SaveGames().FirstOrDefault();
+
+        private static IEnumerable<string> SaveGames()
+        {
+            try
+            {
+                return new DirectoryInfo(ZXGame.get_SaveGameFolder()).GetFiles("*.zxsav")
+                    .OrderByDescending(f => f.LastWriteTimeUtc)
+                    .Select(f => Path.GetFileNameWithoutExtension(f.Name))
+                    .Where(n => !n.EndsWith("_Crash") && !n.EndsWith("_Backup") && !n.EndsWith("~")) // the game's automatic copies
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("UI: could not list save games", ex);
+                return new List<string>();
+            }
+        }
+
+        private static void FillSaves()
+        {
+            List<string> names = SaveGames().ToList();
+            if (names.SequenceEqual(_saveNames)) return;
+            _saveNames = names;
+            _saves.DeleteAllRows();
+            foreach (string n in names) _saves.AddRow(Cell(n));
+            _saves.Update();
+        }
+
+        private static void CycleColor(int slot)
+        {
+            if (slot != Session.LocalPlayer) return;
+            Session.Slot s = Session.Slots[slot - 1];
+            for (int step = 1; step <= Session.ColorNames.Length; step++)
+            {
+                int color = (s.Color + step) % Session.ColorNames.Length;
+                if (!Session.Slots.Any(o => o != s && o.Taken && o.Color == color)) { Session.SetColorTeam(color, s.Team); return; }
+            }
+        }
+
+        private static void CycleTeam(int slot)
+        {
+            if (slot != Session.LocalPlayer) return;
+            Session.Slot s = Session.Slots[slot - 1];
+            Session.SetColorTeam(s.Color, s.Team % Session.MaxPlayers + 1);
+        }
+
+        private static void SlotAction(int slot)
+        {
+            if (!Session.IsHost || slot == 1) return;
+            Session.Slot s = Session.Slots[slot - 1];
+            if (s.Taken) Session.Kick(slot);
+            else Session.SetSlotOpen(slot, !s.Open);
+        }
+
+        private static void ReadyOrStart()
+        {
+            if (Session.IsHost) Session.Start();
+            else if (Session.Current == Session.Phase.Lobby && Session.LocalPlayer >= 1) Session.SetReady(!Session.Slots[Session.LocalPlayer - 1].Ready);
+        }
+
+        private static readonly Color[] SlotColors = { Color.FromArgb(255, 90, 80), Color.FromArgb(90, 150, 255), Color.FromArgb(110, 220, 110), Color.FromArgb(240, 220, 80) };
+
+        // ================= test hook =================
+
+        private static readonly System.Diagnostics.Stopwatch TestPoll = System.Diagnostics.Stopwatch.StartNew();
+
+        /// <summary>
+        /// Test hook: uicmd[.iN].trigger in the mod folder holds one command per line, run as if the player clicked:
+        /// show | close | page N | refresh | host [name] | hostlocal [name] | join address[:port] | ready | start | chat text.
+        /// </summary>
+        [HarmonyPatch(typeof(DXGame), "SetCamera")]
+        private static class TestPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix()
+            {
+                if (TestPoll.ElapsedMilliseconds < 300) return;
+                TestPoll.Restart();
+                try
+                {
+                    string path = Path.Combine(ModEntry.Mod.ModPath, "uicmd" + Instance.FileSuffix + ".trigger");
+                    if (!File.Exists(path)) return;
+                    string[] lines = File.ReadAllLines(path);
+                    File.Delete(path);
+                    foreach (string raw in lines) RunTestCommand(raw.Trim());
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("UI: test command failed", ex);
+                }
+            }
+        }
+
+        private static void RunTestCommand(string line)
+        {
+            if (line.Length == 0) return;
+            Log.Info("UI: test command '" + line + "'");
+            string[] p = line.Split(new[] { ' ' }, 2);
+            string arg = p.Length > 1 ? p[1].Trim() : "";
+            switch (p[0].ToLowerInvariant())
+            {
+                case "show": Show(); break;
+                case "close": Close(leave: true); break;
+                case "page": if (_window != null) SelectPage(int.Parse(arg)); break;
+                case "refresh": Search(); break;
+                case "host":
+                case "hostlocal":
+                    if (arg.Length > 0) _nameField?.SetValue(arg);
+                    if (Session.Host(PlayerName(), Session.DefaultPort, p[0] == "host"))
+                    {
+                        string newest = DefaultSave();
+                        if (newest != null) Session.SetSave(newest);
+                    }
+                    break;
+                case "join":
+                    _ipField?.SetValue(arg);
+                    ConnectDirect();
+                    break;
+                case "ready": ReadyOrStart(); break;
+                case "start": Session.Start(); break;
+                case "chat": Session.Chat(arg); break;
+                case "slot": SlotAction(int.Parse(arg)); break;
+                case "color": CycleColor(Session.LocalPlayer); break;
+                case "team": CycleTeam(Session.LocalPlayer); break;
+                case "leave": Session.Leave("left the lobby"); break;
+            }
+        }
+
+        // ================= refresh =================
+
+        private static void Refresh()
+        {
+            if (_window == null) return;
+            try
+            {
+                if (Session.Current >= Session.Phase.Starting)
+                {
+                    Close(leave: false); // the game is loading
+                    return;
+                }
+                SetText(_scopeButton, _hostOnNetwork ? "LAN / internet" : "This PC only");
+                bool inLobby = Session.Current == Session.Phase.Lobby;
+                if (Session.Current == Session.Phase.Connecting) _findStatus.Text = Session.Status;
+                else if (Session.Current == Session.Phase.Idle && !string.IsNullOrEmpty(Session.Status)) _findStatus.Text = Session.Status;
+
+                _lobbyTitle.Text = !inLobby ? "Not in a lobby: find or host a game first."
+                    : Session.IsHost ? "Your lobby (port " + Session.TcpPort + ", build " + BuildInfo.Id + ")"
+                    : "Lobby of " + Session.Slots[0].Name + " (you are player " + Session.LocalPlayer + ")";
+                for (int i = 0; i < 4; i++)
+                {
+                    Session.Slot s = Session.Slots[i];
+                    bool me = inLobby && s.Player == Session.LocalPlayer;
+                    _slotName[i].Text = !inLobby ? "" : s.Taken ? s.Name + (me ? " (you)" : "") + (s.Player == 1 ? " [host]" : "") : s.Open ? "(open)" : "(closed)";
+                    _slotName[i].ColorHue = s.Taken ? SlotColors[s.Color % SlotColors.Length] : Color.Gray;
+                    _slotColor[i].Visible = inLobby && s.Taken;
+                    _slotTeam[i].Visible = inLobby && s.Taken;
+                    SetText(_slotColor[i], Session.ColorNames[s.Color % Session.ColorNames.Length] + (me ? " >" : ""));
+                    SetText(_slotTeam[i], "Team " + s.Team + (me ? " >" : ""));
+                    _slotReady[i].Text = inLobby && s.Taken ? (s.Player == 1 ? "host" : s.Ready ? "ready" : "not ready") : "";
+                    _slotReady[i].ColorHue = s.Ready ? Color.LightGreen : Color.Salmon;
+                    bool hostAction = inLobby && Session.IsHost && s.Player != 1;
+                    _slotAction[i].Visible = hostAction;
+                    if (hostAction) SetText(_slotAction[i], s.Taken ? "Kick" : s.Open ? "Close slot" : "Open slot");
+                }
+                _saveText.Text = !inLobby ? "" : "Save game: " + (string.IsNullOrEmpty(Session.SaveName) ? "(none chosen)" : Session.SaveName)
+                    + "   |   New map: coming soon";
+                _saves.Visible = inLobby && Session.IsHost;
+                if (inLobby && Session.IsHost)
+                {
+                    FillSaves();
+                    int sel = _saveNames.IndexOf(Session.SaveName);
+                    if (sel >= 0 && _saves.SelectedIndex != sel) _saves.SelectedIndex = sel;
+                }
+                List<string> chat = Session.ChatLines;
+                for (int i = 0; i < _chatLines.Length; i++)
+                {
+                    int index = chat.Count - _chatLines.Length + i;
+                    _chatLines[i].Text = inLobby && index >= 0 ? chat[index] : "";
+                }
+                _chatField.Object.Visible = inLobby;
+                _readyStartButton.Visible = inLobby;
+                _leaveButton.Visible = inLobby;
+                if (inLobby)
+                {
+                    if (Session.IsHost)
+                    {
+                        string why = Session.CannotStartReason();
+                        SetText(_readyStartButton, "Start game");
+                        _lobbyStatus.Text = why ?? "Everyone is ready.";
+                    }
+                    else
+                    {
+                        bool ready = Session.Slots[Session.LocalPlayer - 1].Ready;
+                        SetText(_readyStartButton, ready ? "Not ready" : "Ready");
+                        _lobbyStatus.Text = ready ? "Waiting for the host to start." : "Press Ready when you are.";
+                    }
+                }
+                else _lobbyStatus.Text = "";
+                SelectPage(inLobby ? PageLobby : _window.TabControl.SelectedIndex == PageLobby ? PageFind : _window.TabControl.SelectedIndex);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("UI: refresh failed", ex);
+            }
+        }
+    }
+}

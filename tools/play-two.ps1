@@ -8,7 +8,11 @@
 param(
     [string]$Save = "alphabeta12",
     [string]$GameDir = "F:\SteamLibrary\steamapps\common\They Are Billions",
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    # Start both windows on the main menu instead of in a game: use Multiplayer in the menu (host in one window,
+    # join in the other via Find game or 127.0.0.1). For testing the lobby by hand.
+    [switch]$Menu,
+    [int]$Windows = 2
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
@@ -34,12 +38,14 @@ if (Test-Path $backup) { Write-Step "Found an old $backup (previous run did not 
 else { Copy-Item $ini $backup }
 $settings = [ordered]@{
     DeterministicMode = "true"; NetMode = "auto"; AutoRun = $Save; AutoRunPlay = "true"
+    AutoSession = "off"
     RestoreSaveOnStart = $Save; ModeSequence = ""; ReplayInputs = ""
     # Desync hunting: a state checksum every tick and a full entity dump every 150 ticks (5 s), for up to 2 hours,
     # plus inputs.csv with every order. compare-runs.ps1 runs on both recordings when the windows are closed.
     RecordTicks = "216000"; DumpEvery = "150"
     PauseWhenDone = "false"; SteamHost = ""
 }
+if ($Menu) { $settings.NetMode = "off"; $settings.AutoRun = ""; $settings.AutoRunPlay = "false" }
 $started = Get-Date
 $lines = [Collections.Generic.List[string]](Get-Content $backup)
 foreach ($key in $settings.Keys) {
@@ -86,6 +92,14 @@ try {
     $env:SteamAppId = "644930"; $env:SteamGameId = "644930"
     Start-Process -FilePath $exe -WorkingDirectory $GameDir
     if (-not (Wait-ForCount 2 60)) { throw "Window 2 did not start" }
+    for ($k = 3; $k -le $Windows; $k++) {
+        Start-Sleep -Seconds 8
+        Write-Step "Starting window $k"
+        Clear-CrashFlag
+        Start-Process -FilePath $exe -WorkingDirectory $GameDir
+        if (-not (Wait-ForCount $k 60)) { throw "Window $k did not start" }
+    }
+    if ($Menu) { Write-Step "All windows start on the main menu: choose Multiplayer, host in one window and join from the others." }
 
     # The game keeps its own window size and position (moving/resizing it has no effect), so we don't try.
     # Keep both windows visible: a hidden window draws no frames, and lockstep then makes the other one wait.

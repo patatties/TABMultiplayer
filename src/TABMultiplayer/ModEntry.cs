@@ -22,6 +22,8 @@ namespace TABMultiplayer
             Mod = mod;
             Instance.Claim();
             Log.Init(mod.ModPath);
+            // Test scripts map "instance N" to its process through this file (the Steam-started process is not the first one).
+            try { System.IO.File.WriteAllText(System.IO.Path.Combine(mod.ModPath, "instance" + Instance.FileSuffix + ".pid"), System.Diagnostics.Process.GetCurrentProcess().Id.ToString()); } catch { }
             try
             {
                 Log.Info("TABMultiplayer " + BuildInfo.Describe() + " loaded (instance " + Instance.Id + ").");
@@ -39,6 +41,7 @@ namespace TABMultiplayer
                 Determinism.AutoRunner.Init(config);
                 Net.SteamSession.Configure(config);
                 Net.AutoSession.Configure(config);
+                Net.RepaintPump.Start();
                 // One patch class at a time, so a single failing patch doesn't disable all the others.
                 foreach (Type type in AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly()))
                 {
