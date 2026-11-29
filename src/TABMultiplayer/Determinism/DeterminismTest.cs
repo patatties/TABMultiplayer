@@ -51,6 +51,8 @@ namespace TABMultiplayer.Determinism
                 SimRandom.ProbeFrom = _config.ProbeFromTick;
                 EntityProbe.Reset(_config.TraceEntity);
                 AngleWatch.Reset(_config.WatchEntities);
+                RenderSmoothness.Reset();
+                RenderPosition.TestNoDisplayPosition = _config.TestRenderNoDisplayPosition;
                 SimRandom.StartTrace(_config.ProbeTicks);
                 SimScheduler.Reset();
                 PhysicsProbe.Reset();

@@ -60,6 +60,9 @@ namespace TABMultiplayer
         /// <summary>Diagnostics: entity IDs whose Angle/TargetAngle changes are logged to angle-watch.csv (AngleWatch).</summary>
         public string WatchEntities { get; private set; } = "";
 
+        /// <summary>Test: the old jittery render (units not moved by the render at all), to calibrate RenderSmoothness.</summary>
+        public bool TestRenderNoDisplayPosition { get; private set; }
+
         /// <summary>True when ModeSequence is set and not all of its steps were used yet.</summary>
         public bool HasSequenceStepsLeft { get; private set; }
 
@@ -221,6 +224,7 @@ SteamHost =
                 config.TestKeepLocalSelection = GetBool(values, "TestKeepLocalSelection", false);
                 config.TestCameraFollowSelection = GetBool(values, "TestCameraFollowSelection", false);
                 if (values.TryGetValue("WatchEntities", out var watch)) config.WatchEntities = watch;
+                config.TestRenderNoDisplayPosition = GetBool(values, "TestRenderNoDisplayPosition", false);
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 if (values.TryGetValue("SteamHost", out var steamHost)) config.SteamHost = steamHost;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);

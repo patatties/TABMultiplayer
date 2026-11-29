@@ -56,6 +56,9 @@ namespace TABMultiplayer.Determinism
             Log.Info("RenderPosition: replaced " + Replaced + " Position write(s) in DXEntity.UpdateSceneObjectParallel");
         }
 
+        /// <summary>Test: the old behaviour that jittered (render does not move units at all), to calibrate RenderSmoothness.</summary>
+        public static bool TestNoDisplayPosition;
+
         private static void SetFromRender(DXEntity entity, PointF position)
         {
             if (!Active)
@@ -63,6 +66,7 @@ namespace TABMultiplayer.Determinism
                 entity.Position = position;
                 return;
             }
+            if (TestNoDisplayPosition) return;
             ref PointF field = ref PositionField(entity);
             if (field == position) return;
             Saved.Enqueue(new KeyValuePair<DXEntity, PointF>(entity, field));
@@ -82,7 +86,23 @@ namespace TABMultiplayer.Determinism
         private static class BeforeLogicPatch
         {
             [HarmonyPrefix]
-            private static void Prefix() => Restore();
+            private static void Prefix()
+            {
+                Restore();
+                RenderSmoothness.ReportIfDue();
+            }
+        }
+
+        /// <summary>After the render update: measure the position that is actually drawn (RenderSmoothness).</summary>
+        [HarmonyPatch(typeof(DXEntity), "UpdateSceneObjectParallel")]
+        private static class MeasurePatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(DXEntity __instance)
+            {
+                if (!Active || __instance.PhysicalType != DXBodyType.Dynamic) return;
+                RenderSmoothness.Sample(__instance.ID, PositionField(__instance));
+            }
         }
 
         /// <summary>Order input runs at frame start and reads Position too: make sure nothing display-only is left.</summary>
