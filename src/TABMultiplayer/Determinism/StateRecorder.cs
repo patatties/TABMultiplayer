@@ -54,6 +54,9 @@ namespace TABMultiplayer.Determinism
         /// <summary>Number of completed ticks.</summary>
         public int Tick => _tick;
 
+        /// <summary>Folder of this recording (ticks.csv, inputs.csv, dumps.csv ...).</summary>
+        public string Dir => _dir;
+
         public void OnLogicTick()
         {
             if (_finished) return;

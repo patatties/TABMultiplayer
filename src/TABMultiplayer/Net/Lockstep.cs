@@ -654,6 +654,7 @@ namespace TABMultiplayer.Net
             if (a != b)
             {
                 Desyncs++;
+                LogShipper.OnDesync();
                 if (Desyncs <= 5)
                     Log.Error("Lockstep: DESYNC at tick " + tick + " with player " + player + " (local " + a.ToString("x16") + ", player " + player + " " + b.ToString("x16") + ")");
             }

@@ -14,6 +14,9 @@ namespace TABMultiplayer
         private static readonly object Gate = new object();
         private static string _path;
 
+        /// <summary>Full path of this instance's log file (LogShipper sends it to the host).</summary>
+        public static string FilePath => _path;
+
         public static void Init(string modPath)
         {
             _path = Path.Combine(modPath, "TABMultiplayer" + Instance.FileSuffix + ".log");

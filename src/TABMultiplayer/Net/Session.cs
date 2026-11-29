@@ -79,12 +79,15 @@ namespace TABMultiplayer.Net
 
         // Game start
         private static int _gameId;
+        private static DateTime _gameStart;
+        private static readonly Dictionary<string, string[]> IncomingFiles = new Dictionary<string, string[]>();
         private static List<int> _gamePlayers = new List<int>();
         private static bool _pendingLevel;
         private static bool _unpausePending;
         private static readonly Stopwatch LevelVisible = new Stopwatch();
         private static readonly Stopwatch SinceStart = new Stopwatch();
         private static readonly Stopwatch OnMenu = new Stopwatch();
+        private static bool _finalUploadSent;
         private static readonly ConcurrentQueue<(int Player, string Line)> GameBuffer = new ConcurrentQueue<(int, string)>();
         private static volatile bool _lockstepAttached;
         private static readonly Dictionary<string, string[]> IncomingSave = new Dictionary<string, string[]>();
@@ -417,6 +420,9 @@ namespace TABMultiplayer.Net
             catch (Exception ex) { Log.Error("Session: sending to player " + player + " failed: " + ex.Message); }
         }
 
+        /// <summary>Client: a lobby-layer message to the host (also during the game, e.g. LogShipper).</summary>
+        public static void SendToHost(string message) => Send(1, message);
+
         private static void Broadcast(string message)
         {
             List<int> players;
@@ -525,6 +531,25 @@ namespace TABMultiplayer.Net
                 case "S.HELLO":
                     if (IsHost) OnHello(link, p, setPlayer);
                     break;
+                case "S.LOG": // host: S.LOG|base64 (new lines of a client's log)
+                    if (IsHost && from > 1 && p.Length > 1) LogShipper.AppendLog(LogShipper.FolderFor(from, Slots[from - 1].Name, _gameId, _gameStart), p[1]);
+                    break;
+                case "S.FILE": // host: S.FILE|name|index|count|base64 (a gzipped recording file of a client)
+                {
+                    if (!IsHost || from <= 1 || p.Length < 5) break;
+                    string key = from + "/" + p[1];
+                    int index = ParseInt(p[2], 0), count = ParseInt(p[3], 1);
+                    if (!IncomingFiles.TryGetValue(key, out string[] chunks) || chunks.Length != count) IncomingFiles[key] = chunks = new string[count];
+                    chunks[index] = p[4];
+                    if (chunks.Any(c => c == null)) break;
+                    IncomingFiles.Remove(key);
+                    var bytes = new MemoryStream();
+                    foreach (string chunk in chunks) { byte[] part = Convert.FromBase64String(chunk); bytes.Write(part, 0, part.Length); }
+                    string folder = LogShipper.FolderFor(from, Slots[from - 1].Name, _gameId, _gameStart);
+                    LogShipper.WriteFile(folder, p[1], bytes.ToArray());
+                    Log.Info("Session: received " + p[1] + " of player " + from + " into " + folder);
+                    break;
+                }
                 case "S.READY":
                     if (IsHost && from > 1 && Current == Phase.Lobby) { Slots[from - 1].Ready = p.Length > 1 && p[1] == "1"; BroadcastLobby(); Notify(); }
                     break;
@@ -604,6 +629,7 @@ namespace TABMultiplayer.Net
         private static void BeginGame(int gameId, string save, List<int> players)
         {
             _gameId = gameId;
+            _gameStart = DateTime.Now;
             _gamePlayers = players;
             SaveName = save;
             Current = Phase.Starting;
@@ -631,6 +657,7 @@ namespace TABMultiplayer.Net
             Lockstep.StartSession(IsHost, LocalPlayer, links, _gamePlayers, inputDelay, SaveName);
             _lockstepAttached = true;
             while (GameBuffer.TryDequeue(out var m)) Lockstep.Deliver(m.Player, m.Line);
+            LogShipper.Reset();
             Current = Phase.InGame;
             Notify();
         }
@@ -670,6 +697,10 @@ namespace TABMultiplayer.Net
             }
             if (Current == Phase.InGame && OnMenu.Elapsed.TotalSeconds > 1)
             {
+                // A client first sends its log and recording to the host, then leaves a moment later (delivery).
+                if (!IsHost && !_finalUploadSent) { _finalUploadSent = true; LogShipper.FinalUpload(); return; }
+                if (!IsHost && OnMenu.Elapsed.TotalSeconds < 3) return;
+                _finalUploadSent = false;
                 Lockstep.Stop();
                 Leave("the game ended");
             }
@@ -684,6 +715,7 @@ namespace TABMultiplayer.Net
             }
             AutoSession.Frame();
             WatchMainMenu();
+            LogShipper.Frame();
             if (_unpausePending)
             {
                 ZXGame zx = ZXGame.get_Current();
