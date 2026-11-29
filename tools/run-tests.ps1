@@ -20,7 +20,11 @@ param(
     # says Running. Actions: Space (post a Space key press to that window; does not reach a Steam-started
     # instance), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process).
     # Instance k is the k-th game process started in the batch.
-    [string]$Actions = ""
+    [string]$Actions = "",
+    [string]$Save = "alphabeta12",
+    [string]$Replay = "F:\SteamLibrary\steamapps\common\They Are Billions\Mods\TABMultiplayer\runs\_recording-3\20261129-000754-MP-_New_Level_\inputs.csv",
+    # Extra ini settings for this run, e.g. "AutoSession=auto;NetMode=off;TestCameraFollowSelection=true"
+    [string]$Extra = ""
 )
 $ErrorActionPreference = "Stop"
 $mod = Join-Path $GameDir "Mods\TABMultiplayer"
@@ -205,6 +209,26 @@ function Start-GameInstance([int]$expected) {
 
 if ((Get-GameProcesses).Count -gt 0) { throw "The game is already running. Close it first." }
 
+# ---- test settings for this run (the player's ini is restored at the end) ----
+$iniPath = Join-Path $mod "TABMultiplayer.ini"
+$iniBackup = "$iniPath.before-run-tests"
+if (-not (Test-Path $iniBackup)) { Copy-Item $iniPath $iniBackup }
+$testSettings = [ordered]@{
+    DeterministicMode = "true"; RecordTicks = "3600"; DumpEvery = "30"; PauseWhenDone = "true"
+    ModeSequence = ((1..$Runs | ForEach-Object { "MP" }) -join ","); RestoreSaveOnStart = $Save; AutoRun = $Save
+    ReplayInputs = $Replay; NetMode = "auto"; NetPlayers = [string]$Parallel; AutoSession = "off"; AutoUpdate = "false"
+}
+foreach ($pair in ($Extra -split ";" | Where-Object { $_.Trim() })) { $k, $v = $pair -split "=", 2; $testSettings[$k.Trim()] = $v.Trim() }
+$iniLines = [Collections.Generic.List[string]](Get-Content $iniBackup)
+foreach ($key in $testSettings.Keys) {
+    $line = "$key = $($testSettings[$key])"
+    $k = $key
+    $at = $iniLines.FindIndex([Predicate[string]] { param($l) $l.Contains("=") -and ($l.Split("=")[0]).Trim() -eq $k }.GetNewClosure())
+    if ($at -ge 0) { $iniLines[$at] = $line } else { $iniLines.Add($line) }
+}
+[IO.File]::WriteAllLines($iniPath, $iniLines)
+try {
+
 # Fresh sequence state (all instances); previous runs go to runs\_previous-<time>
 Get-ChildItem $mod -Filter "ModeSequence*.state" -ErrorAction SilentlyContinue | Remove-Item
 $old = Get-ChildItem $runsDir -Directory -ErrorAction SilentlyContinue | Where-Object Name -notlike '_*'
@@ -330,4 +354,11 @@ if ($Label) {
     New-Item -ItemType Directory -Force $dest | Out-Null
     $done | Move-Item -Destination $dest
     Write-Host "Runs moved to $dest"
+}
+}
+finally {
+    # The player's own settings back, and no unfinished test sequence left behind (it would auto-start a game).
+    if (Test-Path $iniBackup) { Copy-Item $iniBackup $iniPath -Force; Remove-Item $iniBackup }
+    Get-ChildItem $mod -Filter "ModeSequence*.state" -ErrorAction SilentlyContinue | Remove-Item
+    Write-Host "ini restored"
 }

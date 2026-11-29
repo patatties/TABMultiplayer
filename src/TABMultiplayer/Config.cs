@@ -63,6 +63,12 @@ namespace TABMultiplayer
         /// <summary>Test: the old jittery render (units not moved by the render at all), to calibrate RenderSmoothness.</summary>
         public bool TestRenderNoDisplayPosition { get; private set; }
 
+        /// <summary>Test: window 2 pretends its own grass setting is this (e.g. Low), to show the grass desync. Empty = off.</summary>
+        public string TestGrassQualityInstance2 { get; private set; } = "";
+
+        /// <summary>Test: false = do not force the same grass setting in multiplayer (shows the desync the fix prevents).</summary>
+        public bool EnforceGrassQuality { get; private set; } = true;
+
         /// <summary>True when ModeSequence is set and not all of its steps were used yet.</summary>
         public bool HasSequenceStepsLeft { get; private set; }
 
@@ -243,6 +249,8 @@ RestoreSaveOnStart =
                 config.TestCameraFollowSelection = GetBool(values, "TestCameraFollowSelection", false);
                 if (values.TryGetValue("WatchEntities", out var watch)) config.WatchEntities = watch;
                 config.TestRenderNoDisplayPosition = GetBool(values, "TestRenderNoDisplayPosition", false);
+                if (values.TryGetValue("TestGrassQualityInstance2", out var tg)) config.TestGrassQualityInstance2 = tg.Trim();
+                config.EnforceGrassQuality = GetBool(values, "EnforceGrassQuality", true);
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);
                 config.ProbeTicks = GetInt(values, "ProbeTicks", 60);

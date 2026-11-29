@@ -23,7 +23,8 @@ namespace TABMultiplayer.Net
         private const int ChunkBytes = 192 * 1024;
 
         private static long _logOffset;
-        private static bool _desyncSent, _finalSent;
+        private static bool _desyncSent, _finalSent, _desyncUploadPending;
+        private static readonly Stopwatch DesyncWait = new Stopwatch();
         private static readonly Stopwatch Timer = Stopwatch.StartNew();
 
         private static bool Active => Session.Current == Session.Phase.InGame && !Session.IsHost;
@@ -33,6 +34,7 @@ namespace TABMultiplayer.Net
         {
             _desyncSent = false;
             _finalSent = false;
+            _desyncUploadPending = false;
             Timer.Restart();
             try { _logOffset = File.Exists(Log.FilePath) ? new FileInfo(Log.FilePath).Length : 0; }
             catch { _logOffset = 0; }
@@ -41,6 +43,13 @@ namespace TABMultiplayer.Net
         /// <summary>Main thread, every frame (from Session's frame).</summary>
         public static void Frame()
         {
+            // The recorder writes its files every 10 s of game time: send the desync recording a little later.
+            if (_desyncUploadPending && Active && DesyncWait.Elapsed.TotalSeconds > 12)
+            {
+                _desyncUploadPending = false;
+                SendNewLogLines();
+                SendRecording(includeDumps: true);
+            }
             if (!Active || Timer.Elapsed.TotalSeconds < LogIntervalSec) return;
             Timer.Restart();
             SendNewLogLines();
@@ -53,9 +62,9 @@ namespace TABMultiplayer.Net
             {
                 if (!Active || _desyncSent) return;
                 _desyncSent = true;
-                Log.Info("LogShipper: desync, sending this player's recording to the host");
-                SendNewLogLines();
-                SendRecording(includeDumps: true);
+                Log.Info("LogShipper: desync, sending this player's recording to the host in a moment (once it is on disk)");
+                _desyncUploadPending = true;
+                DesyncWait.Restart();
             });
         }
 
