@@ -32,7 +32,7 @@ namespace TABMultiplayer.Net
     /// </summary>
     internal static class Lockstep
     {
-        public const int ProtocolVersion = 2;
+        public const int ProtocolVersion = 3; // 3: HELLO carries the mod build
         private const int HashInterval = 30;
         private const int PingIntervalMs = 2000;
         private const double PeerTimeoutSec = 30;
@@ -88,7 +88,7 @@ namespace TABMultiplayer.Net
             Reset(isHost, inputDelay, saveTag);
             ILink link = attach(OnMessage);
             _peer = link;
-            link.Send("HELLO|" + ProtocolVersion + "|" + LocalPlayer + "|" + _saveTag);
+            link.Send("HELLO|" + ProtocolVersion + "|" + LocalPlayer + "|" + BuildInfo.Id + ";" + _saveTag);
             Log.Info("Lockstep: " + (isHost ? "host" : "client") + " over " + link + ", input delay " + InputDelay + " ticks, save '" + _saveTag + "'");
         }
 
@@ -153,7 +153,7 @@ namespace TABMultiplayer.Net
                 }
                 client.NoDelay = true;
                 _peer = new Peer(client, OnMessage);
-                _peer.Send("HELLO|" + ProtocolVersion + "|" + LocalPlayer + "|" + _saveTag);
+                _peer.Send("HELLO|" + ProtocolVersion + "|" + LocalPlayer + "|" + BuildInfo.Id + ";" + _saveTag);
                 Log.Info("Lockstep: connected to " + client.Client.RemoteEndPoint);
             }
             catch (Exception ex)
@@ -223,10 +223,16 @@ namespace TABMultiplayer.Net
                 case "HELLO":
                     if (p[1] != ProtocolVersion.ToString(CultureInfo.InvariantCulture))
                         Log.Error("Lockstep: protocol mismatch " + p[1]);
-                    if (p.Length > 3 && p[3] != _saveTag)
-                        Log.Error("Lockstep: other player loaded a different save: '" + p[3] + "' (here '" + _saveTag + "')");
+                    // HELLO|protocol|player|build;save
+                    string[] hello = p.Length > 3 ? p[3].Split(new[] { ';' }, 2) : new string[0];
+                    string theirBuild = hello.Length == 2 ? hello[0] : "?";
+                    string theirSave = hello.Length == 2 ? hello[1] : (hello.Length == 1 ? hello[0] : "");
+                    if (theirBuild != BuildInfo.Id)
+                        Log.Error("Lockstep: the other player runs mod build " + theirBuild + ", here " + BuildInfo.Id + ": expect desyncs");
+                    if (theirSave != _saveTag)
+                        Log.Error("Lockstep: other player loaded a different save: '" + theirSave + "' (here '" + _saveTag + "')");
                     _helloReceived = true;
-                    Log.Info("Lockstep: hello from player " + p[2]);
+                    Log.Info("Lockstep: hello from player " + p[2] + " (mod build " + theirBuild + ")");
                     break;
                 case "IN": // IN|boundary|player|seq;event
                 {

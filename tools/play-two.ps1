@@ -35,9 +35,9 @@ else { Copy-Item $ini $backup }
 $settings = [ordered]@{
     DeterministicMode = "true"; NetMode = "auto"; AutoRun = $Save; AutoRunPlay = "true"
     RestoreSaveOnStart = $Save; ModeSequence = ""; ReplayInputs = ""
-    # Desync hunting: a state checksum every tick and a full entity dump every 150 ticks (5 s) for 20 minutes,
+    # Desync hunting: a state checksum every tick and a full entity dump every 150 ticks (5 s), for up to 2 hours,
     # plus inputs.csv with every order. compare-runs.ps1 runs on both recordings when the windows are closed.
-    RecordTicks = "36000"; DumpEvery = "150"
+    RecordTicks = "216000"; DumpEvery = "150"
     PauseWhenDone = "false"; SteamHost = ""
 }
 $started = Get-Date

@@ -72,7 +72,16 @@ namespace TABMultiplayer.Net
         private static Action<string> _lockstepHandler;
         private static readonly List<(int Game, string Message)> Buffered = new List<(int, string)>();
 
-        private static string ModVersion => typeof(SteamSession).Assembly.GetName().Version.ToString();
+        /// <summary>Exact build of the mod (DLL hash); both players must match. See BuildInfo.</summary>
+        private static string ModVersion => BuildInfo.Id;
+
+        /// <summary>Message window for the local player (main thread).</summary>
+        private static void Notice(string title, string text)
+        {
+            Log.Info("Steam: notice '" + title + "': " + text);
+            try { ZX.GUI.ZXMessageBox.ShowOK(title, text, null); }
+            catch (Exception ex) { Log.Error("Steam: could not show a message window", ex); }
+        }
 
         public static void Configure(Config config)
         {
@@ -196,6 +205,7 @@ namespace TABMultiplayer.Net
             Lobby = new CSteamID(result.m_ulSteamIDLobby);
             IsHost = true;
             SteamMatchmaking.SetLobbyData(Lobby, LobbyKey, ModVersion);
+            SteamMatchmaking.SetLobbyData(Lobby, "built", BuildInfo.BuiltUtc);
             SteamMatchmaking.SetLobbyData(Lobby, "save", _hostSave);
             SteamFriends.SetRichPresence("connect", "+connect_lobby " + Lobby.m_SteamID.ToString(CultureInfo.InvariantCulture));
             Log.Info("Steam: lobby " + Lobby + " created; opening the invite dialog");
@@ -239,8 +249,19 @@ namespace TABMultiplayer.Net
             Peer = owner;
             string hostVersion = SteamMatchmaking.GetLobbyData(lobby, LobbyKey);
             Log.Info("Steam: entered lobby of " + Name(owner) + " (mod " + hostVersion + ", save '" + SteamMatchmaking.GetLobbyData(lobby, "save") + "')");
-            if (hostVersion != ModVersion) Log.Error("Steam: host runs mod version " + hostVersion + ", here " + ModVersion);
-            SendRaw(Peer, "JOIN|" + ModVersion + "|" + Name(_me));
+            if (hostVersion != ModVersion)
+            {
+                string hostBuilt = SteamMatchmaking.GetLobbyData(lobby, "built");
+                Log.Error("Steam: host runs mod build " + hostVersion + " (" + hostBuilt + " UTC), here " + ModVersion + " (" + BuildInfo.BuiltUtc + " UTC); leaving the lobby");
+                SteamMatchmaking.LeaveLobby(lobby);
+                Lobby = CSteamID.Nil;
+                Peer = CSteamID.Nil;
+                Notice("Different mod version",
+                    "The host has a different build of TAB Multiplayer.\n\nHost: " + hostVersion + " (" + hostBuilt + " UTC)\nYou: "
+                    + ModVersion + " (" + BuildInfo.BuiltUtc + " UTC)\n\nInstall the same zip as the host and try again.");
+                return;
+            }
+            SendRaw(Peer, "JOIN|" + ModVersion + "|" + Name(_me) + "|" + BuildInfo.BuiltUtc);
         }
 
         private static void OnLobbyChatUpdate(LobbyChatUpdate_t c)
@@ -343,13 +364,14 @@ namespace TABMultiplayer.Net
                     if (!IsHost) return;
                     if (Peer != CSteamID.Nil && Peer != from)
                     {
-                        SendRaw(from, "REJECT|this game already has two players");
+                        SendRaw(from, GameId != 0 ? "REJECT|This game has already started." : "REJECT|This game already has two players.");
                         return;
                     }
                     if (p.Length > 1 && p[1] != ModVersion)
                     {
-                        SendRaw(from, "REJECT|mod version " + ModVersion + " needed, you have " + p[1]);
-                        Log.Error("Steam: " + Name(from) + " has mod version " + p[1] + ", here " + ModVersion);
+                        string theirBuilt = p.Length > 3 ? p[3] : "?";
+                        SendRaw(from, "REJECT|The host has a different build of TAB Multiplayer. Host: " + ModVersion + " (" + BuildInfo.BuiltUtc + " UTC), you: " + p[1] + " (" + theirBuilt + " UTC). Install the same zip as the host.");
+                        Log.Error("Steam: " + Name(from) + " has mod build " + p[1] + " (" + theirBuilt + " UTC), here " + ModVersion + " (" + BuildInfo.BuiltUtc + " UTC); refused");
                         return;
                     }
                     Peer = from;
@@ -359,6 +381,7 @@ namespace TABMultiplayer.Net
 
                 case "REJECT":
                     Log.Error("Steam: the host refused: " + (p.Length > 1 ? p[1] : "?"));
+                    Notice("Could not join", p.Length > 1 ? p[1] : "The host refused.");
                     break;
 
                 case "SAVE": // SAVE|name|ext|index|count|b64

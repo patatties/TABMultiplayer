@@ -24,7 +24,7 @@ namespace TABMultiplayer
             Log.Init(mod.ModPath);
             try
             {
-                Log.Info("TABMultiplayer " + typeof(ModEntry).Assembly.GetName().Version + " loaded (instance " + Instance.Id + ").");
+                Log.Info("TABMultiplayer " + BuildInfo.Describe() + " loaded (instance " + Instance.Id + ").");
                 Log.Info("Mod path: " + mod.ModPath);
                 Log.Info("Game: " + typeof(ZX.ZXGame).Assembly.GetName().Version
                          + ", CLR " + Environment.Version

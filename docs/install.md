@@ -85,6 +85,6 @@ powershell -ExecutionPolicy Bypass -File .\tools\package.ps1
 ```
 
 This builds the mod and writes `build\TABMultiplayer-<date>.zip` with only the DLL and `ModInfos.json`.
-It also prints the start of the DLL's SHA256: you and the guest need **exactly the same build**, or the
-host refuses the join ("mod version ... needed"). After every change to the mod, send a new zip and install it
+It also prints the build ID (the start of the DLL's SHA256). You and the guest need **exactly the same build**. The
+game checks it: a guest with a different build gets a "Different mod version" window and can't join. After every change to the mod, send a new zip and install it
 on your own game as well (`dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true`).

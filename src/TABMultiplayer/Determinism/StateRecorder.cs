@@ -126,11 +126,26 @@ namespace TABMultiplayer.Determinism
             else if (_tick % 300 == 0) Write(); // every 10 s game time, so a crash or a lost game still leaves data
         }
 
+        private bool _filesStarted;
+
         private void Write()
         {
             Directory.CreateDirectory(_dir);
-            File.WriteAllText(Path.Combine(_dir, "ticks.csv"), _ticks.ToString());
-            File.WriteAllText(Path.Combine(_dir, "dumps.csv"), _dumps.ToString());
+            // ticks.csv and dumps.csv only grow: write the new part and drop it from memory, so a session of hours
+            // costs the same per write as the first minute (this runs on the logic thread, lockstep waits for it).
+            if (!_filesStarted)
+            {
+                File.WriteAllText(Path.Combine(_dir, "ticks.csv"), _ticks.ToString());
+                File.WriteAllText(Path.Combine(_dir, "dumps.csv"), _dumps.ToString());
+                _filesStarted = true;
+            }
+            else
+            {
+                File.AppendAllText(Path.Combine(_dir, "ticks.csv"), _ticks.ToString());
+                File.AppendAllText(Path.Combine(_dir, "dumps.csv"), _dumps.ToString());
+            }
+            _ticks.Clear();
+            _dumps.Clear();
             if (SimRandom.Enabled)
             {
                 File.WriteAllText(Path.Combine(_dir, "random-calls.csv"), SimRandom.TakeTrace());

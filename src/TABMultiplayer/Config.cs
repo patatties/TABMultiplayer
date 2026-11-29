@@ -90,6 +90,10 @@ namespace TABMultiplayer
         {
             DeterministicMode = true;
             PauseWhenDone = false;
+            // Keep all diagnostics on in real sessions for now (user, 2026-11-29): record the whole game (state hash every
+            // tick, entity dump every 5 s, all orders), so any desync can be analysed afterwards.
+            RecordTicks = Math.Max(RecordTicks, 216000); // 2 hours; the recording also ends when the level unloads
+            if (DumpEvery <= 0 || DumpEvery < 150) DumpEvery = 150;
             ReplayInputs = "";
             CameraWander = false;
         }

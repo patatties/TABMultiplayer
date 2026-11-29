@@ -8,7 +8,8 @@ Smoke test on one PC, 2026-11-29: the lobby is created and Steam's "Choose Frien
 - They Are Billions 1.0.14.29 on Steam, with TABModLoader v1.1.9 and the mod installed:
   step by step in [install.md](install.md).
 - **Exactly the same TABMultiplayer build**: the host makes a zip with `tools\package.ps1` and sends it.
-  Compare the SHA256 the script prints with the guest's DLL (`Get-FileHash TABMultiplayer.dll`).
+  The game checks this itself: the first line of each log shows the build (for example `build C21B4A102820`), and a
+  guest with a different build can't join.
 - Steam friends with each other, and the Steam overlay enabled (Steam > Settings > In Game).
 
 ## Host (player 1)
@@ -44,6 +45,7 @@ Smoke test on one PC, 2026-11-29: the lobby is created and Steam's "Choose Frien
 | 4 | Either player: press Space | Both continue |
 | 5 | Player 1: press Esc (menu) | The menu opens, but the game keeps running (no free pause) |
 | 6 | Player 2: close the game (or pull the network cable) | Player 1 sees "The other player left the game" and keeps playing (after a cable pull: within 30 s) |
+| 7 | (Optional) Player 2 installs an older or newer zip and joins | Player 2 gets the window "Different mod version" with both builds and leaves the lobby again. Player 2's log: `host runs mod build ... leaving the lobby`. The host's log: player 2 entered and left the lobby |
 
 ## Afterwards: send these files to the host
 
