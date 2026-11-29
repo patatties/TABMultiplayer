@@ -5,10 +5,10 @@ Smoke test on one PC, 2026-11-29: the lobby is created and Steam's "Choose Frien
 
 ## What both players need
 
-- They Are Billions 1.0.14.29 on Steam, with TABModLoader v1.1.9 installed (see README, "Install").
-- **Exactly the same TABMultiplayer build** (the host refuses a different mod version).
-  Copy the whole folder `<game>\Mods\TABMultiplayer` from the host PC, but delete `TABMultiplayer.ini`,
-  the `runs` folder and all `*.state` / `heartbeat*` files from the copy.
+- They Are Billions 1.0.14.29 on Steam, with TABModLoader v1.1.9 and the mod installed:
+  step by step in [install.md](install.md).
+- **Exactly the same TABMultiplayer build**: the host makes a zip with `tools\package.ps1` and sends it.
+  Compare the SHA256 the script prints with the guest's DLL (`Get-FileHash TABMultiplayer.dll`).
 - Steam friends with each other, and the Steam overlay enabled (Steam > Settings > In Game).
 
 ## Host (player 1)
