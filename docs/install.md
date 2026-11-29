@@ -23,6 +23,8 @@ It contains `TheyAreBillions.exe`. Keep this window open; the steps below call i
 1. Download `ModLoaderUpdate.zip` of version **1.1.9** from the TABModLoader releases page:
    <https://codeberg.org/JKstring/TABModLoader/releases>
    (or ask the host to send you the same file).
+   Check: the zip's SHA256 is `3b4a08605163ae4e5febb4726f98761a09cd05eb3148cf5abfd56f7f2405c12b`
+   (PowerShell: `Get-FileHash ModLoaderUpdate.zip`).
 2. Unzip it. Inside is `TheyAreBillions_ModLoaderUpdate.exe`.
 3. In the game folder, **back up the original**: rename `TheyAreBillions.exe` to `TheyAreBillions.original.exe`.
 4. Copy `TheyAreBillions_ModLoaderUpdate.exe` into the game folder and rename it to `TheyAreBillions.exe`.
@@ -67,6 +69,14 @@ Note: a Steam update of the game, or "Verify integrity", also removes the mod lo
 (if the game version changed, the loader may not work until it gets an update).
 
 ---
+
+## For the host: if Codeberg is gone
+
+A private backup of TABModLoader lives at <https://github.com/patatties/TABModLoader-backup>. It has the
+full Codeberg repo, with all tags up to v1.1.9, and the v1.1.9 `ModLoaderUpdate.zip` as a release file
+(`v1.1.9-backup`). Download it with
+`gh release download v1.1.9-backup --repo patatties/TABModLoader-backup` and send it to the guest yourself.
+Keep that repo private: the loader exe contains the game's own engine code.
 
 ## For the host: making the zip
 

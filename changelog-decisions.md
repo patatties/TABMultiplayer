@@ -12,6 +12,9 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| user | Decision | Keep a backup of TABModLoader in case the author unpublishes it. | Without the loader, the mod can't be installed. |
+| Claude | Change | Private repo [patatties/TABModLoader-backup](https://github.com/patatties/TABModLoader-backup) holds a full mirror of codeberg.org/JKstring/TABModLoader (all tags, v1.1.0–v1.1.9) and release `v1.1.9-backup` with `ModLoaderUpdate.zip` (SHA256 `3b4a0860…c12b`, checked after uploading). | Backup of the exact loader version we test against. |
+| Claude | Decision | The loader backup goes in a **separate private repo**, not in the mod repo, and the exe is a release file rather than part of git history. | The source is MIT, but the release exe contains Numantian's engine code. Keeping it apart means the mod repo can go public later, and the backup can be deleted cleanly. |
 | user | Decision | Keep this file up to date with every decision and bigger change. | One place to see what was decided and why. |
 | user | Decision | The project goes on GitHub. | User asked. |
 | Claude | Decision | The GitHub repo is **private** ([patatties/TABMultiplayer](https://github.com/patatties/TABMultiplayer)). Pushing is fine; making it public is the user's call. | The user wanted privacy earlier, and private is the reversible choice. |
