@@ -8,16 +8,18 @@ namespace TABMultiplayer.Determinism
 {
     /// <summary>
     /// Unattended test run: main menu -> load savegame -> unpause -> record -> close the window (like Alt+F4).
+    /// With AutoRunPlay = true it stops after unpausing and leaves the game to the player (toolsplay-two.ps1).
     /// Enabled by "AutoRun = &lt;savegame&gt;" in the ini, and only while ModeSequence has steps left,
     /// so a normal game start after the test sequence is not hijacked.
     /// tools\run-tests.ps1 starts the game repeatedly.
     /// </summary>
     internal static class AutoRunner
     {
-        private enum State { Off, WaitForMenu, Loading, Running, Closing, Done, Error }
+        private enum State { Off, WaitForMenu, Loading, Running, Playing, Closing, Done, Error }
 
         private static State _state = State.Off;
         private static string _save;
+        private static bool _play; // AutoRunPlay: load, unpause, then leave the game to the player
         private static readonly Stopwatch Timer = new Stopwatch();
         private static readonly Stopwatch Total = new Stopwatch();
         private const double MaxRunSeconds = 300;
@@ -29,8 +31,9 @@ namespace TABMultiplayer.Determinism
         public static void Init(Config config)
         {
             _save = config.AutoRun?.Trim();
+            _play = config.AutoRunPlay;
             if (string.IsNullOrEmpty(_save)) return;
-            if (!config.HasSequenceStepsLeft)
+            if (!config.HasSequenceStepsLeft && !_play)
             {
                 Log.Info("AutoRun: ModeSequence is used up, not auto-running (delete ModeSequence.state to run again)");
                 return;
@@ -39,7 +42,7 @@ namespace TABMultiplayer.Determinism
             Timer.Restart();
             Total.Restart();
             StartRepaintPump();
-            Log.Info("AutoRun: will load '" + _save + "' from the main menu");
+            Log.Info("AutoRun: will load '" + _save + "' from the main menu" + (_play ? " and leave it to the player (AutoRunPlay)" : ""));
         }
 
         // ---- Keep frames coming while the window is in the background ----
@@ -144,6 +147,7 @@ namespace TABMultiplayer.Determinism
 
         private static void Step(DXGame game)
         {
+            if (_state == State.Playing) return; // the player is in charge now
             if (Total.Elapsed.TotalSeconds > MaxRunSeconds && _state != State.Closing)
             {
                 Fail("timeout after " + MaxRunSeconds + " s");
@@ -174,7 +178,7 @@ namespace TABMultiplayer.Determinism
                     return;
 
                 case State.Loading:
-                    if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || DeterminismTest.CurrentRecorder == null)
+                    if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || (!_play && DeterminismTest.CurrentRecorder == null))
                     {
                         _levelVisible = null;
                         if (Timer.Elapsed.TotalSeconds > MaxLoadingSeconds)
@@ -186,7 +190,8 @@ namespace TABMultiplayer.Determinism
                     _levelVisible = null;
                     Log.Info("AutoRun: level loaded, unpausing");
                     game.Paused = false;
-                    _state = State.Running;
+                    _state = _play ? State.Playing : State.Running;
+                    if (_play) Log.Info("AutoRun: play mode, the game is yours");
                     Timer.Restart();
                     return;
 
@@ -209,9 +214,20 @@ namespace TABMultiplayer.Determinism
         private static readonly Stopwatch CameraTimer = Stopwatch.StartNew();
         private static Random CameraRandom; // UI only; fixed path per sequence step so camera runs are reproducible
         public static int CameraMoves;
+        private static long _lastFollowTick = -1;
 
         private static void WanderCamera()
         {
+            if (DeterminismTest.CurrentConfig?.TestCameraFollowSelection == true)
+            {
+                // Every 30 ticks (game time, not wall time) so a run is reproducible.
+                long tick = DeterministicClock.Ticks;
+                if (tick == _lastFollowTick || tick % 30 != 0) return;
+                _lastFollowTick = tick;
+                var followed = ZX.Components.CSelectable.get_CurrentEntitySelected();
+                if (followed != null) ZXSystem_GameLevel.get_Current()?.CenterCameraAtCell(followed.Cell, 30);
+                return;
+            }
             if (DeterminismTest.CurrentConfig?.CameraWander != true || CameraTimer.ElapsedMilliseconds < 1000) return;
             if (CameraRandom == null) CameraRandom = new Random(4242 + DeterminismTest.CurrentConfig.SequenceStep);
             CameraTimer.Restart();
@@ -225,7 +241,7 @@ namespace TABMultiplayer.Determinism
         /// <summary>Unattended run went wrong: log it, tell run-tests.ps1 through the heartbeat ("Error,tick,reason") and close.</summary>
         private static void Fail(string reason)
         {
-            if (_state == State.Off || _state == State.Done || _state == State.Error) return;
+            if (_state == State.Off || _state == State.Done || _state == State.Error || _state == State.Playing) return;
             Log.Error("AutoRun: FAILED in state " + _state + ": " + reason);
             _error = (reason ?? "").Replace("\r", " ").Replace("\n", " ");
             _state = State.Error;

@@ -136,7 +136,7 @@ namespace TABMultiplayer.Determinism
         /// then becomes a no-op (the setter ignores an unchanged value), so it no longer moves entities between
         /// grid cells from parallel threads either.
         /// </summary>
-        private static void InterpolateAllPositions(DXGame game)
+        internal static void InterpolateAllPositions(DXGame game)
         {
             List<DXEntity> list = EntityList(game);
             for (int i = 0; i < list.Count; i++)

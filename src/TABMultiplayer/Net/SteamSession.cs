@@ -434,6 +434,13 @@ namespace TABMultiplayer.Net
                 Buffered.RemoveAll(m => m.Game != gameId);
             }
             GameSave = save;
+            if (IsHost && Lobby != CSteamID.Nil)
+            {
+                // Joining is only possible in the lobby before the game: close it and drop "Join game" in the friends list.
+                SteamMatchmaking.SetLobbyJoinable(Lobby, false);
+                SteamFriends.SetRichPresence("connect", null);
+                Log.Info("Steam: game started, lobby closed to new players");
+            }
             _pendingLevel = true;
             _unpausePending = true;
             ZXGame zx = ZXGame.get_Current();

@@ -47,6 +47,16 @@ namespace TABMultiplayer
         /// <summary>Savegame name to load automatically from the main menu (unattended test runs). Empty = off.</summary>
         public string AutoRun { get; private set; } = "";
 
+        /// <summary>With AutoRun: after loading and unpausing, leave the game open for the player (no recording needed, no
+        /// auto-close, message windows allowed, ModeSequence not needed). Used by toolsplay-two.ps1.</summary>
+        public bool AutoRunPlay { get; private set; }
+
+        /// <summary>Test: after applying its own network order, keep that order's units selected, like a human player does.</summary>
+        public bool TestKeepLocalSelection { get; private set; }
+
+        /// <summary>Test (AutoRun): every second the camera centres on the first selected unit, like a human following their troops.</summary>
+        public bool TestCameraFollowSelection { get; private set; }
+
         /// <summary>True when ModeSequence is set and not all of its steps were used yet.</summary>
         public bool HasSequenceStepsLeft { get; private set; }
 
@@ -204,6 +214,9 @@ SteamHost =
                 if (values.TryGetValue("ModeSequence", out var seq)) config.ModeSequence = seq;
                 if (values.TryGetValue("RestoreSaveOnStart", out var save)) config.RestoreSaveOnStart = save;
                 if (values.TryGetValue("AutoRun", out var auto)) config.AutoRun = auto;
+                config.AutoRunPlay = GetBool(values, "AutoRunPlay", false);
+                config.TestKeepLocalSelection = GetBool(values, "TestKeepLocalSelection", false);
+                config.TestCameraFollowSelection = GetBool(values, "TestCameraFollowSelection", false);
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 if (values.TryGetValue("SteamHost", out var steamHost)) config.SteamHost = steamHost;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);

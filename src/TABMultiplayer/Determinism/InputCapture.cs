@@ -344,6 +344,11 @@ namespace TABMultiplayer.Determinism
             var level = ZXSystem_GameLevel.get_Current();
             if (level == null) return;
             List<CSelectable> selection = CSelectable.AllSelected.ToList();
+            if (isLocal && DeterminismTest.CurrentConfig?.TestKeepLocalSelection == true)
+            {
+                // Test: behave like a human who keeps the ordered units selected.
+                selection = e.Selected.Select(id => (DXGame.Current.GetEntityByID(id) as ZXEntity)?.get_CSelectable()).Where(s => s != null).ToList();
+            }
             PointF mouse = level._MouseWorldPosition;
             DXEntity mouseEntity = level._MouseEntity;
             ZXCommand command = level._CurrentCommand;

@@ -294,6 +294,10 @@ namespace TABMultiplayer.Net
                 _appliedBoundary = k;
             }
             if (list == null) return;
+            // Orders read DXEntity.Position (distribution over the target, path cell, look-at angle). Between ticks
+            // the render moves on-screen units to the interpolated position after the physics step, and each player
+            // has a different camera. Put every dynamic entity on that same position first, on screen or not.
+            Determinism.DeterministicClock.InterpolateAllPositions(DXGame.Current);
             foreach (var item in list.OrderBy(x => x.Player).ThenBy(x => x.Seq))
             {
                 InputCapture.ApplyNetworkEvent(item.Event, item.Player == LocalPlayer);

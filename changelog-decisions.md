@@ -12,6 +12,13 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| user | Decision | Joining over Steam only in the lobby **before** the game starts, never during a match. | The game is set up for the players in the lobby. |
+| Claude | Change | The host closes the Steam lobby when the game starts (`SetLobbyJoinable(false)`, "Join game" removed from the friends list). | Implements the decision above. |
+| user | Decision | Desync correction: the host holds the truth, and on a desync everyone continues from the host's state. | |
+| Claude | Decision | Build that correction only **after** the current camera desync is fixed, as a safety net that still logs every desync. | This desync happens all the time (the camera is always on your own troops), so correcting it would mean a hitch every few seconds. A correction would also hide new bugs. |
+| Claude | Change | `tools/play-two.ps1` runs two windows on one PC over TCP for hand testing, with AutoRun play mode (loads the save, then leaves it to the player). It records a checksum per tick, entity dumps and orders, and compares the two runs afterwards. | The user wanted to test by hand. |
+| Claude | Change | Found by hand testing: a **desync when a player's camera follows their own troops**. Reproduced automatically with the test switches `TestKeepLocalSelection` and `TestCameraFollowSelection`. Only unit **angles** diverge (Titan at tick 1597, soldiers around 3081); positions stay identical. Same result in every run. The cause is still open. | The first real desync since milestone 5. |
+| Claude | Change | Before applying network orders, all dynamic entities are put on the same interpolated position, on screen or not. | The render moves on-screen units between ticks and orders read `Position`. It didn't fix the angle desync, but it removes a camera dependency. |
 | user | Decision | Keep a backup of TABModLoader in case the author unpublishes it. | Without the loader, the mod can't be installed. |
 | Claude | Change | Private repo [patatties/TABModLoader-backup](https://github.com/patatties/TABModLoader-backup) holds a full mirror of codeberg.org/JKstring/TABModLoader (all tags, v1.1.0–v1.1.9) and release `v1.1.9-backup` with `ModLoaderUpdate.zip` (SHA256 `3b4a0860…c12b`, checked after uploading). | Backup of the exact loader version we test against. |
 | Claude | Decision | The loader backup goes in a **separate private repo**, not in the mod repo, and the exe is a release file rather than part of git history. | The source is MIT, but the release exe contains Numantian's engine code. Keeping it apart means the mod repo can go public later, and the backup can be deleted cleanly. |
