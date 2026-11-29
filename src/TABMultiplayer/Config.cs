@@ -57,6 +57,9 @@ namespace TABMultiplayer
         /// <summary>Test (AutoRun): every second the camera centres on the first selected unit, like a human following their troops.</summary>
         public bool TestCameraFollowSelection { get; private set; }
 
+        /// <summary>Diagnostics: entity IDs whose Angle/TargetAngle changes are logged to angle-watch.csv (AngleWatch).</summary>
+        public string WatchEntities { get; private set; } = "";
+
         /// <summary>True when ModeSequence is set and not all of its steps were used yet.</summary>
         public bool HasSequenceStepsLeft { get; private set; }
 
@@ -217,6 +220,7 @@ SteamHost =
                 config.AutoRunPlay = GetBool(values, "AutoRunPlay", false);
                 config.TestKeepLocalSelection = GetBool(values, "TestKeepLocalSelection", false);
                 config.TestCameraFollowSelection = GetBool(values, "TestCameraFollowSelection", false);
+                if (values.TryGetValue("WatchEntities", out var watch)) config.WatchEntities = watch;
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 if (values.TryGetValue("SteamHost", out var steamHost)) config.SteamHost = steamHost;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);

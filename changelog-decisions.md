@@ -12,6 +12,9 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| Claude | Change | **Camera desync fixed** ([RenderPosition.cs](src/TABMultiplayer/Determinism/RenderPosition.cs)). In multiplayer the render no longer sets `Position` for on-screen units; the clock already sets it for all units each tick. Camera-follow test: 4 runs, 6 of 6 pairs identical for 3600 ticks. | Root cause, found with the new `AngleWatch`: the render's Position update moves an on-screen unit to a new grid cell a frame earlier, so the order inside that cell's list differs between players. A Titan then picked a different zombie as its target (tie in the target search), which gave it a different angle. |
+| Claude | Decision | In multiplayer, on-screen units move in tick steps (30 per second) instead of being smoothed per frame. | A small visual cost for determinism. Check it during play tests. |
+| Claude | Change | `AngleWatch` diagnostics (`WatchEntities = id,id`): logs every Angle/TargetAngle change of chosen entities, with tick, thread, callers and target. | Light enough not to disturb the timing. The heavier probes made the desync disappear. |
 | user | Decision | Joining over Steam only in the lobby **before** the game starts, never during a match. | The game is set up for the players in the lobby. |
 | Claude | Change | The host closes the Steam lobby when the game starts (`SetLobbyJoinable(false)`, "Join game" removed from the friends list). | Implements the decision above. |
 | user | Decision | Desync correction: the host holds the truth, and on a desync everyone continues from the host's state. | |
