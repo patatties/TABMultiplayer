@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Linq;
 using DXVision;
 using HarmonyLib;
 using TABMultiplayer.Determinism;
@@ -10,17 +12,18 @@ using ZX;
 namespace TABMultiplayer.Net
 {
     /// <summary>
-    /// Phase A: no free pause in a lockstep session, only a pause vote.
+    /// No free pause in a lockstep session, only a pause vote (up to 4 players).
     ///
-    /// While a session runs (Lockstep active, other player still there, first tick done, game not ending),
+    /// While a session runs (Lockstep active, another player still there, first tick done, game not ending),
     /// DXGame.Paused always equals <see cref="Paused"/>: menus, message windows and questions no longer stop
     /// the clock. The game's own pause key (Space) and pause button become the vote:
-    ///   - not paused, no open request: ask for a pause (at most <see cref="RequestsPerPlayer"/> per game);
-    ///   - the other player asked less than <see cref="RequestTimeoutSec"/> s ago: agree, both pause;
-    ///   - paused: resume (either player may resume).
-    /// A pause doesn't have to start on the same tick on both sides: lockstep makes the running side wait.
+    ///   - paused: resume (any player may resume);
+    ///   - someone else asked less than <see cref="RequestTimeoutSec"/> s ago: agree;
+    ///   - otherwise: ask for a pause (at most <see cref="RequestsPerPlayer"/> per game).
+    /// The game pauses once every active player agreed (two requests at the same time count as agreement too).
+    /// A pause does not have to start on the same tick everywhere: lockstep makes the running players wait.
     ///
-    /// Messages over the lockstep link: PAUSE|REQ|requestsLeft, PAUSE|YES, PAUSE|RESUME.
+    /// Messages (relayed by the host): PAUSE|REQ|player|requestsLeft, PAUSE|YES|player, PAUSE|RESUME|player.
     /// </summary>
     internal static class PauseVote
     {
@@ -33,24 +36,33 @@ namespace TABMultiplayer.Net
 
         private static bool _ending;
         private static int _requestsUsed;
-        private static readonly Stopwatch OwnRequest = new Stopwatch();
-        private static readonly Stopwatch PeerRequest = new Stopwatch();
+        private static int _requester; // 0 = no open request
+        private static readonly HashSet<int> Yes = new HashSet<int>();
+        private static readonly Stopwatch Request = new Stopwatch();
         private static readonly ConcurrentQueue<Action> MainThread = new ConcurrentQueue<Action>();
 
         [ThreadStatic] private static bool _direct;
 
         /// <summary>True while DXGame.Paused is forced to the voted state.</summary>
         private static bool Enforced =>
-            Lockstep.Active && !Lockstep.PeerGone && !_ending && DeterministicClock.Ticks > 0;
+            Lockstep.Active && Lockstep.Connected && !Lockstep.PeerGone && !_ending && DeterministicClock.Ticks > 0;
+
+        private static int Me => Lockstep.LocalPlayer;
 
         public static void Reset()
         {
             Paused = false;
             _ending = false;
             _requestsUsed = 0;
-            OwnRequest.Reset();
-            PeerRequest.Reset();
+            ClearRequest();
             while (MainThread.TryDequeue(out _)) { }
+        }
+
+        private static void ClearRequest()
+        {
+            _requester = 0;
+            Yes.Clear();
+            Request.Reset();
         }
 
         /// <summary>Set DXGame.Paused from our own code (tests, recorder) without the vote rule. Main thread only.</summary>
@@ -63,49 +75,69 @@ namespace TABMultiplayer.Net
 
         // ---------------- network (any thread) ----------------
 
-        /// <summary>PAUSE|kind|... from the other player.</summary>
+        /// <summary>PAUSE|kind|player|... from another player (split in at most 4 parts by Lockstep).</summary>
         public static void OnMessage(string[] p)
         {
             string kind = p.Length > 1 ? p[1] : "";
+            int player = 0;
+            if (p.Length > 2) int.TryParse(p[2], out player);
             MainThread.Enqueue(() =>
             {
                 switch (kind)
                 {
                     case "REQ":
                         if (Paused) return;
-                        if (OwnRequest.IsRunning)
+                        if (_requester != 0 && _requester != player)
                         {
-                            // Both asked at the same time: that is agreement.
-                            OwnRequest.Reset();
-                            Lockstep.SendControl("PAUSE|YES");
-                            Apply(true, "Game paused: both players agreed. Press Space to resume.");
-                            return;
+                            Yes.Add(player); // asked at the same time: that is agreement
                         }
-                        PeerRequest.Restart();
-                        Show("The other player wants to pause. Press Space to agree.");
+                        else
+                        {
+                            _requester = player;
+                            Yes.Clear();
+                            Yes.Add(player);
+                            Request.Restart();
+                            Show("Player " + player + " wants to pause. Press Space to agree.");
+                        }
+                        CheckAllAgreed();
                         break;
                     case "YES":
-                        OwnRequest.Reset();
-                        if (!Paused) Apply(true, "Game paused: both players agreed. Press Space to resume.");
+                        if (Paused || _requester == 0) return;
+                        Yes.Add(player);
+                        CheckAllAgreed();
                         break;
                     case "RESUME":
-                        if (Paused) Apply(false, "The other player resumed the game.");
+                        if (Paused) Apply(false, "Player " + player + " resumed the game.");
                         break;
                 }
             });
         }
 
-        /// <summary>The other player left: drop the vote, single-player pause rules apply again.</summary>
-        public static void OnPeerLost()
+        /// <summary>A player left: recount the vote; with nobody left, single-player pause rules apply again.</summary>
+        public static void OnPeerLost(int player)
         {
             MainThread.Enqueue(() =>
             {
-                OwnRequest.Reset();
-                PeerRequest.Reset();
-                Show(Paused
-                    ? "The other player left the game. Press Space to continue on your own."
-                    : "The other player left the game. You continue on your own.");
+                string who = player == 1 ? "The host" : "Player " + player;
+                if (Lockstep.PeerGone)
+                {
+                    ClearRequest();
+                    Show(who + " left the game. " + (Paused ? "Press Space to continue on your own." : "You continue on your own."));
+                    return;
+                }
+                Show(who + " left the game. The others continue.");
+                if (_requester == player) ClearRequest();
+                else CheckAllAgreed();
             });
+        }
+
+        private static void CheckAllAgreed()
+        {
+            if (Paused || _requester == 0) return;
+            List<int> active = Lockstep.ActivePlayers();
+            if (active.Count == 0 || !active.All(Yes.Contains)) return;
+            ClearRequest();
+            Apply(true, "Game paused: all players agreed. Press Space to resume.");
         }
 
         // ---------------- main thread ----------------
@@ -117,12 +149,11 @@ namespace TABMultiplayer.Net
                 try { action(); }
                 catch (Exception ex) { Log.Error("PauseVote: action failed", ex); }
             }
-            if (OwnRequest.IsRunning && OwnRequest.Elapsed.TotalSeconds > RequestTimeoutSec)
+            if (_requester != 0 && Request.Elapsed.TotalSeconds > RequestTimeoutSec)
             {
-                OwnRequest.Reset();
-                Show("Pause request expired: the other player did not agree.");
+                if (_requester == Me) Show("Pause request expired: not every player agreed.");
+                ClearRequest();
             }
-            if (PeerRequest.IsRunning && PeerRequest.Elapsed.TotalSeconds > RequestTimeoutSec) PeerRequest.Reset();
             CheckTestTrigger();
         }
 
@@ -130,7 +161,7 @@ namespace TABMultiplayer.Net
 
         /// <summary>
         /// Test hook (run-tests.ps1 -Actions "..:PauseKey"): the file pausekey[.iN].trigger in the mod folder
-        /// counts as one press of the pause key. Posted key messages don't reach a Steam-started instance.
+        /// counts as one press of the pause key. Posted key messages do not reach a Steam-started instance.
         /// </summary>
         private static void CheckTestTrigger()
         {
@@ -148,20 +179,22 @@ namespace TABMultiplayer.Net
         {
             if (Paused)
             {
-                Lockstep.SendControl("PAUSE|RESUME");
+                Lockstep.SendControl("PAUSE|RESUME|" + Me);
                 Apply(false, "You resumed the game.");
                 return;
             }
-            if (PeerRequest.IsRunning)
+            if (_requester != 0 && _requester != Me)
             {
-                PeerRequest.Reset();
-                Lockstep.SendControl("PAUSE|YES");
-                Apply(true, "Game paused: both players agreed. Press Space to resume.");
+                if (Yes.Contains(Me)) { Show("Waiting for the other players to agree..."); return; }
+                Yes.Add(Me);
+                Lockstep.SendControl("PAUSE|YES|" + Me);
+                CheckAllAgreed();
+                if (!Paused) Show("You agreed to pause. Waiting for the other players...");
                 return;
             }
-            if (OwnRequest.IsRunning)
+            if (_requester == Me)
             {
-                Show("Waiting for the other player to agree to the pause...");
+                Show("Waiting for the other players to agree to the pause (" + Yes.Count + " of " + Lockstep.ActivePlayers().Count + ")...");
                 return;
             }
             if (_requestsUsed >= RequestsPerPlayer)
@@ -171,9 +204,12 @@ namespace TABMultiplayer.Net
             }
             _requestsUsed++;
             int left = RequestsPerPlayer - _requestsUsed;
-            OwnRequest.Restart();
-            Lockstep.SendControl("PAUSE|REQ|" + left);
-            Show("Pause requested (" + left + " left). Waiting for the other player to agree...");
+            _requester = Me;
+            Yes.Clear();
+            Yes.Add(Me);
+            Request.Restart();
+            Lockstep.SendControl("PAUSE|REQ|" + Me + "|" + left);
+            Show("Pause requested (" + left + " left). Waiting for the other players to agree...");
         }
 
         private static void Apply(bool paused, string message)

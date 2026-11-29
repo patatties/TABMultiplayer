@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -17,97 +16,156 @@ using ZX.Components;
 namespace TABMultiplayer.Net
 {
     /// <summary>
-    /// Milestone 5: lockstep between two game instances (co-op, shared control of one colony).
+    /// Lockstep for up to <see cref="MaxPlayers"/> players through the host (star topology, host relay).
+    /// Player 1 is the host; clients get their number from the host (WELCOME).
     ///
     /// Boundaries: player input belongs to a boundary B = the moment between tick B and tick B+1
-    /// (DeterministicClock.Ticks == B). Local input made at boundary k is scheduled for B = k + InputDelay and sent.
-    /// When a peer's clock steps from k to k+1 it "closes" boundary k + InputDelay: it sends a BATCH message with
-    /// all its input for that boundary (possibly none). Boundaries below InputDelay are empty for everyone.
-    /// Before stepping from k to k+1 every peer needs the batches of all peers for boundary k, and applies all
-    /// input of boundary k at the start of a frame (like the replay), ordered by (player, sequence).
-    /// Every HashInterval ticks both peers exchange a state hash; a mismatch is logged as DESYNC.
+    /// (DeterministicClock.Ticks == B). Local input made at boundary k is scheduled for B = k + InputDelay.
+    /// When a player's clock steps from k to k+1 it "closes" boundary k + InputDelay. Boundaries below InputDelay are
+    /// empty for everyone.
+    ///  - A client sends its input (IN) and closes (CLOSE) to the host only. It does not apply its own input directly:
+    ///    everything it applies comes back from the host.
+    ///  - The host collects input of all players. Once every active player (itself included) closed boundary b, it
+    ///    commits b: it sends all input of b to every client (IN lines) followed by COMMIT|b. TCP and Steam reliable
+    ///    P2P keep the order per link, so a client has all input of b when COMMIT|b arrives.
+    ///  - Every player applies boundary b at the start of a frame once it is committed, ordered by (player, sequence).
+    /// Every HashInterval ticks each client sends its state hash to the host; the host forwards its own hash to the
+    /// clients. Both sides compare; a mismatch is logged as DESYNC.
     ///
-    /// Transport (ILink): TCP with one text line per message (NetMode host/client), or Steam P2P inside a
-    /// Steam lobby session (SteamSession; one P2P packet per message).
+    /// Messages (text, one per line/packet):
+    ///   HELLO|protocol|build;save|name      client -> host
+    ///   REJECT|reason                       host -> client (and close)
+    ///   WELCOME|player|expectedPlayers      host -> client
+    ///   PLAYERS|1,2,3                       host -> clients: the active players (sent when everyone joined, and on GONE)
+    ///   GONE|player                         host -> clients
+    ///   IN|boundary|player|seq;event        client -> host (own input) and host -> clients (relay at commit)
+    ///   CLOSE|boundary                      client -> host
+    ///   COMMIT|boundary                     host -> clients
+    ///   HASH|tick|hash                      client -> host, host -> clients (the host's own hash)
+    ///   PAUSE|...                           pause vote, relayed by the host (PauseVote)
+    ///   PING                                both ways, keep-alive
+    /// Transport (ILink): TCP with one text line per message (NetMode host/client, and later LAN/IP sessions), or Steam
+    /// P2P (SteamSession; one packet per message).
     /// </summary>
     internal static class Lockstep
     {
-        public const int ProtocolVersion = 3; // 3: HELLO carries the mod build
+        public const int ProtocolVersion = 4; // 4: host relay, up to 4 players
+        public const int MaxPlayers = 4;
         private const int HashInterval = 30;
         private const int PingIntervalMs = 2000;
         private const double PeerTimeoutSec = 30;
 
         public static bool Active { get; private set; }
         public static bool IsHost { get; private set; }
-        public static int LocalPlayer => IsHost ? 1 : 2;
+
+        /// <summary>1 for the host; a client gets its number from WELCOME (0 until then).</summary>
+        public static int LocalPlayer { get; private set; }
+
         public static int InputDelay { get; private set; } = 4;
-        public static bool Connected => _peer != null && _helloReceived;
-
-        /// <summary>The other player left (closed, lost or timed out); the game goes on with local input only.</summary>
-        public static bool PeerGone => _peerGone;
-
         public static int Desyncs;
         public static long StalledFrames;
 
-        private static ILink _peer;
-        private static volatile bool _helloReceived;
-        private static volatile bool _peerGone;
-        private static readonly Stopwatch SinceReceived = new Stopwatch();
+        /// <summary>Everyone expected has joined (latched: stays true when players leave later).</summary>
+        public static bool Connected => _allJoined;
+
+        /// <summary>No other player is left (everyone else left, or the host is gone for a client).</summary>
+        public static bool PeerGone => _allJoined && OtherActivePlayers().Count == 0;
+
+        private sealed class Peer
+        {
+            public int Player;
+            public ILink Link;
+            public string Name = "";
+            public volatile bool Hello;
+            public volatile bool Gone;
+            public readonly Stopwatch SinceReceived = Stopwatch.StartNew();
+        }
+
+        private static readonly object Sync = new object();
+        // Host: one entry per client. Client: one entry (player 1, the host).
+        private static readonly Dictionary<int, Peer> Peers = new Dictionary<int, Peer>();
+        private static int _expectedPlayers = 2;
+        private static volatile bool _allJoined;
+        private static string _saveTag = "";
         private static Timer _pingTimer;
         private static TcpListener _listener;
-        private static string _saveTag;
+
+        // Active player numbers as known locally (host: computed; client: last PLAYERS message).
+        private static List<int> _activePlayers = new List<int>();
 
         private static int _localSeq;
-        // boundary -> input events (player, seq, event)
+        // boundary -> input events (player, seq, event). Host: collected input. Client: input relayed by the host.
         private static readonly Dictionary<long, List<(int Player, int Seq, InputCapture.InputEvent Event)>> Inputs =
             new Dictionary<long, List<(int, int, InputCapture.InputEvent)>>();
-        private static readonly List<InputCapture.InputEvent> PendingLocal = new List<InputCapture.InputEvent>();
-        private static readonly HashSet<long> RemoteClosed = new HashSet<long>();
+        private static readonly Dictionary<long, HashSet<int>> ClosedBy = new Dictionary<long, HashSet<int>>(); // host
         private static long _appliedBoundary = -1;
-        private static long _closedUpTo = -1; // local batches sent for boundaries <= this
+        private static long _closedUpTo = -1;    // own boundaries closed up to here
+        private static long _committedUpTo = -1; // boundaries committed (host: broadcast; client: COMMIT received)
         private static readonly Dictionary<long, ulong> LocalHashes = new Dictionary<long, ulong>();
-        private static readonly Dictionary<long, ulong> RemoteHashes = new Dictionary<long, ulong>();
-        private static readonly object Sync = new object();
+        private static readonly Dictionary<(long Tick, int Player), ulong> RemoteHashes = new Dictionary<(long, int), ulong>();
 
         // ---------------- setup ----------------
 
-        public static void Start(string mode, string address, int port, int inputDelay, string saveTag)
+        /// <summary>TCP session (tests: NetMode host/client). The host waits for expectedPlayers - 1 clients.</summary>
+        public static void Start(string mode, string address, int port, int inputDelay, string saveTag, int expectedPlayers = 2, bool bindAll = false)
         {
-            Reset(mode == "host", inputDelay, saveTag);
-            var t = new Thread(() => ConnectLoop(address, port)) { IsBackground = true, Name = "TABMultiplayer net connect" };
-            t.Start();
-            Log.Info("Lockstep: " + mode + " on " + address + ":" + port + ", input delay " + InputDelay + " ticks, save '" + _saveTag + "'");
+            Reset(mode == "host", inputDelay, saveTag, expectedPlayers);
+            if (IsHost)
+            {
+                var t = new Thread(() => AcceptLoop(port, bindAll)) { IsBackground = true, Name = "TABMultiplayer net accept" };
+                t.Start();
+            }
+            else
+            {
+                var t = new Thread(() => ConnectLoop(address, port)) { IsBackground = true, Name = "TABMultiplayer net connect" };
+                t.Start();
+            }
+            Log.Info("Lockstep: " + mode + " on " + address + ":" + port + ", " + _expectedPlayers + " player(s), input delay "
+                     + InputDelay + " ticks, save '" + _saveTag + "', mod build " + BuildInfo.Id);
         }
 
         /// <summary>
-        /// Start over an already open link (Steam P2P). The link delivers messages through OnMessage;
-        /// <paramref name="attach"/> connects it and returns the link to send on.
+        /// Two-player session over an already open link (Steam P2P). <paramref name="attach"/> connects the link's
+        /// incoming messages to the given handler and returns the link to send on.
         /// </summary>
         public static void StartOnLink(bool isHost, int inputDelay, string saveTag, Func<Action<string>, ILink> attach)
         {
-            Reset(isHost, inputDelay, saveTag);
-            ILink link = attach(OnMessage);
-            _peer = link;
-            link.Send("HELLO|" + ProtocolVersion + "|" + LocalPlayer + "|" + BuildInfo.Id + ";" + _saveTag);
-            Log.Info("Lockstep: " + (isHost ? "host" : "client") + " over " + link + ", input delay " + InputDelay + " ticks, save '" + _saveTag + "'");
+            Reset(isHost, inputDelay, saveTag, 2);
+            if (isHost)
+            {
+                Peer peer = new Peer { Player = 2 };
+                peer.Link = attach(line => OnMessage(peer, line));
+                lock (Sync) Peers[2] = peer;
+            }
+            else
+            {
+                Peer host = new Peer { Player = 1 };
+                host.Link = attach(line => OnMessage(host, line));
+                lock (Sync) Peers[1] = host;
+                SendHello(host);
+            }
+            Log.Info("Lockstep: " + (isHost ? "host" : "client") + " over Steam P2P, input delay " + InputDelay + " ticks, save '" + _saveTag + "'");
         }
 
-        private static void Reset(bool isHost, int inputDelay, string saveTag)
+        private static void Reset(bool isHost, int inputDelay, string saveTag, int expectedPlayers)
         {
             Stop();
             IsHost = isHost;
+            LocalPlayer = isHost ? 1 : 0;
             InputDelay = Math.Max(1, inputDelay);
             _saveTag = saveTag ?? "";
+            _expectedPlayers = Math.Max(1, Math.Min(MaxPlayers, expectedPlayers));
             lock (Sync)
             {
-                Inputs.Clear(); PendingLocal.Clear(); RemoteClosed.Clear(); LocalHashes.Clear(); RemoteHashes.Clear();
-                _appliedBoundary = -1; _closedUpTo = InputDelay - 1; _localSeq = 0; Desyncs = 0; StalledFrames = 0;
+                Peers.Clear(); Inputs.Clear(); ClosedBy.Clear(); LocalHashes.Clear(); RemoteHashes.Clear();
+                _appliedBoundary = -1; _closedUpTo = InputDelay - 1; _committedUpTo = InputDelay - 1;
+                _localSeq = 0; Desyncs = 0; StalledFrames = 0;
+                _activePlayers = new List<int>();
             }
-            _helloReceived = false;
-            _peerGone = false;
-            SinceReceived.Restart();
+            _allJoined = false;
             PauseVote.Reset();
             Active = true;
+            if (IsHost && _expectedPlayers == 1) MarkAllJoined();
             _pingTimer = new Timer(_ => PingAndWatch(), null, PingIntervalMs, PingIntervalMs);
         }
 
@@ -116,10 +174,53 @@ namespace TABMultiplayer.Net
             Active = false;
             try { _pingTimer?.Dispose(); } catch { }
             _pingTimer = null;
-            try { _peer?.Close(); } catch { }
+            List<Peer> peers;
+            lock (Sync) peers = Peers.Values.ToList();
+            foreach (Peer p in peers)
+            {
+                try { p.Link?.Close(); } catch { }
+            }
             try { _listener?.Stop(); } catch { }
-            _peer = null;
             _listener = null;
+        }
+
+        private static void AcceptLoop(int port, bool bindAll)
+        {
+            try
+            {
+                _listener = new TcpListener(bindAll ? IPAddress.Any : IPAddress.Loopback, port);
+                _listener.Start();
+                Log.Info("Lockstep: waiting for " + (_expectedPlayers - 1) + " client(s) on port " + port);
+                while (Active)
+                {
+                    TcpClient client = _listener.AcceptTcpClient();
+                    client.NoDelay = true;
+                    int number;
+                    lock (Sync)
+                    {
+                        number = Enumerable.Range(2, MaxPlayers - 1).FirstOrDefault(n => !Peers.ContainsKey(n));
+                        if (number == 0 || _allJoined)
+                        {
+                            number = 0;
+                        }
+                    }
+                    if (number == 0)
+                    {
+                        var refused = new TcpLink(client, _ => { }, _ => { });
+                        refused.Send("REJECT|The game is full or has already started.");
+                        refused.Close();
+                        continue;
+                    }
+                    var peer = new Peer { Player = number };
+                    peer.Link = new TcpLink(client, line => OnMessage(peer, line), reason => PlayerLost(peer, reason));
+                    lock (Sync) Peers[number] = peer;
+                    Log.Info("Lockstep: client connected from " + client.Client.RemoteEndPoint + " as player " + number);
+                }
+            }
+            catch (Exception ex)
+            {
+                if (Active) Log.Error("Lockstep: accept failed", ex);
+            }
         }
 
         private static void ConnectLoop(string address, int port)
@@ -127,34 +228,26 @@ namespace TABMultiplayer.Net
             try
             {
                 TcpClient client;
-                if (IsHost)
+                while (true)
                 {
-                    _listener = new TcpListener(IPAddress.Loopback, port);
-                    _listener.Start();
-                    Log.Info("Lockstep: waiting for the client on port " + port);
-                    client = _listener.AcceptTcpClient();
-                }
-                else
-                {
-                    while (true)
+                    try
                     {
-                        try
-                        {
-                            client = new TcpClient();
-                            client.Connect(address, port);
-                            break;
-                        }
-                        catch
-                        {
-                            if (!Active) return;
-                            Thread.Sleep(500);
-                        }
+                        client = new TcpClient();
+                        client.Connect(address, port);
+                        break;
+                    }
+                    catch
+                    {
+                        if (!Active) return;
+                        Thread.Sleep(500);
                     }
                 }
                 client.NoDelay = true;
-                _peer = new Peer(client, OnMessage);
-                _peer.Send("HELLO|" + ProtocolVersion + "|" + LocalPlayer + "|" + BuildInfo.Id + ";" + _saveTag);
-                Log.Info("Lockstep: connected to " + client.Client.RemoteEndPoint);
+                var host = new Peer { Player = 1 };
+                host.Link = new TcpLink(client, line => OnMessage(host, line), reason => PlayerLost(host, reason));
+                lock (Sync) Peers[1] = host;
+                SendHello(host);
+                Log.Info("Lockstep: connected to the host at " + client.Client.RemoteEndPoint);
             }
             catch (Exception ex)
             {
@@ -162,20 +255,116 @@ namespace TABMultiplayer.Net
             }
         }
 
-        // ---------------- messages ----------------
+        private static void SendHello(Peer host) =>
+            host.Link.Send("HELLO|" + ProtocolVersion + "|" + BuildInfo.Id + ";" + _saveTag + "|" + Environment.UserName);
+
+        // ---------------- players ----------------
+
+        private static List<int> OtherActivePlayers()
+        {
+            lock (Sync) return _activePlayers.Where(p => p != LocalPlayer).ToList();
+        }
+
+        /// <summary>Active players (local included), as known here.</summary>
+        public static List<int> ActivePlayers()
+        {
+            lock (Sync) return _activePlayers.ToList();
+        }
+
+        private static void MarkAllJoined()
+        {
+            lock (Sync)
+            {
+                if (_allJoined) return;
+                _allJoined = true;
+                _activePlayers = new List<int> { 1 };
+                _activePlayers.AddRange(Peers.Values.Where(p => !p.Gone).Select(p => p.Player).OrderBy(n => n));
+            }
+            string list = string.Join(",", ActivePlayers());
+            Log.Info("Lockstep: all " + _expectedPlayers + " player(s) joined: " + list);
+            Broadcast("PLAYERS|" + list);
+        }
+
+        /// <summary>Steam: the other side of the P2P link is gone (lobby left, P2P failure).</summary>
+        public static void PeerLost(string reason)
+        {
+            List<Peer> peers;
+            lock (Sync) peers = Peers.Values.ToList();
+            foreach (Peer p in peers) PlayerLost(p, reason);
+        }
 
         /// <summary>
-        /// Background timer: keeps the link alive (PING, also while loading or paused) and declares the other
-        /// player gone when nothing arrived for PeerTimeoutSec.
+        /// A player is gone. Host: stop waiting for them, tell the others. Client: the host is gone, continue alone.
+        /// Their part of the colony gets no new orders. Safe from any thread; only the first call per player counts.
         /// </summary>
+        private static void PlayerLost(Peer peer, string reason)
+        {
+            lock (Sync)
+            {
+                if (!Active || peer.Gone) return;
+                peer.Gone = true;
+                if (!Peers.ContainsKey(peer.Player) || Peers[peer.Player] != peer) return; // a refused or replaced link
+                _activePlayers.Remove(peer.Player);
+                // Without the host a client cannot reach the other clients either: it is on its own now.
+                if (!IsHost) _activePlayers = LocalPlayer > 0 ? new List<int> { LocalPlayer } : new List<int>();
+            }
+            if (IsHost)
+            {
+                Log.Info("Lockstep: player " + peer.Player + " left (" + reason + "); the game continues without them");
+                Broadcast("GONE|" + peer.Player);
+                Broadcast("PLAYERS|" + string.Join(",", ActivePlayers()));
+                TryCommit();
+            }
+            else
+            {
+                Log.Info("Lockstep: the host left (" + reason + "); the game continues without the others");
+            }
+            PauseVote.OnPeerLost(peer.Player);
+        }
+
+        // ---------------- sending ----------------
+
+        private static void SendTo(Peer peer, string message)
+        {
+            if (peer == null || peer.Gone) return;
+            try { peer.Link?.Send(message); }
+            catch (Exception ex)
+            {
+                // Not inline: SendTo runs inside TryCommit's loop, and PlayerLost commits again.
+                string reason = "send failed: " + ex.Message;
+                ThreadPool.QueueUserWorkItem(_ => PlayerLost(peer, reason));
+            }
+        }
+
+        /// <summary>Host: to every active client. Client: to the host.</summary>
+        private static void Broadcast(string message, int exceptPlayer = 0)
+        {
+            List<Peer> peers;
+            lock (Sync) peers = Peers.Values.Where(p => !p.Gone && p.Player != exceptPlayer).ToList();
+            foreach (Peer p in peers) SendTo(p, message);
+        }
+
+        /// <summary>
+        /// PauseVote: a control message for everyone. A client sends it to the host, which relays it to the other
+        /// clients; the host sends its own to all clients.
+        /// </summary>
+        public static void SendControl(string message) => Broadcast(message);
+
+        // ---------------- keep-alive ----------------
+
         private static void PingAndWatch()
         {
             try
             {
-                if (!Active || _peerGone || !Connected) return;
-                Send("PING");
-                if (SinceReceived.Elapsed.TotalSeconds > PeerTimeoutSec)
-                    PeerLost("nothing received for " + PeerTimeoutSec + " s");
+                if (!Active) return;
+                List<Peer> peers;
+                lock (Sync) peers = Peers.Values.Where(p => !p.Gone).ToList();
+                foreach (Peer p in peers)
+                {
+                    SendTo(p, "PING");
+                    if (p.SinceReceived.Elapsed.TotalSeconds > PeerTimeoutSec)
+                        PlayerLost(p, "nothing received for " + PeerTimeoutSec + " s");
+                }
             }
             catch (Exception ex)
             {
@@ -183,88 +372,177 @@ namespace TABMultiplayer.Net
             }
         }
 
-        /// <summary>
-        /// The other player is gone. The game continues: boundaries no longer wait for them, and their part of
-        /// the colony gets no new orders. Safe from any thread; only the first call counts.
-        /// </summary>
-        public static void PeerLost(string reason)
-        {
-            lock (Sync)
-            {
-                if (!Active || _peerGone) return;
-                _peerGone = true;
-            }
-            Log.Info("Lockstep: the other player left (" + reason + "); the game continues without them");
-            PauseVote.OnPeerLost();
-        }
+        // ---------------- receiving ----------------
 
-        /// <summary>Send a message to the other player unless they are gone.</summary>
-        private static void Send(string message)
+        private static void OnMessage(Peer from, string line)
         {
-            if (_peerGone) return;
-            _peer?.Send(message);
-        }
-
-        /// <summary>For PauseVote: a message outside the input stream.</summary>
-        public static void SendControl(string message) => Send(message);
-
-        private static void OnMessage(string line)
-        {
-            if (_peerGone) return;
-            SinceReceived.Restart();
+            if (from.Gone) return;
+            from.SinceReceived.Restart();
             string[] p = line.Split(new[] { '|' }, 4);
-            switch (p[0])
+            try
             {
-                case "PING":
-                    break;
-                case "PAUSE":
-                    PauseVote.OnMessage(p);
-                    break;
-                case "HELLO":
-                    if (p[1] != ProtocolVersion.ToString(CultureInfo.InvariantCulture))
-                        Log.Error("Lockstep: protocol mismatch " + p[1]);
-                    // HELLO|protocol|player|build;save
-                    string[] hello = p.Length > 3 ? p[3].Split(new[] { ';' }, 2) : new string[0];
-                    string theirBuild = hello.Length == 2 ? hello[0] : "?";
-                    string theirSave = hello.Length == 2 ? hello[1] : (hello.Length == 1 ? hello[0] : "");
-                    if (theirBuild != BuildInfo.Id)
-                        Log.Error("Lockstep: the other player runs mod build " + theirBuild + ", here " + BuildInfo.Id + ": expect desyncs");
-                    if (theirSave != _saveTag)
-                        Log.Error("Lockstep: other player loaded a different save: '" + theirSave + "' (here '" + _saveTag + "')");
-                    _helloReceived = true;
-                    Log.Info("Lockstep: hello from player " + p[2] + " (mod build " + theirBuild + ")");
-                    break;
-                case "IN": // IN|boundary|player|seq;event
+                switch (p[0])
                 {
-                    long b = long.Parse(p[1], CultureInfo.InvariantCulture);
-                    int player = int.Parse(p[2], CultureInfo.InvariantCulture);
-                    string[] rest = p[3].Split(new[] { ';' }, 2);
-                    int seq = int.Parse(rest[0], CultureInfo.InvariantCulture);
-                    var ev = InputCapture.InputEvent.Parse(rest[1]);
-                    lock (Sync) Add(b, player, seq, ev);
-                    break;
-                }
-                case "CLOSE": // CLOSE|boundary
-                    lock (Sync) RemoteClosed.Add(long.Parse(p[1], CultureInfo.InvariantCulture));
-                    break;
-                case "HASH": // HASH|tick|hash
-                {
-                    long tick = long.Parse(p[1], CultureInfo.InvariantCulture);
-                    ulong h = ulong.Parse(p[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-                    lock (Sync)
+                    case "PING":
+                        break;
+                    case "PAUSE":
+                        if (IsHost) Broadcast(line, exceptPlayer: from.Player); // relay to the other clients
+                        PauseVote.OnMessage(p);
+                        break;
+                    case "HELLO": // host: HELLO|protocol|build;save|name
+                        OnHello(from, p);
+                        break;
+                    case "REJECT": // client
+                        Log.Error("Lockstep: the host refused: " + (p.Length > 1 ? p[1] : "?"));
+                        PlayerLost(from, "refused");
+                        break;
+                    case "WELCOME": // client: WELCOME|player|expected
+                        LocalPlayer = int.Parse(p[1], CultureInfo.InvariantCulture);
+                        _expectedPlayers = int.Parse(p[2], CultureInfo.InvariantCulture);
+                        from.Hello = true;
+                        Log.Info("Lockstep: the host welcomed us as player " + LocalPlayer + " of " + _expectedPlayers);
+                        break;
+                    case "PLAYERS": // client: PLAYERS|1,2,3
                     {
-                        RemoteHashes[tick] = h;
-                        CompareHash(tick);
+                        var list = p[1].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                            .Select(s => int.Parse(s, CultureInfo.InvariantCulture)).ToList();
+                        lock (Sync) _activePlayers = list;
+                        if (!_allJoined)
+                        {
+                            _allJoined = true;
+                            Log.Info("Lockstep: all player(s) joined: " + p[1]);
+                        }
+                        break;
                     }
-                    break;
+                    case "GONE": // client
+                        Log.Info("Lockstep: player " + p[1] + " left; the game continues without them");
+                        PauseVote.OnPeerLost(int.Parse(p[1], CultureInfo.InvariantCulture));
+                        break;
+                    case "IN": // IN|boundary|player|seq;event
+                    {
+                        long b = long.Parse(p[1], CultureInfo.InvariantCulture);
+                        int player = int.Parse(p[2], CultureInfo.InvariantCulture);
+                        string[] rest = p[3].Split(new[] { ';' }, 2);
+                        int seq = int.Parse(rest[0], CultureInfo.InvariantCulture);
+                        var ev = InputCapture.InputEvent.Parse(rest[1]);
+                        lock (Sync)
+                        {
+                            if (IsHost)
+                            {
+                                if (player != from.Player) return; // a client only sends its own input
+                                if (b <= _committedUpTo)
+                                {
+                                    Log.Error("Lockstep: input of player " + player + " for boundary " + b + " arrived after it was committed; dropped");
+                                    return;
+                                }
+                            }
+                            Add(b, player, seq, ev);
+                        }
+                        break;
+                    }
+                    case "CLOSE": // host: CLOSE|boundary
+                    {
+                        long b = long.Parse(p[1], CultureInfo.InvariantCulture);
+                        lock (Sync)
+                        {
+                            if (!ClosedBy.TryGetValue(b, out var set)) ClosedBy[b] = set = new HashSet<int>();
+                            set.Add(from.Player);
+                        }
+                        TryCommit();
+                        break;
+                    }
+                    case "COMMIT": // client: COMMIT|boundary
+                    {
+                        long b = long.Parse(p[1], CultureInfo.InvariantCulture);
+                        lock (Sync) if (b > _committedUpTo) _committedUpTo = b;
+                        break;
+                    }
+                    case "HASH": // HASH|tick|hash
+                    {
+                        long tick = long.Parse(p[1], CultureInfo.InvariantCulture);
+                        ulong h = ulong.Parse(p[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                        lock (Sync)
+                        {
+                            RemoteHashes[(tick, from.Player)] = h;
+                            CompareHash(tick, from.Player);
+                        }
+                        break;
+                    }
                 }
             }
+            catch (Exception ex)
+            {
+                Log.Error("Lockstep: bad message from player " + from.Player + ": '" + line + "'", ex);
+            }
+        }
+
+        private static void OnHello(Peer from, string[] p)
+        {
+            if (!IsHost) return;
+            string[] buildSave = p.Length > 2 ? p[2].Split(new[] { ';' }, 2) : new string[0];
+            string theirBuild = buildSave.Length > 0 ? buildSave[0] : "?";
+            string theirSave = buildSave.Length > 1 ? buildSave[1] : "";
+            from.Name = p.Length > 3 ? p[3] : "";
+            string refuse = null;
+            if (p[1] != ProtocolVersion.ToString(CultureInfo.InvariantCulture))
+                refuse = "Protocol " + p[1] + ", the host needs " + ProtocolVersion + ".";
+            else if (theirBuild != BuildInfo.Id)
+                refuse = "Different mod build: the host has " + BuildInfo.Id + " (" + BuildInfo.BuiltUtc + " UTC), you have " + theirBuild + ".";
+            if (refuse != null)
+            {
+                Log.Error("Lockstep: refused player " + from.Player + " (" + from.Name + "): " + refuse);
+                SendTo(from, "REJECT|" + refuse);
+                lock (Sync) Peers.Remove(from.Player); // first, so closing the link is not reported as a player leaving
+                from.Gone = true;
+                try { from.Link.Close(); } catch { }
+                return;
+            }
+            if (theirSave != _saveTag)
+                Log.Error("Lockstep: player " + from.Player + " loaded a different save: '" + theirSave + "' (here '" + _saveTag + "')");
+            from.Hello = true;
+            SendTo(from, "WELCOME|" + from.Player + "|" + _expectedPlayers);
+            Log.Info("Lockstep: hello from player " + from.Player + " (" + from.Name + ", mod build " + theirBuild + ")");
+            bool everyone;
+            lock (Sync) everyone = Peers.Values.Count(x => x.Hello && !x.Gone) >= _expectedPlayers - 1;
+            if (everyone) MarkAllJoined();
         }
 
         private static void Add(long boundary, int player, int seq, InputCapture.InputEvent ev)
         {
             if (!Inputs.TryGetValue(boundary, out var list)) Inputs[boundary] = list = new List<(int, int, InputCapture.InputEvent)>();
             list.Add((player, seq, ev));
+        }
+
+        // ---------------- host: commit ----------------
+
+        /// <summary>Host: commit every boundary that all active players have closed, and send it to the clients.</summary>
+        private static void TryCommit()
+        {
+            if (!IsHost || !_allJoined) return;
+            lock (Sync)
+            {
+                while (true)
+                {
+                    long b = _committedUpTo + 1;
+                    if (b > _closedUpTo) return; // the host itself has not closed it yet
+                    ClosedBy.TryGetValue(b, out var closed);
+                    foreach (Peer peer in Peers.Values)
+                        if (!peer.Gone && (closed == null || !closed.Contains(peer.Player))) return;
+
+                    if (Inputs.TryGetValue(b, out var list))
+                    {
+                        foreach (var item in list.OrderBy(x => x.Player).ThenBy(x => x.Seq))
+                        {
+                            string msg = "IN|" + b.ToString(CultureInfo.InvariantCulture) + "|" + item.Player + "|" + item.Seq + ";" + item.Event.Serialize();
+                            foreach (Peer peer in Peers.Values) if (!peer.Gone) SendTo(peer, msg);
+                        }
+                    }
+                    string commit = "COMMIT|" + b.ToString(CultureInfo.InvariantCulture);
+                    foreach (Peer peer in Peers.Values) if (!peer.Gone) SendTo(peer, commit);
+                    ClosedBy.Remove(b);
+                    _committedUpTo = b;
+                }
+            }
         }
 
         // ---------------- local input ----------------
@@ -280,14 +558,15 @@ namespace TABMultiplayer.Net
                 if (boundary <= _closedUpTo) boundary = _closedUpTo + 1;
                 ev.Tick = boundary;
                 int seq = _localSeq++;
-                Add(boundary, LocalPlayer, seq, ev);
-                Send("IN|" + boundary.ToString(CultureInfo.InvariantCulture) + "|" + LocalPlayer + "|" + seq + ";" + ev.Serialize());
+                // The host collects its own input; a client's input comes back through the host, unless the host is gone.
+                if (IsHost || PeerGone) Add(boundary, LocalPlayer, seq, ev);
+                if (!IsHost) Broadcast("IN|" + boundary.ToString(CultureInfo.InvariantCulture) + "|" + LocalPlayer + "|" + seq + ";" + ev.Serialize());
             }
         }
 
         // ---------------- clock integration ----------------
 
-        /// <summary>Frame start: apply all input of boundary Ticks once every peer closed it.</summary>
+        /// <summary>Frame start: apply all input of boundary Ticks once it is committed.</summary>
         public static void ApplyAtFrameStart()
         {
             long k = DeterministicClock.Ticks;
@@ -300,10 +579,9 @@ namespace TABMultiplayer.Net
                 _appliedBoundary = k;
             }
             if (list == null) return;
-            // Orders read DXEntity.Position (distribution over the target, path cell, look-at angle). Between ticks
-            // the render moves on-screen units to the interpolated position after the physics step, and each player
-            // has a different camera. Put every dynamic entity on that same position first, on screen or not.
-            Determinism.DeterministicClock.InterpolateAllPositions(DXGame.Current);
+            // Orders read DXEntity.Position (distribution over the target, path cell, look-at angle): put every dynamic
+            // entity on its deterministic position first, on screen or not.
+            DeterministicClock.InterpolateAllPositions(DXGame.Current);
             foreach (var item in list.OrderBy(x => x.Player).ThenBy(x => x.Seq))
             {
                 InputCapture.ApplyNetworkEvent(item.Event, item.Player == LocalPlayer);
@@ -312,15 +590,15 @@ namespace TABMultiplayer.Net
 
         private static bool ReadyFor(long boundary)
         {
-            if (_peerGone) return true; // alone now: only local input
-            if (!Connected) return false;
+            if (!_allJoined) return false;
+            if (PeerGone) return true; // alone now: only local input
             if (boundary < InputDelay) return true; // initial boundaries are empty for everyone
-            lock (Sync) return RemoteClosed.Contains(boundary);
+            lock (Sync) return boundary <= _committedUpTo;
         }
 
         /// <summary>
         /// Called by the clock before stepping from Ticks to Ticks+1: allowed only after boundary Ticks has been applied.
-        /// Closing our own batch for Ticks + InputDelay happens here too.
+        /// Closing our own boundary Ticks + InputDelay happens here too.
         /// </summary>
         public static bool CanStep()
         {
@@ -330,55 +608,63 @@ namespace TABMultiplayer.Net
                 StalledFrames++;
                 return false;
             }
+            bool closedNew = false;
             lock (Sync)
             {
                 long close = k + InputDelay;
                 if (close > _closedUpTo)
                 {
-                    for (long b = _closedUpTo + 1; b <= close; b++) Send("CLOSE|" + b.ToString(CultureInfo.InvariantCulture));
+                    if (!IsHost)
+                        for (long b = _closedUpTo + 1; b <= close; b++) Broadcast("CLOSE|" + b.ToString(CultureInfo.InvariantCulture));
                     _closedUpTo = close;
+                    closedNew = true;
                 }
-                RemoteClosed.RemoveWhere(b => b < k - 1);
             }
+            if (closedNew && IsHost) TryCommit();
             return true;
         }
+
+        // ---------------- state hash ----------------
 
         /// <summary>End of a logic tick (logic thread): exchange a state hash every HashInterval ticks.</summary>
         public static void OnTickEnd(long tick)
         {
-            if (!Active || _peerGone || tick % HashInterval != 0) return;
+            if (!Active || PeerGone || tick % HashInterval != 0) return;
             ulong h = ComputeStateHash();
+            List<int> compareWith;
             lock (Sync)
             {
                 LocalHashes[tick] = h;
-                CompareHash(tick);
+                compareWith = IsHost ? Peers.Keys.ToList() : new List<int> { 1 };
+                foreach (int player in compareWith) CompareHash(tick, player);
+                LocalHashes.Keys.Where(t => t < tick - HashInterval * 20).ToList().ForEach(t => LocalHashes.Remove(t));
             }
-            Send("HASH|" + tick.ToString(CultureInfo.InvariantCulture) + "|" + h.ToString("x16"));
+            Broadcast("HASH|" + tick.ToString(CultureInfo.InvariantCulture) + "|" + h.ToString("x16"));
         }
 
-        private static void CompareHash(long tick)
+        private static void CompareHash(long tick, int player)
         {
-            if (!LocalHashes.TryGetValue(tick, out ulong a) || !RemoteHashes.TryGetValue(tick, out ulong b)) return;
-            LocalHashes.Remove(tick);
-            RemoteHashes.Remove(tick);
+            if (!LocalHashes.TryGetValue(tick, out ulong a) || !RemoteHashes.TryGetValue((tick, player), out ulong b)) return;
+            RemoteHashes.Remove((tick, player));
             if (a != b)
             {
                 Desyncs++;
-                if (Desyncs <= 5) Log.Error("Lockstep: DESYNC at tick " + tick + " (local " + a.ToString("x16") + ", remote " + b.ToString("x16") + ")");
+                if (Desyncs <= 5)
+                    Log.Error("Lockstep: DESYNC at tick " + tick + " with player " + player + " (local " + a.ToString("x16") + ", player " + player + " " + b.ToString("x16") + ")");
             }
             else if (tick % (HashInterval * 10) == 0)
             {
-                Log.Info("Lockstep: in sync at tick " + tick);
+                Log.Info("Lockstep: in sync with player " + player + " at tick " + tick);
             }
         }
 
-        /// <summary>Same state hash as the recorder (entities with CLife: template, position, angle, life).</summary>
+        /// <summary>Same state hash as the recorder (entities with CLife: template, position, angle, life) plus the seeded draw counters.</summary>
         private static ulong ComputeStateHash()
         {
             // The seeded draw counters catch divergence in entities outside this hash (no CLife, e.g. pickable items)
             // and in IDs at once, not only when it reaches a unit (2026-11-29: invisible for 277 ticks).
-            ulong sum = Mix(Mix(Mix(Mix(14695981039346656037UL, (uint)Determinism.SimRandom.IdCalls), (uint)Determinism.SimRandom.RandomCalls),
-                (uint)Determinism.SimRandom.SceneCalls), (uint)Determinism.SimRandom.BehaviourCalls);
+            ulong sum = Mix(Mix(Mix(Mix(14695981039346656037UL, (uint)SimRandom.IdCalls), (uint)SimRandom.RandomCalls),
+                (uint)SimRandom.SceneCalls), (uint)SimRandom.BehaviourCalls);
             foreach (DXEntity e in DXGame.Current.Entities)
             {
                 if (e == null || e.Disposed) continue;
@@ -405,17 +691,20 @@ namespace TABMultiplayer.Net
             return h;
         }
 
-        // ---------------- transport ----------------
+        // ---------------- TCP transport ----------------
 
-        private sealed class Peer : ILink
+        /// <summary>One TCP connection: a text line per message, read on its own thread.</summary>
+        internal sealed class TcpLink : ILink
         {
             private readonly TcpClient _client;
             private readonly StreamWriter _writer;
             private readonly object _writeLock = new object();
+            private readonly string _remote;
 
-            public Peer(TcpClient client, Action<string> onMessage)
+            public TcpLink(TcpClient client, Action<string> onMessage, Action<string> onClosed)
             {
                 _client = client;
+                _remote = client.Client.RemoteEndPoint?.ToString() ?? "?";
                 NetworkStream stream = client.GetStream();
                 _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
                 var reader = new StreamReader(stream, new UTF8Encoding(false));
@@ -424,16 +713,12 @@ namespace TABMultiplayer.Net
                     try
                     {
                         string line;
-                        while ((line = reader.ReadLine()) != null)
-                        {
-                            try { onMessage(line); }
-                            catch (Exception ex) { Log.Error("Lockstep: bad message '" + line + "'", ex); }
-                        }
-                        PeerLost("connection closed by the other player");
+                        while ((line = reader.ReadLine()) != null) onMessage(line);
+                        onClosed("connection closed by " + _remote);
                     }
                     catch (Exception ex)
                     {
-                        PeerLost("connection lost: " + ex.Message); // ignored after Stop (we closed it)
+                        onClosed("connection to " + _remote + " lost: " + ex.Message); // ignored after Stop (we closed it)
                     }
                 }) { IsBackground = true, Name = "TABMultiplayer net reader" };
                 t.Start();
@@ -441,17 +726,12 @@ namespace TABMultiplayer.Net
 
             public void Send(string line)
             {
-                try
-                {
-                    lock (_writeLock) _writer.WriteLine(line);
-                }
-                catch (Exception ex)
-                {
-                    PeerLost("send failed: " + ex.Message);
-                }
+                lock (_writeLock) _writer.WriteLine(line); // an IOException means the connection is gone (caller handles it)
             }
 
             public void Close() => _client.Close();
+
+            public override string ToString() => "TCP " + _remote;
         }
     }
 }

@@ -76,6 +76,9 @@ namespace TABMultiplayer
 
         public int NetPort { get; private set; } = 27750;
 
+        /// <summary>TCP test sessions: number of players the host waits for (2-4); instances 2..N join as clients.</summary>
+        public int NetPlayers { get; private set; } = 2;
+
         /// <summary>Lockstep input delay in ticks (30 ticks = 1 s).</summary>
         public int InputDelay { get; private set; } = 4;
 
@@ -236,6 +239,7 @@ SteamHost =
                 if (values.TryGetValue("NetMode", out var nm)) config.NetMode = nm.Trim().ToLowerInvariant();
                 if (values.TryGetValue("NetAddress", out var na) && na.Trim().Length > 0) config.NetAddress = na.Trim();
                 config.NetPort = GetInt(values, "NetPort", 27750);
+                config.NetPlayers = Math.Max(1, Math.Min(4, GetInt(values, "NetPlayers", 2)));
                 config.InputDelay = GetInt(values, "InputDelay", 4);
                 if (values.TryGetValue("TraceEntity", out var te) && ulong.TryParse(te, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong teId))
                     config.TraceEntity = teId;

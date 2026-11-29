@@ -64,7 +64,7 @@ namespace TABMultiplayer.Determinism
                 if (steamGame)
                     Net.Lockstep.StartOnLink(Net.SteamSession.IsHost, _config.InputDelay, Net.SteamSession.GameSave, Net.SteamSession.AttachLockstep);
                 else if (_config.DeterministicMode && (netMode == "host" || netMode == "client"))
-                    Net.Lockstep.Start(netMode, _config.NetAddress, _config.NetPort, _config.InputDelay, _config.AutoRun);
+                    Net.Lockstep.Start(netMode, _config.NetAddress, _config.NetPort, _config.InputDelay, _config.AutoRun, _config.NetPlayers);
                 else
                     Net.Lockstep.Stop();
 
