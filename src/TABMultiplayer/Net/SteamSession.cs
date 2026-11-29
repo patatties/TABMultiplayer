@@ -157,7 +157,11 @@ namespace TABMultiplayer.Net
             _onRichPresenceJoin = Callback<GameRichPresenceJoinRequested_t>.Create(c => JoinFromConnectString(c.m_rgchConnect));
             _onLobbyChatUpdate = Callback<LobbyChatUpdate_t>.Create(OnLobbyChatUpdate);
             _onP2PRequest = Callback<P2PSessionRequest_t>.Create(OnP2PRequest);
-            _onP2PFail = Callback<P2PSessionConnectFail_t>.Create(c => Log.Error("Steam: P2P connection to " + Name(c.m_steamIDRemote) + " failed (error " + c.m_eP2PSessionError + ")"));
+            _onP2PFail = Callback<P2PSessionConnectFail_t>.Create(c =>
+            {
+                Log.Error("Steam: P2P connection to " + Name(c.m_steamIDRemote) + " failed (error " + c.m_eP2PSessionError + ")");
+                if (c.m_steamIDRemote == Peer) Lockstep.PeerLost("Steam P2P connection failed (error " + c.m_eP2PSessionError + ")");
+            });
             _onLobbyCreated = CallResult<LobbyCreated_t>.Create(OnLobbyCreated);
             new Thread(ReceiveLoop) { IsBackground = true, Name = "TABMultiplayer steam receive" }.Start();
             Log.Info("Steam: ready as " + Name(_me) + " (" + _me + ")");
@@ -251,7 +255,8 @@ namespace TABMultiplayer.Net
             Log.Info("Steam: " + Name(user) + " left the lobby (state change " + c.m_rgfChatMemberStateChange + ")");
             if (user == Peer)
             {
-                Log.Error("Steam: the other player left");
+                Log.Info("Steam: the other player left the lobby");
+                Lockstep.PeerLost("left the Steam lobby");
                 SteamNetworking.CloseP2PSessionWithUser(Peer);
                 Peer = CSteamID.Nil;
             }

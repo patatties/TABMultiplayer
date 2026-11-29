@@ -1,6 +1,6 @@
 # Multiplayer design and to-do list
 
-Status: draft. Open decisions are marked **(decide)**.
+Status: decisions made on 2026-11-29. Items marked **(user)** were chosen by the user; items marked **(default)** were chosen on the user's behalf and can still be changed.
 
 ## Starting point (what exists)
 
@@ -26,16 +26,18 @@ Engine facts that shape the plan:
    - No friendly fire and no targeting of allies.
    - Waves scale with the number of players.
 3. **Versus (2–4):** players start in the corners and the zombies spawn in the middle.
-   - **(decide)** Can players attack each other, or is it a race (the last colony standing wins)?
+   - **(default)** Players can attack each other; the last colony standing wins.
 
 ## The clock never stops
 
-- No pause in multiplayer: no tactical pause, and opening menus doesn't pause either. **(decide)** No pause at all, or a pause vote?
+- No free pause in multiplayer: no tactical pause, and opening menus doesn't pause either.
+- **(user)** Pause vote: any player can request a pause; it starts only when every connected player agrees. Each player gets a limited number of pause requests per game (default 3), and any player can resume.
 - **Lockstep still waits for the slowest player.** To keep that from becoming a stop:
   - adaptive input delay, based on ping;
   - a lagging player catches up by running extra ticks per frame;
   - a player who can't keep up for more than N seconds is dropped, and the game goes on.
-- A player who disconnects drops out and the game continues. **(decide)** What happens to their colony: it is removed, it goes to an ally, or it stays without orders?
+- A player who disconnects drops out and the game continues.
+- **(user)** Their colony stays on the map without orders: units keep defending themselves, but nobody can command them. If the player reconnects, they get control back.
 - Reconnect, or join a game in progress: the host sends a snapshot (savegame plus tick) and the input from that tick on.
 - On a desync the game resyncs instead of only logging it: the host's state is sent and everyone continues from it.
 
@@ -64,8 +66,8 @@ Engine facts that shape the plan:
   - population, army, colony status.
 - Each player starts with their own Command Center. Losing it means elimination; the player then becomes a spectator.
 - You can select and command only your own units. Allied units are visible and can be inspected.
-- **(decide)** Economy per player, or a shared pot in co-op?
-- **(decide)** Shared vision in co-op (assumed yes); separate fog of war in versus is much more work.
+- **(user)** Economy per player in co-op, plus sending resources to allies (gifting).
+- **(default)** Shared vision in co-op. Versus also starts with shared vision; separate fog of war comes later because it is much more work.
 - Sending resources to allies (gift / trade).
 
 ## Communication
@@ -78,7 +80,7 @@ Engine facts that shape the plan:
 
 - Co-op maps: start positions near the centre, spawns on the edges.
 - Versus maps: start positions in the corners, spawns in the middle.
-- Approach: the game's map generator with fixed start positions, or maps made in the game's own editor. **(decide)**
+- **(default)** Approach: the game's map generator with fixed start positions. Maps from the game's own editor can be added later.
 - The seed comes from the host, so everyone generates the same map.
 
 ## End of the game
@@ -107,3 +109,19 @@ Engine facts that shape the plan:
 | E | Extras: pings and alerts, replays, spectators, reconnect, saving games | Polish |
 
 Each phase ends with an automated test: N instances, determinism check, no stalls.
+
+## Phase A progress (2026-11-29)
+
+- [x] Steam smoke test on one PC: friends-only lobby created, invite dialog opens.
+- [ ] Real Steam test with 2 accounts: step-by-step in [steam-test.md](steam-test.md).
+- [x] Pause vote (`Net/PauseVote.cs`): in a session, menus and windows no longer pause the game.
+  Space or the pause button asks for a pause (3 per player); the other player agrees with Space within 20 s;
+  either player resumes. Tested over TCP with two instances: both stopped at about tick 805 for 14 s, resumed,
+  stayed in sync, and an unanswered request expired after 20 s.
+- [x] Disconnect handling: closed or lost connection, Steam lobby left, or nothing received for 30 s
+  (PING every 2 s) marks the other player as gone; the game continues with local input only. Tested by killing
+  instance 2: instance 1 ran on to tick 3600, identical to instance 2 up to the kill.
+- [ ] Not tested yet: Esc menu keeps running in a session (needs a real player); pause vote over Steam.
+- [ ] Adaptive input delay and catch-up for a lagging player (the clock still runs at most one tick per frame).
+- [ ] Resync on desync (host sends its state).
+- [ ] Reconnect after a disconnect (with the per-player owner layer from phase C, so the colony is theirs again).

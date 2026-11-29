@@ -166,7 +166,7 @@ namespace TABMultiplayer.Determinism
             if (_pauseWhenDone && game != null && reason.StartsWith("completed"))
             {
                 // The Paused setter waits for the logic task, and we are on it: defer to the main thread.
-                game.InvokeOnStartFrame(() => game.Paused = true);
+                game.InvokeOnStartFrame(() => Net.PauseVote.SetPausedDirect(game, true));
             }
         }
 

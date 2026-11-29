@@ -8,13 +8,19 @@
 #
 #   .\tools\run-tests.ps1 -Runs 2 -Label round5             # 2 runs, one after the other
 #   .\tools\run-tests.ps1 -Runs 1 -Parallel 2 -Label par     # 2 instances at the same time
+#   -Actions "20:1:Space,25:2:Space,40:1:Space,70:2:Kill"   # scripted test steps, see Invoke-Actions
 param(
     [int]$Runs = 2,
     [int]$Parallel = 1,
     [string]$Label = "",
     [string]$GameDir = "F:\SteamLibrary\steamapps\common\They Are Billions",
     [int]$StartTimeoutSec = 180,
-    [int]$RunTimeoutSec = 420
+    [int]$RunTimeoutSec = 420,
+    # Comma-separated "<seconds>:<instance>:<action>", timed from the moment every instance's heartbeat
+    # says Running. Actions: Space (post a Space key press to that window; does not reach a Steam-started
+    # instance), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process).
+    # Instance k is the k-th game process started in the batch.
+    [string]$Actions = ""
 )
 $ErrorActionPreference = "Stop"
 $mod = Join-Path $GameDir "Mods\TABMultiplayer"
@@ -29,6 +35,35 @@ Add-Type -Namespace TabMp -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 '@
 $script:nudges = 0
+
+# Scripted test steps (-Actions), each reported with Write-Note.
+$script:actionList = @()
+foreach ($a in ($Actions -split "," | Where-Object { $_.Trim() })) {
+    $sec, $inst, $what = $a.Trim() -split ":", 3
+    $script:actionList += [pscustomobject]@{ At = [int]$sec; Instance = [int]$inst; What = $what; Done = $false }
+}
+function Invoke-Actions([double]$sinceRunning) {
+    $procs = @(Get-GameProcesses | Sort-Object StartTime)
+    foreach ($a in $script:actionList) {
+        if ($a.Done -or $sinceRunning -lt $a.At) { continue }
+        $a.Done = $true
+        if ($a.Instance -gt $procs.Count) { Write-Note "ACTION $($a.What) on instance $($a.Instance): not running"; continue }
+        $proc = $procs[$a.Instance - 1]
+        switch ($a.What) {
+            "Space" {
+                [TabMp.Native]::PostMessage($proc.MainWindowHandle, 0x0100, [IntPtr]0x20, [IntPtr]0x00390001) | Out-Null # WM_KEYDOWN VK_SPACE
+                [TabMp.Native]::PostMessage($proc.MainWindowHandle, 0x0101, [IntPtr]0x20, [IntPtr]0xC0390001L) | Out-Null # WM_KEYUP
+            }
+            "Kill" { $proc.Kill() }
+            "PauseKey" { # file trigger read by the mod (PauseVote); works for a Steam-started instance too
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "pausekey$suffix.trigger") ""
+            }
+            default { Write-Note "ACTION unknown: $($a.What)"; continue }
+        }
+        Write-Note ("ACTION at {0:N0} s: {1} on instance {2} (pid {3})" -f $sinceRunning, $a.What, $a.Instance, $proc.Id)
+    }
+}
 
 # Native Windows dialogs of the game processes (#32770), e.g. the mod loader's "the game did not exit
 # normally, disable all mods?" prompt, which waits for an answer before the game even starts.
@@ -191,6 +226,8 @@ for ($i = 1; $i -le $Runs; $i++) {
     $watch = @{}
     $logPos = @{}
     $lastReport = Get-Date
+    $allRunningSince = $null
+    foreach ($a in $script:actionList) { $a.Done = $false }
     while ((Get-GameProcesses).Count -gt 0) {
         if ((Get-Date) -gt $deadline) {
             Write-Note "TIMEOUT batch $i did not finish within $RunTimeoutSec s; closing the windows"
@@ -254,6 +291,13 @@ for ($i = 1; $i -le $Runs; $i++) {
                 $w.Stalled = $true
                 Write-Note ("STALL {0}: no progress for {1:N0} s (state {2}, tick {3}, heartbeat age {4:N1} s)" -f $key, $stuck, $state, $tick, ($now - $hb.LastWriteTime).TotalSeconds)
             }
+        }
+        if ($script:actionList.Count -gt 0) {
+            if (-not $allRunningSince -and $watch.Count -ge $Parallel -and @($watch.Values | Where-Object { $_.State -ne "Running" }).Count -eq 0) {
+                $allRunningSince = $now
+                Write-Note "all $Parallel instance(s) running; scripted actions start now"
+            }
+            if ($allRunningSince) { Invoke-Actions ($now - $allRunningSince).TotalSeconds }
         }
         if (($now - $lastReport).TotalSeconds -ge 10) {
             $lastReport = $now

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -31,19 +32,28 @@ namespace TABMultiplayer.Net
     /// </summary>
     internal static class Lockstep
     {
-        public const int ProtocolVersion = 1;
+        public const int ProtocolVersion = 2;
         private const int HashInterval = 30;
+        private const int PingIntervalMs = 2000;
+        private const double PeerTimeoutSec = 30;
 
         public static bool Active { get; private set; }
         public static bool IsHost { get; private set; }
         public static int LocalPlayer => IsHost ? 1 : 2;
         public static int InputDelay { get; private set; } = 4;
         public static bool Connected => _peer != null && _helloReceived;
+
+        /// <summary>The other player left (closed, lost or timed out); the game goes on with local input only.</summary>
+        public static bool PeerGone => _peerGone;
+
         public static int Desyncs;
         public static long StalledFrames;
 
         private static ILink _peer;
         private static volatile bool _helloReceived;
+        private static volatile bool _peerGone;
+        private static readonly Stopwatch SinceReceived = new Stopwatch();
+        private static Timer _pingTimer;
         private static TcpListener _listener;
         private static string _saveTag;
 
@@ -94,12 +104,18 @@ namespace TABMultiplayer.Net
                 _appliedBoundary = -1; _closedUpTo = InputDelay - 1; _localSeq = 0; Desyncs = 0; StalledFrames = 0;
             }
             _helloReceived = false;
+            _peerGone = false;
+            SinceReceived.Restart();
+            PauseVote.Reset();
             Active = true;
+            _pingTimer = new Timer(_ => PingAndWatch(), null, PingIntervalMs, PingIntervalMs);
         }
 
         public static void Stop()
         {
             Active = false;
+            try { _pingTimer?.Dispose(); } catch { }
+            _pingTimer = null;
             try { _peer?.Close(); } catch { }
             try { _listener?.Stop(); } catch { }
             _peer = null;
@@ -148,11 +164,62 @@ namespace TABMultiplayer.Net
 
         // ---------------- messages ----------------
 
+        /// <summary>
+        /// Background timer: keeps the link alive (PING, also while loading or paused) and declares the other
+        /// player gone when nothing arrived for PeerTimeoutSec.
+        /// </summary>
+        private static void PingAndWatch()
+        {
+            try
+            {
+                if (!Active || _peerGone || !Connected) return;
+                Send("PING");
+                if (SinceReceived.Elapsed.TotalSeconds > PeerTimeoutSec)
+                    PeerLost("nothing received for " + PeerTimeoutSec + " s");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Lockstep: ping failed", ex);
+            }
+        }
+
+        /// <summary>
+        /// The other player is gone. The game continues: boundaries no longer wait for them, and their part of
+        /// the colony gets no new orders. Safe from any thread; only the first call counts.
+        /// </summary>
+        public static void PeerLost(string reason)
+        {
+            lock (Sync)
+            {
+                if (!Active || _peerGone) return;
+                _peerGone = true;
+            }
+            Log.Info("Lockstep: the other player left (" + reason + "); the game continues without them");
+            PauseVote.OnPeerLost();
+        }
+
+        /// <summary>Send a message to the other player unless they are gone.</summary>
+        private static void Send(string message)
+        {
+            if (_peerGone) return;
+            _peer?.Send(message);
+        }
+
+        /// <summary>For PauseVote: a message outside the input stream.</summary>
+        public static void SendControl(string message) => Send(message);
+
         private static void OnMessage(string line)
         {
+            if (_peerGone) return;
+            SinceReceived.Restart();
             string[] p = line.Split(new[] { '|' }, 4);
             switch (p[0])
             {
+                case "PING":
+                    break;
+                case "PAUSE":
+                    PauseVote.OnMessage(p);
+                    break;
                 case "HELLO":
                     if (p[1] != ProtocolVersion.ToString(CultureInfo.InvariantCulture))
                         Log.Error("Lockstep: protocol mismatch " + p[1]);
@@ -208,7 +275,7 @@ namespace TABMultiplayer.Net
                 ev.Tick = boundary;
                 int seq = _localSeq++;
                 Add(boundary, LocalPlayer, seq, ev);
-                _peer?.Send("IN|" + boundary.ToString(CultureInfo.InvariantCulture) + "|" + LocalPlayer + "|" + seq + ";" + ev.Serialize());
+                Send("IN|" + boundary.ToString(CultureInfo.InvariantCulture) + "|" + LocalPlayer + "|" + seq + ";" + ev.Serialize());
             }
         }
 
@@ -235,6 +302,7 @@ namespace TABMultiplayer.Net
 
         private static bool ReadyFor(long boundary)
         {
+            if (_peerGone) return true; // alone now: only local input
             if (!Connected) return false;
             if (boundary < InputDelay) return true; // initial boundaries are empty for everyone
             lock (Sync) return RemoteClosed.Contains(boundary);
@@ -257,7 +325,7 @@ namespace TABMultiplayer.Net
                 long close = k + InputDelay;
                 if (close > _closedUpTo)
                 {
-                    for (long b = _closedUpTo + 1; b <= close; b++) _peer?.Send("CLOSE|" + b.ToString(CultureInfo.InvariantCulture));
+                    for (long b = _closedUpTo + 1; b <= close; b++) Send("CLOSE|" + b.ToString(CultureInfo.InvariantCulture));
                     _closedUpTo = close;
                 }
                 RemoteClosed.RemoveWhere(b => b < k - 1);
@@ -268,14 +336,14 @@ namespace TABMultiplayer.Net
         /// <summary>End of a logic tick (logic thread): exchange a state hash every HashInterval ticks.</summary>
         public static void OnTickEnd(long tick)
         {
-            if (!Active || tick % HashInterval != 0) return;
+            if (!Active || _peerGone || tick % HashInterval != 0) return;
             ulong h = ComputeStateHash();
             lock (Sync)
             {
                 LocalHashes[tick] = h;
                 CompareHash(tick);
             }
-            _peer?.Send("HASH|" + tick.ToString(CultureInfo.InvariantCulture) + "|" + h.ToString("x16"));
+            Send("HASH|" + tick.ToString(CultureInfo.InvariantCulture) + "|" + h.ToString("x16"));
         }
 
         private static void CompareHash(long tick)
@@ -348,11 +416,11 @@ namespace TABMultiplayer.Net
                             try { onMessage(line); }
                             catch (Exception ex) { Log.Error("Lockstep: bad message '" + line + "'", ex); }
                         }
-                        Log.Error("Lockstep: connection closed by the other player");
+                        PeerLost("connection closed by the other player");
                     }
                     catch (Exception ex)
                     {
-                        if (Active) Log.Error("Lockstep: connection lost", ex);
+                        PeerLost("connection lost: " + ex.Message); // ignored after Stop (we closed it)
                     }
                 }) { IsBackground = true, Name = "TABMultiplayer net reader" };
                 t.Start();
@@ -366,7 +434,7 @@ namespace TABMultiplayer.Net
                 }
                 catch (Exception ex)
                 {
-                    Log.Error("Lockstep: send failed", ex);
+                    PeerLost("send failed: " + ex.Message);
                 }
             }
 
