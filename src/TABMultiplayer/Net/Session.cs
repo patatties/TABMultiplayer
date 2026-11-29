@@ -83,6 +83,8 @@ namespace TABMultiplayer.Net
         private static bool _pendingLevel;
         private static bool _unpausePending;
         private static readonly Stopwatch LevelVisible = new Stopwatch();
+        private static readonly Stopwatch SinceStart = new Stopwatch();
+        private static readonly Stopwatch OnMenu = new Stopwatch();
         private static readonly ConcurrentQueue<(int Player, string Line)> GameBuffer = new ConcurrentQueue<(int, string)>();
         private static volatile bool _lockstepAttached;
         private static readonly Dictionary<string, string[]> IncomingSave = new Dictionary<string, string[]>();
@@ -98,7 +100,7 @@ namespace TABMultiplayer.Net
         /// <summary>LAN discovery answer for this lobby (called on the responder thread; reads simple fields only).</summary>
         public static string LanAnswer() =>
             "TABMP!|1|" + Clean(Slots[0].Name) + "|" + TcpPort + "|" + Slots.Count(s => s.Taken) + "|" + Slots.Count(s => s.Taken || s.Open)
-            + "|" + BuildInfo.Id + "|" + Current + "|" + Clean(SaveName);
+            + "|" + BuildInfo.Id + "|" + Current + "|" + Clean(SaveName) + "|" + (HasPassword ? 1 : 0);
 
         private static string Clean(string s) => (s ?? "").Replace("|", "/").Replace(",", " ").Replace(";", " ").Trim();
 
@@ -116,7 +118,18 @@ namespace TABMultiplayer.Net
         // ================= host =================
 
         /// <summary>Open a lobby on <paramref name="port"/>. <paramref name="bindAll"/>: reachable over the network (LAN/IP), else only this PC.</summary>
-        public static bool Host(string name, int port, bool bindAll)
+        /// <summary>SHA256 of the lobby password (empty = open lobby). Clients send the same hash in S.HELLO.</summary>
+        private static string _passwordHash = "";
+        public static bool HasPassword => _passwordHash.Length > 0;
+
+        public static string HashPassword(string password)
+        {
+            if (string.IsNullOrEmpty(password)) return "";
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes("TABMP:" + password))).Replace("-", "");
+        }
+
+        public static bool Host(string name, int port, bool bindAll, string password = "")
         {
             Leave("starting a new lobby");
             int gen = ++_generation;
@@ -134,6 +147,7 @@ namespace TABMultiplayer.Net
             IsHost = true;
             LocalPlayer = 1;
             TcpPort = port;
+            _passwordHash = HashPassword(password);
             LanDiscovery.StartResponder(bindAll);
             foreach (Slot s in Slots) { s.Taken = false; s.Open = true; s.Ready = false; s.Name = ""; s.Color = s.Player - 1; s.Team = s.Player; }
             Slots[0].Taken = true;
@@ -175,6 +189,7 @@ namespace TABMultiplayer.Net
             string refuse = null;
             Slot slot = Slots.FirstOrDefault(s => s.Open && !s.Taken);
             if (protocol != ProtocolVersion.ToString(CultureInfo.InvariantCulture)) refuse = "Different lobby protocol (" + protocol + ", the host has " + ProtocolVersion + ").";
+            else if (_passwordHash.Length > 0 && (p.Length < 5 || p[4] != _passwordHash)) refuse = "Wrong or missing password.";
             else if (build != BuildInfo.Id) refuse = "Different build of TAB Multiplayer. Host: " + BuildInfo.Id + " (" + BuildInfo.BuiltUtc + " UTC), you: " + build + ". Install the same zip as the host.";
             else if (Current != Phase.Lobby) refuse = "This game has already started.";
             else if (slot == null) refuse = "The lobby is full.";
@@ -280,8 +295,9 @@ namespace TABMultiplayer.Net
         // ================= client =================
 
         /// <summary>Connect to a lobby at <paramref name="address"/>:<paramref name="port"/> (LAN or internet).</summary>
-        public static void Join(string name, string address, int port)
+        public static void Join(string name, string address, int port, string password = "")
         {
+            string passwordHash = HashPassword(password);
             Leave("joining another lobby");
             int gen = ++_generation;
             IsHost = false;
@@ -309,7 +325,7 @@ namespace TABMultiplayer.Net
                         line => Received(gen, () => hostPlayer, _ => { }, holder[0], line),
                         reason => Closed(gen, () => hostPlayer, reason));
                     lock (LinksGate) Links[1] = holder[0];
-                    holder[0].Send("S.HELLO|" + ProtocolVersion + "|" + BuildInfo.Id + "|" + Clean(name));
+                    holder[0].Send("S.HELLO|" + ProtocolVersion + "|" + BuildInfo.Id + "|" + Clean(name) + "|" + passwordHash);
                 }
                 catch (Exception ex)
                 {
@@ -351,6 +367,7 @@ namespace TABMultiplayer.Net
             try { _listener?.Stop(); } catch { }
             _listener = null;
             LanDiscovery.StopResponder();
+            _passwordHash = "";
             bool wasActive = Current != Phase.Idle;
             Current = Phase.Idle;
             IsHost = false;
@@ -561,6 +578,7 @@ namespace TABMultiplayer.Net
             Current = Phase.Starting;
             _pendingLevel = true;
             _unpausePending = true;
+            SinceStart.Restart();
             Notify("Game " + gameId + " starts with players " + string.Join(",", players) + ", loading '" + save + "'");
             DXGame.Current.InvokeOnStartFrame(() => ZXGame.get_Current().LoadGameSaved(save));
         }
@@ -598,6 +616,33 @@ namespace TABMultiplayer.Net
             }
         }
 
+        /// <summary>
+        /// Back on the main menu while the session thinks a game is starting or running: the save did not load (e.g. a save
+        /// from an older game version: the game stays on the menu), or the game ended. Leave, so the lobby can be used again.
+        /// </summary>
+        private static void WatchMainMenu()
+        {
+            if (Current < Phase.Starting) { OnMenu.Reset(); return; }
+            ZXGame zx = ZXGame.get_Current();
+            bool menu = zx?.CurrentGameSystem is ZXSystem_StartScreen && !zx.ChangingScene && !zx.IsLoading;
+            if (!menu) { OnMenu.Reset(); return; }
+            if (!OnMenu.IsRunning) OnMenu.Start();
+            if (Current == Phase.Starting && _pendingLevel && SinceStart.Elapsed.TotalSeconds > 4 && OnMenu.Elapsed.TotalSeconds > 3)
+            {
+                string save = SaveName;
+                _pendingLevel = false;
+                _unpausePending = false;
+                Leave("the save game did not load");
+                Notify("The save game '" + save + "' could not be loaded (perhaps it is from an older game version). Choose another one.");
+                return;
+            }
+            if (Current == Phase.InGame && OnMenu.Elapsed.TotalSeconds > 1)
+            {
+                Lockstep.Stop();
+                Leave("the game ended");
+            }
+        }
+
         private static void Frame(DXGame game)
         {
             while (MainThread.TryDequeue(out Action action))
@@ -606,6 +651,7 @@ namespace TABMultiplayer.Net
                 catch (Exception ex) { Log.Error("Session: action failed", ex); }
             }
             AutoSession.Frame();
+            WatchMainMenu();
             if (_unpausePending)
             {
                 ZXGame zx = ZXGame.get_Current();

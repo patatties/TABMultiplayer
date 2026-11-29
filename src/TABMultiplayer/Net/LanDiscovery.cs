@@ -15,7 +15,7 @@ namespace TABMultiplayer.Net
     /// Finding lobbies on the local network. A hosting player answers on UDP <see cref="Port"/>; a searching player
     /// broadcasts a question and collects the answers for a moment.
     ///   question: TABMP?|1
-    ///   answer:   TABMP!|1|name|tcpPort|players|maxPlayers|build|phase|save
+    ///   answer:   TABMP!|1|name|tcpPort|players|maxPlayers|build|phase|save|locked(0/1)
     /// The responder listens in the same scope as the lobby: the whole network (LAN/IP hosting) or only this PC (tests
     /// with several windows; the searcher also asks 127.0.0.1, because a broadcast does not reach the own PC's loopback).
     /// </summary>
@@ -34,6 +34,7 @@ namespace TABMultiplayer.Net
             public string Build = "";
             public string Phase = "";
             public string Save = "";
+            public bool Locked;
 
             public bool SameBuild => Build == BuildInfo.Id;
             public bool Joinable => SameBuild && Phase == "Lobby" && Players < MaxPlayers;
@@ -182,6 +183,7 @@ namespace TABMultiplayer.Net
                 Build = p[6],
                 Phase = p[7],
                 Save = p[8],
+                Locked = p.Length > 9 && p[9] == "1",
             };
         }
     }

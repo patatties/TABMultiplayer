@@ -27,17 +27,18 @@ namespace TABMultiplayer.UI
         private const int PageFind = 0, PageHost = 1, PageLobby = 2;
 
         private static ZXWindowTab _window;
+        private static Session.Phase _lastPhase = Session.Phase.Idle;
         private static float U => DXScene.ScreenVirtualUnit;
 
         // Find
         private static DXListView _games;
         private static List<LanDiscovery.Game> _found = new List<LanDiscovery.Game>();
         private static DXTextObject _findStatus;
-        private static TextField _ipField, _portField;
+        private static TextField _ipField, _portField, _joinPasswordField;
         private static bool _searching;
 
         // Host
-        private static TextField _nameField, _hostPortField;
+        private static TextField _nameField, _hostPortField, _hostPasswordField;
         private static ZXButtonScreen _scopeButton;
         private static bool _hostOnNetwork = true;
 
@@ -100,6 +101,7 @@ namespace TABMultiplayer.UI
                 CreateHostPage(_window.AddPage("Host game").Panel);
                 CreateLobbyPage(_window.AddPage("Lobby").Panel);
                 _window.AddButton(ZXWindow.TButtonPosition.Left, "Close", null, DXKeys.Escape, -120).Activated += _ => Close(leave: true);
+                _lastPhase = Session.Current;
                 Session.Changed += Refresh;
                 _window.Show(null, ZXWindowAnimationType.Blend);
                 Refresh();
@@ -260,6 +262,12 @@ namespace TABMultiplayer.UI
             _ipField.Submitted += _ => ConnectDirect();
             _portField.Submitted += _ => ConnectDirect();
             Button(c, U * 320f, y, U * 120f, "Connect", ConnectDirect);
+            y += U * 30f;
+            Label(c, 0, y + U * 2f, U * 220f, "Password (if the game has one)");
+            _joinPasswordField = Field(c, U * 230f, y, U * 210f, "", "password");
+            _joinPasswordField.MaxLength = 32;
+            _joinPasswordField.Masked = true;
+            _joinPasswordField.Submitted += _ => ConnectDirect();
         }
 
         private static void Search()
@@ -276,7 +284,7 @@ namespace TABMultiplayer.UI
                 foreach (LanDiscovery.Game g in games)
                 {
                     Color color = g.Joinable ? Color.White : Color.Gray;
-                    _games.AddRow(Cell(g.Name, color), Cell(g.Players + "/" + g.MaxPlayers, color), Cell(g.Save, color),
+                    _games.AddRow(Cell(g.Name + (g.Locked ? " [password]" : ""), color), Cell(g.Players + "/" + g.MaxPlayers, color), Cell(g.Save, color),
                         Cell("LAN " + g.Address, color), Cell(g.SameBuild ? "OK" : "other build", g.SameBuild ? Color.LightGreen : Color.Salmon));
                 }
                 _games.Update();
@@ -292,7 +300,8 @@ namespace TABMultiplayer.UI
             LanDiscovery.Game g = _found[i];
             if (!g.SameBuild) { _findStatus.Text = "That game runs another build of TAB Multiplayer (" + g.Build + ")."; return; }
             if (!g.Joinable) { _findStatus.Text = "That game is full or has started."; return; }
-            Session.Join(PlayerName(), g.Address, g.TcpPort);
+            if (g.Locked && _joinPasswordField.Value.Length == 0) { _findStatus.Text = "That game has a password: type it in the Password field first."; return; }
+            Session.Join(PlayerName(), g.Address, g.TcpPort, _joinPasswordField.Value);
         }
 
         private static void ConnectDirect()
@@ -303,7 +312,7 @@ namespace TABMultiplayer.UI
             if (colon > 0 && int.TryParse(address.Substring(colon + 1), out int p)) { port = p; address = address.Substring(0, colon); }
             if (address.Length == 0) { _findStatus.Text = "Type an IP address first."; return; }
             TextField.ClearFocus();
-            Session.Join(PlayerName(), address, port);
+            Session.Join(PlayerName(), address, port, _joinPasswordField.Value);
         }
 
         // ================= Host game =================
@@ -325,6 +334,11 @@ namespace TABMultiplayer.UI
             y += U * 32f;
             Label(c, 0, y + U * 2f, U * 150f, "Who can join");
             _scopeButton = Button(c, U * 160f, y, U * 250f, "", () => { _hostOnNetwork = !_hostOnNetwork; Refresh(); });
+            y += U * 32f;
+            Label(c, 0, y + U * 2f, U * 150f, "Password");
+            _hostPasswordField = Field(c, U * 160f, y, U * 250f, "", "optional: leave empty for an open game");
+            _hostPasswordField.MaxLength = 32;
+            _hostPasswordField.Masked = true;
             y += U * 40f;
             Label(c, 0, y, w,
                 "LAN / internet: players on your network find the game under Find game. Over the internet they connect to your\n" +
@@ -334,7 +348,7 @@ namespace TABMultiplayer.UI
             Button(c, 0, y, U * 160f, "Create lobby", () =>
             {
                 TextField.ClearFocus();
-                if (Session.Host(PlayerName(), ParsePort(_hostPortField), _hostOnNetwork))
+                if (Session.Host(PlayerName(), ParsePort(_hostPortField), _hostOnNetwork, _hostPasswordField.Value))
                 {
                     string newest = DefaultSave();
                     if (newest != null) Session.SetSave(newest);
@@ -505,7 +519,7 @@ namespace TABMultiplayer.UI
                 case "host":
                 case "hostlocal":
                     if (arg.Length > 0) _nameField?.SetValue(arg);
-                    if (Session.Host(PlayerName(), Session.DefaultPort, p[0] == "host"))
+                    if (Session.Host(PlayerName(), Session.DefaultPort, p[0] == "host", _hostPasswordField?.Value ?? ""))
                     {
                         string newest = DefaultSave();
                         if (newest != null) Session.SetSave(newest);
@@ -522,6 +536,9 @@ namespace TABMultiplayer.UI
                 case "color": CycleColor(Session.LocalPlayer); break;
                 case "team": CycleTeam(Session.LocalPlayer); break;
                 case "leave": Session.Leave("left the lobby"); break;
+                case "save": Session.SetSave(arg); break;
+                case "hostpw": _hostPasswordField?.SetValue(arg); break;
+                case "pw": _joinPasswordField?.SetValue(arg); break;
             }
         }
 
@@ -532,7 +549,9 @@ namespace TABMultiplayer.UI
             if (_window == null) return;
             try
             {
-                if (Session.Current >= Session.Phase.Starting)
+                Session.Phase previous = _lastPhase;
+                _lastPhase = Session.Current;
+                if (Session.Current >= Session.Phase.Starting && previous < Session.Phase.Starting)
                 {
                     Close(leave: false); // the game is loading
                     return;
@@ -543,7 +562,7 @@ namespace TABMultiplayer.UI
                 else if (Session.Current == Session.Phase.Idle && !string.IsNullOrEmpty(Session.Status)) _findStatus.Text = Session.Status;
 
                 _lobbyTitle.Text = !inLobby ? "Not in a lobby: find or host a game first."
-                    : Session.IsHost ? "Your lobby (port " + Session.TcpPort + ", build " + BuildInfo.Id + ")"
+                    : Session.IsHost ? "Your lobby (port " + Session.TcpPort + (Session.HasPassword ? ", password" : "") + ", build " + BuildInfo.Id + ")"
                     : "Lobby of " + Session.Slots[0].Name + " (you are player " + Session.LocalPlayer + ")";
                 for (int i = 0; i < 4; i++)
                 {

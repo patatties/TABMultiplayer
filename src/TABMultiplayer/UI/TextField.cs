@@ -20,6 +20,8 @@ namespace TABMultiplayer.UI
         public string Value { get; private set; } = "";
         public int MaxLength = 40;
         public Func<char, bool> Allowed = c => true;
+        /// <summary>Show * instead of the characters (passwords).</summary>
+        public bool Masked;
         public event Action<TextField> Submitted;
         public event Action<TextField> ChangedText;
         private readonly string _placeholder;
@@ -74,7 +76,7 @@ namespace TABMultiplayer.UI
             }
             else
             {
-                Object.Text = " " + Value + (focused ? "_" : "");
+                Object.Text = " " + (Masked ? new string('*', Value.Length) : Value) + (focused ? "_" : "");
                 Object.ColorHue = focused ? Color.White : Color.LightGray;
             }
         }
