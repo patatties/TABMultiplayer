@@ -55,6 +55,10 @@ function Invoke-Actions([double]$sinceRunning) {
                 [TabMp.Native]::PostMessage($proc.MainWindowHandle, 0x0101, [IntPtr]0x20, [IntPtr]0xC0390001L) | Out-Null # WM_KEYUP
             }
             "Kill" { $proc.Kill() }
+            "UiTest" { # file trigger read by the mod (Determinism/UiTest.cs): checks the local command UI
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "uitest$suffix.trigger") ""
+            }
             "PauseKey" { # file trigger read by the mod (PauseVote); works for a Steam-started instance too
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "pausekey$suffix.trigger") ""

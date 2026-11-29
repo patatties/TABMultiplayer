@@ -147,6 +147,33 @@ namespace TABMultiplayer.Determinism
             return true;
         }
 
+        /// <summary>A live input by the local player that will go through lockstep (not a replay or nested call).</summary>
+        private static bool IsLiveNetworkInput => Active && Net.Lockstep.Active && !_replaying && _depth == 0;
+
+        /// <summary>
+        /// A deferred command still needs the UI part of OnSelectedTargetForCurrentCommand right away, or the local
+        /// player stays in "select a target" mode (target panel open, right click only cancels). Same rule as the game:
+        /// leave targeting unless the command has multiple uses or is kept while its key or Shift is held.
+        /// </summary>
+        private static void LocalCommandUiDone()
+        {
+            var level = ZXSystem_GameLevel.get_Current();
+            if (level == null) return;
+            ZXCommand cmd = level._CurrentCommand;
+            level._WasCurrentCommandActivated = true;
+            if (cmd == null)
+            {
+                level.CancelSelectingTarget();
+                return;
+            }
+            if (!cmd.MultipleUses && (!cmd.KeepTargetingWhileKeyPressed
+                || (!ZXKeyboardManager.IsPressed(cmd.KeyboardCommand) && !DXInputState.Current.IsKeyPressed(DXKeys.Shift))))
+            {
+                level.CancelSelectingTarget();
+                level.UpdateCommands();
+            }
+        }
+
         private static bool Enter(Kind kind, Func<InputEvent> capture)
         {
             if (!Active) return false;
@@ -213,6 +240,9 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static bool Prefix(DXObject obj, out bool __state)
             {
+                __state = false;
+                // With a command waiting for its target, a right click only cancels that targeting (UI): run it locally.
+                if (IsLiveNetworkInput && ZXSystem_GameLevel.get_Current()?._CurrentCommand != null) return true;
                 Func<InputEvent> capture = () =>
                 {
                     InputEvent e = CaptureLevelContext();
@@ -242,7 +272,11 @@ namespace TABMultiplayer.Determinism
                     return e;
                 };
                 __state = false;
-                if (Defer(Kind.SelectedTarget, capture)) return false;
+                if (Defer(Kind.SelectedTarget, capture))
+                {
+                    LocalCommandUiDone();
+                    return false;
+                }
                 __state = Enter(Kind.SelectedTarget, capture);
                 return true;
             }
@@ -258,7 +292,11 @@ namespace TABMultiplayer.Determinism
             private static bool Prefix(out bool __state)
             {
                 __state = false;
-                if (Defer(Kind.CancelCurrent, CaptureLevelContext)) return false;
+                if (Defer(Kind.CancelCurrent, CaptureLevelContext))
+                {
+                    ZXSystem_GameLevel.get_Current()?.CancelSelectingTarget(); // the UI part right away; the unit's part goes through lockstep
+                    return false;
+                }
                 __state = Enter(Kind.CancelCurrent, CaptureLevelContext);
                 return true;
             }
@@ -376,6 +414,8 @@ namespace TABMultiplayer.Determinism
                 level._CurrentCommand = command;
                 level._WasCurrentCommandActivated = activated;
                 level._CurrentTarget = target;
+                try { level.UpdateCommands(); } // the command panel shows the local player's selection again
+                catch (Exception ex) { Log.Error("UpdateCommands after network input failed", ex); }
             }
         }
 
