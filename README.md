@@ -1,8 +1,40 @@
 # TABMultiplayer
 
-Experimental co-op multiplayer mod for *They Are Billions*, loaded by
-[TABModLoader](https://codeberg.org/JKstring/TABModLoader). Lockstep design: only player
-commands are exchanged; the simulation must be made deterministic.
+Experimental co-op multiplayer mod for *They Are Billions* (up to 4 players in one colony), loaded by
+[TABModLoader](https://codeberg.org/JKstring/TABModLoader). Play over Steam (invite your friends), on your LAN, or by
+IP address. Lockstep design: only player commands are exchanged; the simulation is made deterministic.
+
+## Install (for players)
+
+You need *They Are Billions* from Steam (version 1.0.14.29). Close the game, then:
+
+1. Press the **Windows key**, type **PowerShell** and press **Enter**.
+2. Copy this line, paste it into the blue window (right-click pastes) and press **Enter**:
+
+   ```powershell
+   irm https://raw.githubusercontent.com/patatties/TABMultiplayer/master/install.ps1 | iex
+   ```
+
+3. Wait for **All done!**, then start They Are Billions from Steam as usual. The main menu now has **Multiplayer**.
+
+The installer finds the game through Steam, installs the mod loader (TABModLoader 1.1.9, checked with its SHA256;
+your original game program is kept as `TheyAreBillions.original.exe`) and the latest version of this mod. After that
+the mod **updates itself** at every game start. Run the same line again any time to repair the installation.
+
+If it says Windows does not allow changes: right-click PowerShell > **Run as administrator** and try again.
+If your game is not in Steam's library: [install.ps1](install.ps1) takes `-GameDir "<game folder>"`.
+
+**Uninstall** (puts the original game back):
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/patatties/TABMultiplayer/master/install.ps1))) -Uninstall
+```
+
+Installing by hand instead: [docs/install.md](docs/install.md). How to play with friends: [docs/steam-test.md](docs/steam-test.md).
+
+---
+
+## For developers
 
 **This repo contains only our own code.** Decompiled game code, game/engine DLLs and
 savegames never go in here (see `.gitignore`). This folder is in OneDrive, so keep all
