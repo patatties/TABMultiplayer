@@ -92,7 +92,8 @@ someone could not join with "Different mod version", restarting the game usually
 ## For the host: publishing a new version
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .	oolselease.ps1 -Notes "what changed"
+powershell -ExecutionPolicy Bypass -File .	ools
+powershell -ExecutionPolicy Bypass -File .\tools\release.ps1 -Notes "what changed"
 ```
 
 This builds the mod, installs it into your own game, and publishes it as a GitHub release (`build-<date>`, with
