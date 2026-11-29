@@ -19,6 +19,7 @@ namespace TABMultiplayer.Net
         private static string _address = "127.0.0.1";
         private static int _port = Session.DefaultPort;
         private static bool _opened, _started;
+        private static bool _searching;
         private static readonly Stopwatch MenuIdle = new Stopwatch();
         private static readonly Stopwatch Retry = new Stopwatch();
 
@@ -65,9 +66,21 @@ namespace TABMultiplayer.Net
             }
 
             // join: connect (again after a failure, e.g. the host was not listening yet), then stay ready
-            if (Session.Current == Session.Phase.Idle && (!Retry.IsRunning || Retry.Elapsed.TotalSeconds > 2))
+            if (Session.Current == Session.Phase.Idle && !_searching && (!Retry.IsRunning || Retry.Elapsed.TotalSeconds > 2))
             {
                 Retry.Restart();
+                if (_address.ToLowerInvariant() == "lan")
+                {
+                    // Find the lobby like a player would: LAN search, first joinable lobby with our build.
+                    _searching = true;
+                    LanDiscovery.SearchAsync(games =>
+                    {
+                        _searching = false;
+                        LanDiscovery.Game g = games.FirstOrDefault(x => x.Joinable);
+                        if (g != null) Session.Join("Instance " + Instance.Id, g.Address, g.TcpPort);
+                    });
+                    return;
+                }
                 Session.Join("Instance " + Instance.Id, _address, _port);
                 return;
             }

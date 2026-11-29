@@ -90,6 +90,16 @@ namespace TABMultiplayer.Net
         /// <summary>The client keeps the host's save in its own folder, so it never overwrites a save of its own.</summary>
         public static bool UseSessionSaveFolder => !IsHost && Current >= Phase.Starting;
 
+        /// <summary>Run an action on the main thread (from any thread).</summary>
+        public static void Post(Action action) => MainThread.Enqueue(action);
+
+        public static int TcpPort { get; private set; }
+
+        /// <summary>LAN discovery answer for this lobby (called on the responder thread; reads simple fields only).</summary>
+        public static string LanAnswer() =>
+            "TABMP!|1|" + Clean(Slots[0].Name) + "|" + TcpPort + "|" + Slots.Count(s => s.Taken) + "|" + Slots.Count(s => s.Taken || s.Open)
+            + "|" + BuildInfo.Id + "|" + Current + "|" + Clean(SaveName);
+
         private static string Clean(string s) => (s ?? "").Replace("|", "/").Replace(",", " ").Replace(";", " ").Trim();
 
         private static void Notify(string status = null)
@@ -123,6 +133,8 @@ namespace TABMultiplayer.Net
             }
             IsHost = true;
             LocalPlayer = 1;
+            TcpPort = port;
+            LanDiscovery.StartResponder(bindAll);
             foreach (Slot s in Slots) { s.Taken = false; s.Open = true; s.Ready = false; s.Name = ""; s.Color = s.Player - 1; s.Team = s.Player; }
             Slots[0].Taken = true;
             Slots[0].Name = Clean(name);
@@ -338,6 +350,7 @@ namespace TABMultiplayer.Net
             foreach (ILink l in links) { try { l.Close(); } catch { } }
             try { _listener?.Stop(); } catch { }
             _listener = null;
+            LanDiscovery.StopResponder();
             bool wasActive = Current != Phase.Idle;
             Current = Phase.Idle;
             IsHost = false;
