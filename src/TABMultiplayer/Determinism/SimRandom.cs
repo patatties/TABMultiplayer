@@ -281,6 +281,7 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static void Prefix(DXRandom __instance)
             {
+                StackGuard.Check();
                 if (!Enabled || !DXGame.IsIADeterministic) return;
                 if (!ReferenceEquals(__instance, DXBehaviour<ZX.Behaviours.BData>._GlobalRandom)) return;
                 if (OnLogicTick)
@@ -324,6 +325,7 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static bool Prefix(ref ulong __result)
             {
+                StackGuard.Check();
                 if (!OnLogicTick) return true;
                 IdCalls++;
                 Trace("id");

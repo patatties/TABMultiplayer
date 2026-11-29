@@ -75,6 +75,7 @@ namespace TABMultiplayer
                     AccessTools.Field(typeof(DXVision.DXObject), nameof(DXVision.DXObject.SkipRenderingInNextFrame)),
                     AccessTools.Method(typeof(Determinism.SimVisibility), nameof(Determinism.SimVisibility.SkipRenderingInNextFrame)),
                     typeof(DXVision.DXObject), typeof(ZX.ZXGame).Assembly);
+                if (config.TestStackGuardWide) Determinism.StackGuard.ApplyWide(Harmony);
                 Log.Info("Harmony patched methods: " + string.Join(", ",
                     Harmony.GetPatchedMethods().Select(m => m.DeclaringType?.Name + "." + m.Name)));
             }

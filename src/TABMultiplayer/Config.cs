@@ -72,6 +72,9 @@ namespace TABMultiplayer
         /// <summary>Test: window 2 sees a completely different set of game options (Determinism.SettingsVariation).</summary>
         public bool TestDifferentSettingsInstance2 { get; private set; }
 
+        /// <summary>Test: guard (almost) every game method against endless recursion (Determinism.StackGuard.ApplyWide).</summary>
+        public bool TestStackGuardWide { get; private set; }
+
         /// <summary>True when ModeSequence is set and not all of its steps were used yet.</summary>
         public bool HasSequenceStepsLeft { get; private set; }
 
@@ -255,6 +258,7 @@ RestoreSaveOnStart =
                 if (values.TryGetValue("TestGrassQualityInstance2", out var tg)) config.TestGrassQualityInstance2 = tg.Trim();
                 config.EnforceGrassQuality = GetBool(values, "EnforceGrassQuality", true);
                 config.TestDifferentSettingsInstance2 = GetBool(values, "TestDifferentSettingsInstance2", false);
+                config.TestStackGuardWide = GetBool(values, "TestStackGuardWide", false);
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);
                 config.ProbeTicks = GetInt(values, "ProbeTicks", 60);
