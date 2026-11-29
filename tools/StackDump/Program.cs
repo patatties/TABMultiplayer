@@ -35,5 +35,33 @@ foreach (ClrInfo clr in target.ClrVersions)
             string name = f.Method != null ? $"{f.Method.Type?.Name}.{f.Method.Name}" : $"[{f.Kind}] {f.FrameName}";
             Console.WriteLine("   " + name);
         }
+        if (args.Contains("--native")) NativeScan(target, t);
+    }
+}
+
+// Heuristic native stack (no symbols): every stack slot from the stack pointer upward that points into a loaded
+// module, as module+offset. Shows which native DLLs a thread is in, e.g. one stuck in its unload code at exit.
+static void NativeScan(DataTarget target, ClrThread t)
+{
+    var modules = target.EnumerateModules().Where(m => m.ImageSize > 0).OrderBy(m => m.ImageBase).ToArray();
+    byte[] ctx = new byte[0x4d0]; // x64 CONTEXT
+    if (!target.DataReader.GetThreadContext(t.OSThreadId, 0x10001F, ctx)) { Console.WriteLine("   (no thread context)"); return; }
+    ulong rsp = BitConverter.ToUInt64(ctx, 0x98), rip = BitConverter.ToUInt64(ctx, 0xF8);
+    string Where(ulong a)
+    {
+        var m = modules.FirstOrDefault(x => a >= x.ImageBase && a < x.ImageBase + (ulong)x.ImageSize);
+        return m == null ? null : System.IO.Path.GetFileName(m.FileName) + "+0x" + (a - m.ImageBase).ToString("x");
+    }
+    Console.WriteLine("   --- native scan from rsp=0x" + rsp.ToString("x") + ", rip=" + (Where(rip) ?? "0x" + rip.ToString("x")));
+    ulong end = t.StackBase != 0 && t.StackBase > rsp ? Math.Min(t.StackBase, rsp + 0x20000) : rsp + 0x8000;
+    byte[] buf = new byte[8];
+    int shown = 0;
+    for (ulong p = rsp; p < end && shown < 80; p += 8)
+    {
+        if (target.DataReader.Read(p, buf) != 8) break;
+        string w = Where(BitConverter.ToUInt64(buf, 0));
+        if (w == null) continue;
+        Console.WriteLine("   " + w);
+        shown++;
     }
 }

@@ -59,6 +59,17 @@ namespace TABMultiplayer.Net
         private static CallResult<LobbyCreated_t> _onLobbyCreated;
         private static CallResult<LobbyMatchList_t> _onLobbyList;
 
+        // shutdown
+        private static volatile bool _stopping;
+        private static Thread _receiveThread;
+        private static readonly HashSet<ulong> P2PPeers = new HashSet<ulong>(); // everyone we had a P2P session with
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        private static extern bool TerminateProcess(IntPtr process, uint exitCode);
+
         public static string MyName
         {
             get
@@ -118,13 +129,65 @@ namespace TABMultiplayer.Net
             _onLobbyData = Callback<LobbyDataUpdate_t>.Create(OnLobbyData);
             _onLobbyCreated = CallResult<LobbyCreated_t>.Create(OnLobbyCreated);
             _onLobbyList = CallResult<LobbyMatchList_t>.Create(OnLobbyList);
-            new Thread(ReceiveLoop) { IsBackground = true, Name = "TABMultiplayer Steam receive" }.Start();
+            _receiveThread = new Thread(ReceiveLoop) { IsBackground = true, Name = "TABMultiplayer Steam receive" };
+            _receiveThread.Start();
+            // Registered after the mod loader's own handler (which marks the exit as normal), so that one runs first.
+            AppDomain.CurrentDomain.ProcessExit += (s, e) => ShutdownAtExit();
             Log.Info("SteamNet: ready as " + Name(_me) + " (" + _me + ")");
 
             // Started by Steam from an invite while the game was not running: +connect_lobby <id>
             string[] args = Environment.GetCommandLineArgs();
             for (int i = 0; i < args.Length - 1; i++)
                 if (args[i] == "+connect_lobby") ParseConnect("+connect_lobby " + args[i + 1]);
+        }
+
+        /// <summary>
+        /// The game ends (DXGame.Dispose calls Environment.Exit, which raises ProcessExit while .NET still runs).
+        /// Found 2026-11-29: after a Steam P2P game, closing the window hung both players for good. A dump showed the
+        /// last thread inside ExitProcess, parked by the CLR in an endless Sleep: during process teardown, Steam's
+        /// native code (Steamworks.NET 10 registers every callback as a native object pointing at managed code) called
+        /// back into .NET after .NET had shut down, which the CLR answers by blocking that thread forever. Closing
+        /// on the menu, with only a lobby, or in a TCP game did not hang.
+        /// So: stop our receive thread, close every P2P session, leave the lobby and unregister our callbacks while
+        /// .NET still runs. And if this process ever had a P2P session, end it right here (TerminateProcess skips the
+        /// DLL teardown that hung). The game has already saved its settings in Dispose, and the mod loader's own
+        /// ProcessExit handler (registered before ours) has already marked the exit as normal.
+        /// </summary>
+        private static void ShutdownAtExit()
+        {
+            bool hadP2P;
+            try
+            {
+                if (!Ready) return;
+                Log.Info("SteamNet: game exits, closing Steam networking first");
+                _stopping = true;
+                try { _receiveThread?.Join(1000); } catch { }
+                ulong[] peers;
+                lock (Gate)
+                {
+                    peers = P2PPeers.ToArray();
+                    Links.Clear();
+                }
+                hadP2P = peers.Length > 0;
+                foreach (ulong peer in peers)
+                    try { SteamNetworking.CloseP2PSessionWithUser(new CSteamID(peer)); } catch { }
+                try { if (Lobby != CSteamID.Nil) SteamMatchmaking.LeaveLobby(Lobby); } catch { }
+                Lobby = CSteamID.Nil;
+                foreach (IDisposable callback in new IDisposable[] { _onLobbyEnter, _onJoinRequested, _onRichPresenceJoin, _onLobbyChatUpdate,
+                             _onP2PRequest, _onP2PFail, _onLobbyData, _onLobbyCreated, _onLobbyList })
+                    try { callback?.Dispose(); } catch { }
+                Log.Info("SteamNet: Steam networking closed (" + peers.Length + " P2P peer(s) this run)");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("SteamNet: closing Steam networking at exit failed", ex);
+                hadP2P = true;
+            }
+            if (hadP2P)
+            {
+                Log.Info("SteamNet: had a Steam P2P session, ending the process now (skips the teardown that could hang)");
+                TerminateProcess(GetCurrentProcess(), 0);
+            }
         }
 
         private static void ParseConnect(string connect)
@@ -298,7 +361,11 @@ namespace TABMultiplayer.Net
         private static SteamLink NewLink(CSteamID to, Action<string> onMessage, Action<string> onClosed)
         {
             var link = new SteamLink(to, onMessage, onClosed);
-            lock (Gate) Links[to.m_SteamID] = link;
+            lock (Gate)
+            {
+                Links[to.m_SteamID] = link;
+                P2PPeers.Add(to.m_SteamID);
+            }
             return link;
         }
 
@@ -346,7 +413,7 @@ namespace TABMultiplayer.Net
         private static void ReceiveLoop()
         {
             byte[] buffer = new byte[64 * 1024];
-            while (true)
+            while (!_stopping)
             {
                 try
                 {
