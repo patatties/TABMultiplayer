@@ -79,7 +79,29 @@ namespace TABMultiplayer.Net
             public volatile bool Hello;
             public volatile bool Gone;
             public readonly Stopwatch SinceReceived = Stopwatch.StartNew();
+            public volatile int RttMs = -1;  // round trip to this peer (PING/PONG), smoothed; -1 = not measured yet
+            public long ClosedUpTo = -1;     // host: the last boundary this client closed
         }
+
+        /// <summary>What the network status line shows for one player.</summary>
+        public sealed class PlayerStatus
+        {
+            public int Player;
+            public bool Local, Gone;
+            public int RttMs = -1;       // to the host (the host itself: -1)
+            public long BehindTicks;     // how far this player's closed input is behind the host's
+            public bool Missing;         // the game is waiting for this player's input right now
+            public double SilentMs;      // host: time since anything arrived from this player
+        }
+
+        private static readonly Stopwatch Clock = Stopwatch.StartNew();
+        private static readonly Stopwatch Stall = new Stopwatch(); // running while the clock may not step
+        private static readonly Stopwatch LagLog = Stopwatch.StartNew();
+        // Client: the host's LAG report (player -> rtt to host, ticks behind).
+        private static readonly Dictionary<int, (int Rtt, long Behind, bool Missing)> ReportedLag = new Dictionary<int, (int, long, bool)>();
+
+        /// <summary>How long the game has been waiting for other players' input (0 = running).</summary>
+        public static double StalledMs => Stall.Elapsed.TotalMilliseconds;
 
         private static readonly object Sync = new object();
         // Host: one entry per client. Client: one entry (player 1, the host).
@@ -174,7 +196,9 @@ namespace TABMultiplayer.Net
                 _appliedBoundary = -1; _closedUpTo = InputDelay - 1; _committedUpTo = InputDelay - 1;
                 _localSeq = 0; Desyncs = 0; StalledFrames = 0;
                 _activePlayers = new List<int>();
+                ReportedLag.Clear();
             }
+            Stall.Reset();
             _allJoined = false;
             PauseVote.Reset();
             Active = true;
@@ -364,11 +388,26 @@ namespace TABMultiplayer.Net
                 if (!Active) return;
                 List<Peer> peers;
                 lock (Sync) peers = Peers.Values.Where(p => !p.Gone).ToList();
+                string now = Clock.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture);
                 foreach (Peer p in peers)
                 {
-                    SendTo(p, "PING");
+                    SendTo(p, "PING|" + now); // answered with PONG|now: the round trip
                     if (p.SinceReceived.Elapsed.TotalSeconds > PeerTimeoutSec)
                         PlayerLost(p, "nothing received for " + PeerTimeoutSec + " s");
+                }
+                if (IsHost && _allJoined)
+                {
+                    // Everyone sees everyone's connection: LAG|player:rtt:behind,...
+                    List<PlayerStatus> status = Status();
+                    Broadcast("LAG|" + string.Join(",", status.Where(s => !s.Local && !s.Gone)
+                        .Select(s => s.Player + ":" + s.RttMs + ":" + s.BehindTicks + ":" + (s.Missing ? "1" : "0"))));
+                }
+                if (LagLog.Elapsed.TotalSeconds >= 30)
+                {
+                    LagLog.Restart();
+                    Log.Info("Lockstep: connection " + string.Join(", ", Status().Where(s => !s.Local).Select(s =>
+                        "P" + s.Player + (s.Gone ? " gone" : " " + (s.RttMs < 0 ? "?" : s.RttMs.ToString(CultureInfo.InvariantCulture)) + " ms, " + s.BehindTicks + " ticks behind")))
+                        + ", stalled frames " + StalledFrames);
                 }
             }
             catch (Exception ex)
@@ -388,8 +427,32 @@ namespace TABMultiplayer.Net
             {
                 switch (p[0])
                 {
-                    case "PING":
+                    case "PING": // PING|sender's clock ms (older builds: no value)
+                        if (p.Length > 1) SendTo(from, "PONG|" + p[1]);
                         break;
+                    case "PONG": // PONG|our clock ms when we sent the PING
+                    {
+                        int rtt = (int)Math.Max(0, Clock.ElapsedMilliseconds - long.Parse(p[1], CultureInfo.InvariantCulture));
+                        from.RttMs = from.RttMs < 0 ? rtt : (from.RttMs * 3 + rtt) / 4;
+                        break;
+                    }
+                    case "LAG": // client: LAG|player:rtt:behind:missing,... (from the host)
+                    {
+                        var lag = new Dictionary<int, (int, long, bool)>();
+                        if (p.Length > 1)
+                            foreach (string item in p[1].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                string[] f = item.Split(':');
+                                lag[int.Parse(f[0], CultureInfo.InvariantCulture)] = (int.Parse(f[1], CultureInfo.InvariantCulture),
+                                    long.Parse(f[2], CultureInfo.InvariantCulture), f.Length > 3 && f[3] == "1");
+                            }
+                        lock (Sync)
+                        {
+                            ReportedLag.Clear();
+                            foreach (var kv in lag) ReportedLag[kv.Key] = kv.Value;
+                        }
+                        break;
+                    }
                     case "PAUSE":
                         if (IsHost) Broadcast(line, exceptPlayer: from.Player); // relay to the other clients
                         PauseVote.OnMessage(p);
@@ -452,6 +515,7 @@ namespace TABMultiplayer.Net
                         {
                             if (!ClosedBy.TryGetValue(b, out var set)) ClosedBy[b] = set = new HashSet<int>();
                             set.Add(from.Player);
+                            if (b > from.ClosedUpTo) from.ClosedUpTo = b;
                         }
                         TryCommit();
                         break;
@@ -611,8 +675,10 @@ namespace TABMultiplayer.Net
             if (_appliedBoundary < k)
             {
                 StalledFrames++;
+                if (!Stall.IsRunning) Stall.Restart();
                 return false;
             }
+            Stall.Reset();
             bool closedNew = false;
             lock (Sync)
             {
@@ -627,6 +693,52 @@ namespace TABMultiplayer.Net
             }
             if (closedNew && IsHost) TryCommit();
             return true;
+        }
+
+        // ---------------- connection status ----------------
+
+        /// <summary>
+        /// Every player of this game with their connection, as known here. Host: measured itself (round trip to each
+        /// client; how far each client's closed input is behind its own). Client: its own round trip to the host, and
+        /// the host's LAG report for the other clients. Players who left are listed as gone.
+        /// </summary>
+        public static List<PlayerStatus> Status()
+        {
+            var list = new List<PlayerStatus>();
+            lock (Sync)
+            {
+                var players = new SortedSet<int>(_activePlayers);
+                foreach (Peer peer in Peers.Values) players.Add(peer.Player);
+                foreach (int n in ReportedLag.Keys) players.Add(n);
+                if (LocalPlayer > 0) players.Add(LocalPlayer);
+                foreach (int n in players)
+                {
+                    var s = new PlayerStatus { Player = n, Local = n == LocalPlayer, Gone = !_activePlayers.Contains(n) };
+                    if (IsHost)
+                    {
+                        if (Peers.TryGetValue(n, out Peer peer))
+                        {
+                            s.RttMs = peer.RttMs;
+                            s.BehindTicks = Math.Max(0, _closedUpTo - peer.ClosedUpTo);
+                            // The next boundary to commit needs this player's CLOSE, and it has not come.
+                            s.Missing = !peer.Gone && peer.ClosedUpTo <= _committedUpTo && _committedUpTo < _closedUpTo;
+                            s.SilentMs = peer.SinceReceived.Elapsed.TotalMilliseconds;
+                        }
+                    }
+                    else if (n == 1)
+                    {
+                        if (Peers.TryGetValue(1, out Peer host)) s.RttMs = host.RttMs;
+                    }
+                    else if (ReportedLag.TryGetValue(n, out var lag))
+                    {
+                        s.RttMs = lag.Rtt;
+                        s.BehindTicks = lag.Behind;
+                        s.Missing = lag.Missing;
+                    }
+                    list.Add(s);
+                }
+            }
+            return list;
         }
 
         // ---------------- state hash ----------------

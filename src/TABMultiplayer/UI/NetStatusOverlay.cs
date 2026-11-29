@@ -1,0 +1,146 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using DXVision;
+using HarmonyLib;
+using TABMultiplayer.Net;
+using ZX;
+
+namespace TABMultiplayer.UI
+{
+    /// <summary>
+    /// One line at the top of the game screen during a multiplayer game: every player with their connection
+    /// ("P1 Patatties (host) · P2 Bob 45 ms"), and who the game waits for when it stalls (user's request after the
+    /// first long internet games, 2026-11-29: you could not see whether the other side was slow or gone).
+    /// Colour: normal when all is well, orange for a slow connection (over 150 ms) or a player falling behind,
+    /// red while the game waits for someone. Pure presentation: built in the frame, outside the logic tick, so it
+    /// never draws from the simulation's random numbers or IDs.
+    /// </summary>
+    internal static class NetStatusOverlay
+    {
+        private const int SlowMs = 150;
+        private const long BehindTicks = 15;   // half a second of input
+        private const double WaitingMs = 700;  // a stall this long is shown as "waiting for"
+
+        private static readonly Stopwatch Refresh = Stopwatch.StartNew();
+        private static DXTextObject _text;
+        private static DXObject _parent;
+
+        /// <summary>The current text (also for tests and the log).</summary>
+        public static string Current { get; private set; } = "";
+
+        [HarmonyPatch(typeof(DXGame), "SetCamera")]
+        private static class FramePatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix()
+            {
+                try { Frame(); }
+                catch (Exception ex)
+                {
+                    Log.Error("NetStatusOverlay: update failed", ex);
+                    Refresh.Restart(); // not every frame
+                }
+            }
+        }
+
+        private static void Frame()
+        {
+            if (Refresh.ElapsedMilliseconds < 250) return;
+            Refresh.Restart();
+            ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
+            DXObject gui = level?._OGUI;
+            if (!Lockstep.Active || gui == null)
+            {
+                Remove();
+                return;
+            }
+            if (_text == null || _parent != gui)
+            {
+                Remove();
+                _text = new DXTextObject
+                {
+                    TextRenderer = TextTemplates.Interface.get_NormalBig().GetNewStyle(null, ContentAlignment.MiddleCenter),
+                    Text = " ",
+                    MouseClickInteractionEnabled = false,
+                };
+                _text.Width = gui.Width * 0.6f;
+                _text.SetHeightAutomatically();
+                _text.Location = new PointF((gui.Width - _text.Width) / 2f, DXScene.ScreenVirtualUnit * 4f);
+                gui.AddObject(_text);
+                _parent = gui;
+            }
+
+            string line = Build(out Color color);
+            if (line != Current)
+            {
+                Current = line;
+                _text.Text = line;
+            }
+            _text.ColorHue = color;
+
+            // In the log too: when a wait starts and when it ends (for reading real games afterwards).
+            bool waiting = line.Contains("waiting for");
+            if (waiting && !_loggedWait) Log.Info("NetStatus: " + line);
+            if (!waiting && _loggedWait) Log.Info("NetStatus: running again after a wait (" + line + ")");
+            _loggedWait = waiting;
+        }
+
+        private static bool _loggedWait;
+
+        private static string Build(out Color color)
+        {
+            var status = Lockstep.Status();
+            var text = new StringBuilder();
+            bool slow = false;
+            foreach (Lockstep.PlayerStatus s in status)
+            {
+                if (text.Length > 0) text.Append("   ·   ");
+                text.Append('P').Append(s.Player).Append(' ').Append(NameOf(s.Player));
+                if (s.Gone) { text.Append(" (left)"); continue; }
+                if (s.Player == 1) text.Append(" (host)");
+                else text.Append(' ').Append(s.RttMs >= 0 ? s.RttMs.ToString(CultureInfo.InvariantCulture) : "…").Append(" ms"); // each client's round trip to the host
+                if (s.RttMs > SlowMs || s.BehindTicks > BehindTicks) slow = true;
+            }
+
+            color = slow ? Color.Orange : Color.White;
+            if (Lockstep.StalledMs > WaitingMs && !Lockstep.PeerGone)
+            {
+                // Host: the clients whose input for the next boundary is missing. Client: the same per the host's last
+                // report, else the host itself (its commits are what a client waits for).
+                var waitFor = status.Where(s => !s.Local && !s.Gone && s.Missing).ToList();
+                if (waitFor.Count == 0 && !Lockstep.IsHost) waitFor = status.Where(s => s.Player == 1 && !s.Gone).ToList();
+                if (waitFor.Count > 0)
+                {
+                    text.Append("   —   waiting for ").Append(string.Join(", ", waitFor.Select(s => "P" + s.Player + " " + NameOf(s.Player)
+                            + (s.SilentMs > 1500 ? ", no data for " + (s.SilentMs / 1000).ToString("0", CultureInfo.InvariantCulture) + " s" : ""))))
+                        .Append(" (").Append((Lockstep.StalledMs / 1000).ToString("0", CultureInfo.InvariantCulture)).Append(" s)");
+                    color = Color.OrangeRed;
+                }
+            }
+            return text.ToString();
+        }
+
+        private static string NameOf(int player)
+        {
+            try
+            {
+                string name = player >= 1 && player <= Session.Slots.Length ? Session.Slots[player - 1].Name : "";
+                return string.IsNullOrWhiteSpace(name) ? "player " + player : name;
+            }
+            catch { return "player " + player; }
+        }
+
+        private static void Remove()
+        {
+            if (_text == null) return;
+            try { _text.RemoveFromScene(); } catch { }
+            _text = null;
+            _parent = null;
+            Current = "";
+        }
+    }
+}
