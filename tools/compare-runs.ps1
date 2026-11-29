@@ -42,6 +42,11 @@ function Show-Tick($label, $i) {
 Show-Tick "State checksum:" $firstState
 Show-Tick "Ordered hash (order + IDs):" $firstOrdered
 Show-Tick "Entity count:" $firstCount
+if ($ta[0].PSObject.Properties["ids"] -and $tb[0].PSObject.Properties["ids"]) {
+    $firstIds = $null
+    for ($i = 0; $i -lt $n; $i++) { if ($ta[$i].ids -ne $tb[$i].ids -or $ta[$i].random -ne $tb[$i].random -or $ta[$i].behaviourRandom -ne $tb[$i].behaviourRandom) { $firstIds = $i; break } }
+    Show-Tick "Seeded draws (ids/random):" $firstIds
+}
 if ($null -ne $firstState) { Write-Host "Ticks with a different state checksum: $stateDiffs of $n" }
 
 $gt = for ($i = 0; $i -lt $n; $i++) { if ($ta[$i].gameTime -ne $tb[$i].gameTime) { $i; break } }

@@ -45,7 +45,7 @@ namespace TABMultiplayer.Determinism
             _recordTicks = recordTicks;
             _dumpEvery = dumpEvery;
             _pauseWhenDone = pauseWhenDone;
-            _ticks.AppendLine("tick,iaIteration,gameTime,entities,stateHash,orderedHash,logicUsage");
+            _ticks.AppendLine("tick,iaIteration,gameTime,entities,stateHash,orderedHash,logicUsage,ids,random,sceneRandom,behaviourRandom");
             _dumps.AppendLine("tick,template,x,y,angle,life,id");
         }
 
@@ -108,7 +108,11 @@ namespace TABMultiplayer.Determinism
                   .Append(stateHash.ToString("x16")).Append(',')
                   .Append(orderedHash.ToString("x16")).Append(',')
                   // Fraction of the real-time budget the previous logic tick used (1.0 = the game starts slowing down).
-                  .Append(game.IALogicUsageFactor.ToString("0.###", CultureInfo.InvariantCulture)).AppendLine();
+                  .Append(game.IALogicUsageFactor.ToString("0.###", CultureInfo.InvariantCulture))
+                  // Cumulative seeded draws: the first tick where these differ between players is where they diverged,
+                  // even if the difference is in entities outside the checksum (no CLife, e.g. pickable items).
+                  .Append(',').Append(SimRandom.IdCalls).Append(',').Append(SimRandom.RandomCalls)
+                  .Append(',').Append(SimRandom.SceneCalls).Append(',').Append(SimRandom.BehaviourCalls).AppendLine();
 
             if (dump)
             {

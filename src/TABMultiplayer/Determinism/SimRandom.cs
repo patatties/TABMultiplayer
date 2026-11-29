@@ -222,6 +222,30 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        // Notifications (minimap markers, "under attack" messages and their sounds): SysEventManager only creates a
+        // ZXMapEvent when the spot is NOT on the local player's screen (ShouldNotifyOnMiniMap checks the camera), and
+        // ZXMapEvent's constructor draws an ID. Called from the tick, that ID came from the simulation's generator on
+        // one player's machine only, so every later entity got a different ID (found 2026-11-29: a harpy attack
+        // notification; seen as a picked-up gold pile staying on the other screen). The callers ignore the results.
+        [HarmonyPatch]
+        private static class EventScopePatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods() =>
+                AccessTools.GetDeclaredMethods(typeof(ZX.Systems.SysEventManager))
+                    .Where(m => !m.IsAbstract && !m.IsGenericMethodDefinition && !m.IsConstructor && m.GetMethodBody() != null)
+                    .Cast<MethodBase>()
+                    .Concat(AccessTools.GetDeclaredConstructors(typeof(ZX.Systems.ZXMapEvent)));
+
+            [HarmonyPrefix]
+            private static void Prefix() => _presentationDepth++;
+
+            [HarmonyFinalizer]
+            private static void Finalizer()
+            {
+                if (_presentationDepth > 0) _presentationDepth--;
+            }
+        }
+
         // Simulation code = the logic tick (UpdatingGameLogic + holding SyncLogic), the sequential physics
         // step, or the level load (on the loading thread) - but not presentation code called from it.
         private static bool OnLogicTick =>

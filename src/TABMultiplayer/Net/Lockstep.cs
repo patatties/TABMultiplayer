@@ -369,7 +369,10 @@ namespace TABMultiplayer.Net
         /// <summary>Same state hash as the recorder (entities with CLife: template, position, angle, life).</summary>
         private static ulong ComputeStateHash()
         {
-            ulong sum = 0;
+            // The seeded draw counters catch divergence in entities outside this hash (no CLife, e.g. pickable items)
+            // and in IDs at once, not only when it reaches a unit (2026-11-29: invisible for 277 ticks).
+            ulong sum = Mix(Mix(Mix(Mix(14695981039346656037UL, (uint)Determinism.SimRandom.IdCalls), (uint)Determinism.SimRandom.RandomCalls),
+                (uint)Determinism.SimRandom.SceneCalls), (uint)Determinism.SimRandom.BehaviourCalls);
             foreach (DXEntity e in DXGame.Current.Entities)
             {
                 if (e == null || e.Disposed) continue;
