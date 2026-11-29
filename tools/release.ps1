@@ -1,0 +1,46 @@
+# Publishes a new version of the mod as a GitHub release of the public repo. Every player's game picks it up at its
+# next start (Updater.cs: checks the latest release, downloads TABMultiplayer.zip, restarts the game).
+#
+#   powershell -ExecutionPolicy Bypass -File .\tools\release.ps1 -Notes "Lobby password, Steam invites"
+#
+# Builds (and installs into your own game too, so you run exactly the released build), packs TABMultiplayer.zip
+# (folder TABMultiplayer with TABMultiplayer.dll + ModInfos.json), and creates release "build-<yyyyMMdd-HHmm>" whose
+# text starts with "build <id>" (the first 12 hex digits of the DLL's SHA256, the same as BuildInfo.Id in the game).
+# Refuses to run with uncommitted or unpushed changes: a release always matches a commit on GitHub.
+param(
+    [string]$Notes = "",
+    [string]$Repo = "patatties/TABMultiplayer"
+)
+$ErrorActionPreference = "Stop"
+$root = Split-Path $PSScriptRoot -Parent
+Push-Location $root
+try {
+    if (git status --porcelain) { throw "There are uncommitted changes. Commit (and push) first." }
+    git fetch -q origin
+    $branch = git rev-parse --abbrev-ref HEAD
+    if ((git rev-parse HEAD) -ne (git rev-parse "origin/$branch")) { throw "HEAD is not pushed to origin/$branch. Push first." }
+
+    dotnet build (Join-Path $root "src\TABMultiplayer") -c Release -p:DeployToGame=true -v q -nologo
+    if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+
+    $built = Join-Path $root "build\Mods\TABMultiplayer"
+    $stage = Join-Path $root "build\release\TABMultiplayer"
+    if (Test-Path (Split-Path $stage -Parent)) { Remove-Item (Split-Path $stage -Parent) -Recurse -Force }
+    New-Item -ItemType Directory -Force $stage | Out-Null
+    foreach ($f in "TABMultiplayer.dll", "ModInfos.json") { Copy-Item (Join-Path $built $f) $stage }
+    $zip = Join-Path $root "build\TABMultiplayer.zip"
+    if (Test-Path $zip) { Remove-Item $zip }
+    Compress-Archive -Path $stage -DestinationPath $zip
+
+    $id = (Get-FileHash (Join-Path $stage "TABMultiplayer.dll") -Algorithm SHA256).Hash.Substring(0, 12)
+    $tag = "build-" + (Get-Date -Format "yyyyMMdd-HHmm")
+    $commit = git rev-parse --short HEAD
+    $text = "build $id`n`nCommit $commit." + $(if ($Notes) { "`n`n$Notes" } else { "" }) +
+        "`n`nInstall: unzip into <game>\Mods (see docs/install.md). Installed mods update themselves at game start."
+    gh release create $tag $zip --repo $Repo --target $branch --title "TAB Multiplayer build $id" --notes $text
+    if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+    Write-Host "Released $tag (build $id). Your own game has this build installed too."
+}
+finally {
+    Pop-Location
+}

@@ -36,6 +36,7 @@
   <ItemGroup>
     <!-- Harmony and the game assemblies are all provided at runtime by the loader exe (Costura). -->
     <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="TheyAreBillions"><HintPath>$(TabRefs)\TheyAreBillions.exe</HintPath><Private>false</Private></Reference>
     <Reference Include="DXVision"><HintPath>$(TabRefs)\dxvision.dll</HintPath><Private>false</Private></Reference>

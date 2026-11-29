@@ -37,6 +37,7 @@ namespace TABMultiplayer
                 Harmony = new Harmony(HarmonyId);
                 Config config = Config.Load(mod.ModPath); // also writes the default ini on first run
                 Log.Info("Config: " + config);
+                if (Updater.CheckAndUpdate(mod.ModPath, config.AutoUpdate)) return; // a newer build was installed; the game restarts
                 Determinism.SaveRestorer.RestoreIfConfigured(mod.ModPath, config);
                 Determinism.AutoRunner.Init(config);
                 Net.AutoSession.Configure(config);

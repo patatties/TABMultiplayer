@@ -79,6 +79,9 @@ namespace TABMultiplayer
         /// <summary>TCP test sessions: number of players the host waits for (2-4); instances 2..N join as clients.</summary>
         public int NetPlayers { get; private set; } = 2;
 
+        /// <summary>Check GitHub for a newer release at game start and install it (Updater). Default true.</summary>
+        public bool AutoUpdate { get; private set; } = true;
+
         /// <summary>Unattended lobby test (Net.AutoSession): off / auto / host / join.</summary>
         public string AutoSession { get; private set; } = "";
         public int AutoSessionPlayers { get; private set; } = 2;
@@ -246,6 +249,7 @@ RestoreSaveOnStart =
                 if (values.TryGetValue("NetMode", out var nm)) config.NetMode = nm.Trim().ToLowerInvariant();
                 if (values.TryGetValue("NetAddress", out var na) && na.Trim().Length > 0) config.NetAddress = na.Trim();
                 config.NetPort = GetInt(values, "NetPort", 27750);
+                config.AutoUpdate = GetBool(values, "AutoUpdate", true);
                 config.NetPlayers = Math.Max(1, Math.Min(4, GetInt(values, "NetPlayers", 2)));
                 if (values.TryGetValue("AutoSession", out var autoSession) && autoSession.Trim().ToLowerInvariant() != "off") config.AutoSession = autoSession.Trim();
                 config.AutoSessionPlayers = Math.Max(1, Math.Min(4, GetInt(values, "AutoSessionPlayers", 2)));
