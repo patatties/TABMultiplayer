@@ -69,6 +69,9 @@ namespace TABMultiplayer
         /// <summary>Test: false = do not force the same grass setting in multiplayer (shows the desync the fix prevents).</summary>
         public bool EnforceGrassQuality { get; private set; } = true;
 
+        /// <summary>Test: window 2 sees a completely different set of game options (Determinism.SettingsVariation).</summary>
+        public bool TestDifferentSettingsInstance2 { get; private set; }
+
         /// <summary>True when ModeSequence is set and not all of its steps were used yet.</summary>
         public bool HasSequenceStepsLeft { get; private set; }
 
@@ -251,6 +254,7 @@ RestoreSaveOnStart =
                 config.TestRenderNoDisplayPosition = GetBool(values, "TestRenderNoDisplayPosition", false);
                 if (values.TryGetValue("TestGrassQualityInstance2", out var tg)) config.TestGrassQualityInstance2 = tg.Trim();
                 config.EnforceGrassQuality = GetBool(values, "EnforceGrassQuality", true);
+                config.TestDifferentSettingsInstance2 = GetBool(values, "TestDifferentSettingsInstance2", false);
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);
                 config.ProbeTicks = GetInt(values, "ProbeTicks", 60);

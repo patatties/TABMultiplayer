@@ -381,6 +381,7 @@ namespace TABMultiplayer.Determinism
         {
             var level = ZXSystem_GameLevel.get_Current();
             if (level == null) return;
+            LogOrder(e, isLocal);
             List<CSelectable> selection = CSelectable.AllSelected.ToList();
             if (isLocal && DeterminismTest.CurrentConfig?.TestKeepLocalSelection == true)
             {
@@ -417,6 +418,25 @@ namespace TABMultiplayer.Determinism
                 try { level.UpdateCommands(); } // the command panel shows the local player's selection again
                 catch (Exception ex) { Log.Error("UpdateCommands after network input failed", ex); }
             }
+        }
+
+        /// <summary>One line per applied network order with what its entity IDs refer to HERE (desync diagnostics).</summary>
+        private static void LogOrder(InputEvent e, bool isLocal)
+        {
+            try
+            {
+                DXGame game = DXGame.Current;
+                string Desc(ulong id)
+                {
+                    if (id == 0) return "-";
+                    DXEntity x = game.GetEntityByID(id);
+                    return x == null ? id + "=missing" : id + "=" + (x.Template?.Name ?? x.GetType().Name) + (x.Disposed ? "(disposed)" : "");
+                }
+                int missing = e.Selected.Count(id => game.GetEntityByID(id) == null);
+                Log.Info("Order " + e.Kind + " at " + e.Tick + (isLocal ? " (own)" : "") + ": " + e.Selected.Length + " selected (" + missing + " missing)"
+                         + ", mouse " + Desc(e.MouseEntity) + ", target " + Desc(e.TargetEntity) + ", obj " + Desc(e.ObjEntity) + ", command " + e.CommandId);
+            }
+            catch (Exception ex) { Log.Error("Order log failed", ex); }
         }
 
         /// <summary>Run recorded events for the current tick. Called on the UI thread before the clock steps.</summary>

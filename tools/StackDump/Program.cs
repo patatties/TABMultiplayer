@@ -2,11 +2,22 @@
 using System.Linq;
 using Microsoft.Diagnostics.Runtime;
 
-// Usage: StackDump <pid> [maxFramesPerThread]
+// Usage: StackDump <pid | dump file> [maxFramesPerThread]
 // Attaches to a live process (suspending it briefly) and prints each managed thread's stack and any lock it waits on.
-int pid = int.Parse(args[0]);
 int maxFrames = args.Length > 1 ? int.Parse(args[1]) : 40;
-using DataTarget target = DataTarget.AttachToProcess(pid, suspend: true);
+DataTarget target;
+if (System.IO.File.Exists(args[0])) target = DataTarget.LoadDump(args[0]);
+else
+{
+int pid = int.Parse(args[0]);
+try { target = DataTarget.AttachToProcess(pid, suspend: true); }
+catch (Exception ex)
+{
+    Console.WriteLine("attach failed (" + ex.Message + "), using a process snapshot instead");
+    target = DataTarget.CreateSnapshotAndAttach(pid);
+}
+}
+using var _ = target;
 foreach (ClrInfo clr in target.ClrVersions)
 {
     using ClrRuntime runtime = clr.CreateRuntime();

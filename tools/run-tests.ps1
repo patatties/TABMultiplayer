@@ -213,6 +213,10 @@ if ((Get-GameProcesses).Count -gt 0) { throw "The game is already running. Close
 $iniPath = Join-Path $mod "TABMultiplayer.ini"
 $iniBackup = "$iniPath.before-run-tests"
 if (-not (Test-Path $iniBackup)) { Copy-Item $iniPath $iniBackup }
+# The game saves its options on exit; a test window with different options must not overwrite the player's.
+$gameConfig = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "My Games\They Are Billions\Configuration.txt"
+$gameConfigBackup = "$gameConfig.before-run-tests"
+if ((Test-Path $gameConfig) -and -not (Test-Path $gameConfigBackup)) { Copy-Item $gameConfig $gameConfigBackup }
 $testSettings = [ordered]@{
     DeterministicMode = "true"; RecordTicks = "3600"; DumpEvery = "30"; PauseWhenDone = "true"
     ModeSequence = ((1..$Runs | ForEach-Object { "MP" }) -join ","); RestoreSaveOnStart = $Save; AutoRun = $Save
@@ -359,6 +363,7 @@ if ($Label) {
 finally {
     # The player's own settings back, and no unfinished test sequence left behind (it would auto-start a game).
     if (Test-Path $iniBackup) { Copy-Item $iniBackup $iniPath -Force; Remove-Item $iniBackup }
+    if (Test-Path $gameConfigBackup) { Copy-Item $gameConfigBackup $gameConfig -Force; Remove-Item $gameConfigBackup }
     Get-ChildItem $mod -Filter "ModeSequence*.state" -ErrorAction SilentlyContinue | Remove-Item
     Write-Host "ini restored"
 }

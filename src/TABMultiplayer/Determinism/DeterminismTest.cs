@@ -54,7 +54,8 @@ namespace TABMultiplayer.Determinism
                 RenderSmoothness.Reset();
                 RenderPosition.TestNoDisplayPosition = _config.TestRenderNoDisplayPosition;
                 GrassQuality.Enforce = _config.EnforceGrassQuality;
-                GrassQuality.TestOverride = Instance.Id == 2 && System.Enum.TryParse(_config.TestGrassQualityInstance2, true, out DXVision.DXQuality4Type tq) ? tq : (DXVision.DXQuality4Type?)null;
+                if (Instance.Id == 2 && System.Enum.TryParse(_config.TestGrassQualityInstance2, true, out DXVision.DXQuality4Type tq)) GrassQuality.TestOverride = tq;
+                else if (!SettingsVariation.Active) GrassQuality.TestOverride = null;
                 SimRandom.StartTrace(_config.ProbeTicks);
                 SimScheduler.Reset();
                 PhysicsProbe.Reset();
