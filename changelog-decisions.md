@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-11-30
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Decision | Continue development on another PC: all projects come from GitHub, and Claude's working rules move from local memory into [CLAUDE.md](CLAUDE.md). | Local Claude sessions and memory don't move with git; CLAUDE.md is read automatically on every PC. |
+
 ## 2026-11-29
 
 | Who | Kind | What | Why |
