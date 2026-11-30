@@ -12,6 +12,7 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| Claude | Change | Soak fuzz: 3 batches × 3600 ticks with 3 players, bots, 80 ms round trip and a slow window: ~2400 random orders, no DESYNC, identical end state in all 9 runs. | Verification. |
 | Claude | Change | **Start countdown** ([Session.cs](src/TABMultiplayer/Net/Session.cs)): Start in the lobby now counts down 3 s in the lobby chat ("Starting in 3…", "2…", "1…") for everyone; Start again cancels it, and so does a player who leaves or is no longer ready ("Start cancelled: …"). Unattended tests (AutoSession) still start at once. Checked with ui-check screenshots of host and client and a started game. | to-do (phase B). |
 | Claude | Change | Map ping also by **Alt+click on the minimap** ([MapPing.cs](src/TABMultiplayer/UI/MapPing.cs)). Only built: it needs a real mouse (to-do: friend game). | to-do (phase E). |
 | Claude | Change | More fuzz variants, all clean: 3 players (2400 ticks, 3 pairs identical), 4 players (2400 ticks, 444 bot orders, 6 pairs identical), and 2 new maps with bots + latency + a slow window (3600 ticks, ~220 build orders, identical). | Verification of the night's fixes beyond 2 players and one save. |
