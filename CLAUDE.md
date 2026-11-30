@@ -38,7 +38,7 @@ The user talks to you in Dutch. Answer in Dutch.
 .\tools\deploy.ps1                                                  # build + deploy + Smart App Control check (rebuilds if blocked)
 dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + deploy without the check
 .\tools\run-tests.ps1 -Runs 1 -Parallel 2 -Extra "AutoSession=auto;AutoSessionPlayers=2;AutoSessionSave=newmap:1,0,2;NetMode=off;ReplayInputs=;RecordTicks=900"
-.\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also UiTest, SaveTest, Close, Shot, Freeze, Kill, PauseKey
+.\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also UiTest, SaveTest, ChatTest, PingTest, Close, Shot, Freeze, Kill, PauseKey
 .\tools\release.ps1
 ```
 
@@ -48,6 +48,7 @@ dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + depl
 - Logs of every batch are kept in `<game>/Mods/TABMultiplayer/runs/_logs`; a window stuck in Loading gets a stack dump in `runs`.
 - Smart App Control can block a fresh mod DLL: the game then runs without the mod and our log stays empty. Deploy with `tools\deploy.ps1`.
 - With `TestDifferentSettingsInstance2=true`, the watchdog's key nudges can move window 2's camera, so a black view in window 2 is expected.
+- Fuzz test (desync hunting): `-Save alphabeta12` with `TestBotEveryMs=500` (random orders from every window). Add `TestLatencyMs=50` (simulated ping, round trip 2x) and `TestSlowFramesInstance2Ms=30` (window 2 as a slow PC, catch-up). On a lockstep DESYNC both players write `runs/desync-…-tick…-pN.txt`: diff them. In fuzz runs every seeded scene draw is logged ("SceneRandom tick"): diff the two logs to find the first extra draw.
 - ui-check.ps1 `uicmds` include `newmap theme,dur,inf` and `maptheme`.
 - Logs: `<game>\Mods\TABMultiplayer\TABMultiplayer.log` and `Documents\My Games\They Are Billions\ZXLog.txt`.
 - Steam client log (for example the cloud-conflict dialog): `C:\Program Files (x86)\Steam\logs\console_log.txt`.

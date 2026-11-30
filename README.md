@@ -36,6 +36,13 @@ Installing by hand instead: [docs/install.md](docs/install.md).
 invite your Steam friends and start. End with **Save and Exit**; to continue together, the host picks that
 "Co-op <date> <time>" save next time. Step by step: [docs/steam-test.md](docs/steam-test.md).
 
+In the game:
+- **Enter** opens the chat line, Enter sends it, Esc closes it.
+- **Alt + click** on the map pings that spot for everyone.
+- **Space** asks the others to pause. The game pauses once everyone has agreed.
+- The host's Esc menu has **Save (keep playing)**.
+- The line at the top shows everyone's ping. With a high ping the input delay goes up by itself ("delay … ms").
+
 ---
 
 ## For developers

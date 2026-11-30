@@ -46,7 +46,7 @@ namespace TABMultiplayer.Determinism
             if (!OnLogicTick) return DXScene.GlobalRandom;
             SceneCalls++;
             Trace("scene");
-            if (_sceneScopeLogs++ < 3000)
+            if (TestBot.EveryMs > 0 && _sceneScopeLogs++ < 3000) // fuzz tests: every seeded scene draw, to diff two players
                 Log.Info("SceneRandom tick " + DeterministicClock.Ticks + " draw " + SceneCalls + (_loadDepth > 0 ? " scope" : "") + (SequentialPhysics.InPhysicsStep ? " physics" : "") + " entity " + (_currentEntity == null ? "-" : _currentEntity.ID + " " + (_currentEntity.Template?.Name ?? _currentEntity.GetType().Name) + (( _currentEntity as ZX.Entities.ZXEntity)?.get_CSelectable()?.Selected == true ? " SELECTED" : "")) + ": " + CallerName(3));
             return _scene;
         }
