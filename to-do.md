@@ -29,7 +29,6 @@ Last updated: 2026-11-30 (restore desync fixed, release, Smart App Control).
 - [ ] **Catch-up:** a player who falls behind runs extra ticks per frame (now at most one tick per frame).
 - [ ] **Drop a player who can't keep up** for longer than N seconds. Today the game waits until Steam drops them; on a sleeping laptop that took about 15 s.
 - [ ] **Desync safety net (resync):** the host sends its state and everyone continues from it. It must stay loud (a message and the log), because the user does not want correction as the solution.
-- [ ] **Earlier desync detection:** check whether the state hash also covers resources and production queues. The training-cancel desync showed up about 30 ticks late (`DESYNC` at 3690 for a change at 3663).
 - [ ] **Reconnect** after a disconnect: the host sends a snapshot plus input. Needs phase C, so the colony is theirs again.
 - [ ] Clearer message when the other player has left and you continue alone.
 

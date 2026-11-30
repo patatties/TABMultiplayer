@@ -783,6 +783,12 @@ namespace TABMultiplayer.Net
             // and in IDs at once, not only when it reaches a unit (2026-11-29: invisible for 277 ticks).
             ulong sum = Mix(Mix(Mix(Mix(14695981039346656037UL, (uint)SimRandom.IdCalls), (uint)SimRandom.RandomCalls),
                 (uint)SimRandom.SceneCalls), (uint)SimRandom.BehaviourCalls);
+            // The colony's resources and every entity's command and order queue: a cancelled or extra training changed
+            // only these, and the desync showed up ~30 ticks later when the unit appeared (2026-11-29: tick 3663 -> 3690).
+            ZX.ZXLevelState colony = ZX.ZXLevelState.get_Current();
+            if (colony != null)
+                foreach (int v in new[] { colony.Wood, colony.Stone, colony.Iron, colony.Oil, colony.Gold, colony._Colonists })
+                    sum = Mix(sum, (uint)v);
             foreach (DXEntity e in DXGame.Current.Entities)
             {
                 if (e == null || e.Disposed) continue;
@@ -795,6 +801,12 @@ namespace TABMultiplayer.Net
                 h = Mix(h, BitConverter.ToUInt32(BitConverter.GetBytes(p.Y), 0));
                 h = Mix(h, BitConverter.ToUInt32(BitConverter.GetBytes(e.Angle), 0));
                 h = Mix(h, (uint)life.Life);
+                CCommandable commandable = e.GetComponent<CCommandable>();
+                if (commandable != null)
+                {
+                    h = Mix(h, (uint)(commandable.get_Command()?.ID ?? -1));
+                    h = Mix(h, (uint)(commandable.OrdersQueued?.Count ?? 0));
+                }
                 ulong z = h;
                 z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL;
                 z = (z ^ (z >> 27)) * 0x94d049bb133111ebUL;
