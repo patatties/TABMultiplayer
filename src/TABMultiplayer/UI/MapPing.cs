@@ -47,6 +47,41 @@ namespace TABMultiplayer.UI
             }
         }
 
+        private static bool _minimapWasDown;
+
+        /// <summary>Alt + left click on the minimap: ping that spot (the minimap reads the mouse in its Update).</summary>
+        [HarmonyPatch(typeof(ZX.GUI.OMiniMap), nameof(ZX.GUI.OMiniMap.Update))]
+        private static class MiniMapPatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(ZX.GUI.OMiniMap __instance)
+            {
+                try
+                {
+                    bool down = DXMouseState.Current.LeftButtonPressed;
+                    bool pressed = down && !_minimapWasDown;
+                    _minimapWasDown = down;
+                    if (!Lockstep.Active || Lockstep.PeerGone || Session.Current != Session.Phase.InGame) return true;
+                    if (!DXInputState.Current.IsKeyPressed(DXKeys.Menu)) return true; // Alt
+                    if (!__instance.PixelArea.Contains(DXMouseState.Current.WindowPosition)) return true;
+                    if (pressed)
+                    {
+                        PointF p = __instance.PixelPointToObjectPoint(DXMouseState.Current.WindowPosition);
+                        p = DXHelper_Point.ChangeCoordinates(p, __instance.InnerArea, __instance._LevelArea);
+                        Point cell = DXWorldGrid.CellFromPoint(DXWorldGrid.WorldPointFromScenePoint(p));
+                        Session.MapPing(cell.X, cell.Y);
+                        Log.Info("MapPing: sent cell " + cell.X + "," + cell.Y + " (minimap)");
+                    }
+                    return false; // with Alt held over the minimap: no camera jump
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("MapPing: minimap click failed", ex);
+                    return true;
+                }
+            }
+        }
+
         private static void OnPinged(int player, int x, int y)
         {
             Received++;

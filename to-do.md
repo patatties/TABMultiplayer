@@ -8,7 +8,7 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 
 ## Now
 
-- [ ] **Fuzz test desyncs:** with bots + 50 ms latency + a slow window, 1 of 3 batches still desynced (tick 2216, 2026-11-30 night). Find the cause like the farm one.
+- [ ] **Fuzz test desyncs:** two causes fixed (farm wheat, gate bodies). Run the heavy fuzz series (bots + latency + slow window) again until clean.
 
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 

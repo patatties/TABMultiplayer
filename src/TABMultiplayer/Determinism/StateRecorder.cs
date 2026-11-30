@@ -36,6 +36,7 @@ namespace TABMultiplayer.Determinism
         private readonly StringBuilder _ticks = new StringBuilder(1 << 16);
         private readonly StringBuilder _dumps = new StringBuilder(1 << 20);
         private readonly List<string> _dumpRows = new List<string>(4096);
+        private readonly StringBuilder _velocities = new StringBuilder(1 << 16); // diagnostics: body velocities in the probe window
         private int _tick;
         private bool _finished;
 
@@ -124,6 +125,22 @@ namespace TABMultiplayer.Determinism
                 _dumpRows.Clear();
             }
 
+
+            // Diagnostics: every body's velocity in the dense probe window (positions alone showed a divergence only
+            // after the next physics step; the velocity set by the logic shows it a few ticks earlier).
+            if (SimRandom.InProbeWindow(_tick, DenseDumpTicks))
+            {
+                var rows = new List<string>();
+                foreach (DXEntity e in game.Entities)
+                {
+                    if (e == null || e.Disposed || e.Body == null) continue;
+                    PointF v = e.Body.Velocity;
+                    rows.Add(e.ID.ToString(CultureInfo.InvariantCulture) + "," + (e.Template?.Name ?? e.GetType().Name).Replace(',', ';')
+                             + "," + Bits.R(v.X) + "," + Bits.R(v.Y) + "," + Bits.R(e.Position.X) + "," + Bits.R(e.Position.Y));
+                }
+                rows.Sort(StringComparer.Ordinal);
+                foreach (string r in rows) _velocities.Append(_tick).Append(',').AppendLine(r);
+            }
             EntityProbe.OnTickEnd(_tick);
             if (_tick >= _recordTicks) Finish("completed " + _tick + " ticks");
             else if (_tick % 300 == 0) Write(); // every 10 s game time, so a crash or a lost game still leaves data
@@ -157,6 +174,7 @@ namespace TABMultiplayer.Determinism
                 File.WriteAllText(Path.Combine(_dir, "bodies-first-step.csv"), PhysicsProbe.TakeFirstBodies());
                 File.WriteAllText(Path.Combine(_dir, "bodies-detail.csv"), PhysicsProbe.TakeDetail());
                 File.WriteAllText(Path.Combine(_dir, "inputs.csv"), InputCapture.TakeRecorded());
+                if (_velocities.Length > 0) File.WriteAllText(Path.Combine(_dir, "velocities.csv"), _velocities.ToString());
                 if (EntityProbe.EntityId != 0)
                 {
                     File.WriteAllText(Path.Combine(_dir, "entity-trace.csv"), EntityProbe.Take());

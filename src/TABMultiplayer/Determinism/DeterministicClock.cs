@@ -194,6 +194,28 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        /// <summary>
+        /// CSprite._CurrentFactorFrame (how far the current animation is) is set by the sprite's render update, so only for
+        /// units on screen; off screen it keeps an old value. The simulation reads it: CMovable's walking speed for units
+        /// with a "bell" gait (CMovable._BellMovingFactor) and its jump height. So a unit walked at another speed when one
+        /// player had it on screen (2026-11-30, found by replaying a fuzz-test recording with the camera on the units at
+        /// one player only). Before each tick it is set here for every sprite, with the render's own formula and the same
+        /// GameTime the render of this frame uses, so the render's write changes nothing.
+        /// </summary>
+        private static void UpdateSpriteFactorFrames(DXGame game)
+        {
+            int now = game.GameTimeInt;
+            List<DXEntity> list = EntityList(game);
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (!(list[i] is ZX.Entities.ZXEntity z) || z.Disposed) continue;
+                ZX.Components.CSprite sprite = z.get_CSprite();
+                if (sprite == null) continue;
+                try { sprite._CurrentFactorFrame = sprite._CurrentAnimation.GetFactorFrame(now - sprite._TimeAnimationStart); }
+                catch { /* the render update would have hit the same failure */ }
+            }
+        }
+
         [HarmonyPatch(typeof(ZX.Components.CSprite), nameof(ZX.Components.CSprite.CheckIfIsBeingPulled))]
         private static class PulledCheckPatch
         {
@@ -285,6 +307,7 @@ namespace TABMultiplayer.Determinism
                     __instance.GameTime = last + TickMs; // exactly one logic tick this frame
                     Ticks++;
                     InterpolateAllPositions(__instance);
+                    UpdateSpriteFactorFrames(__instance);
                     CheckPulledSprites(__instance);
                 }
                 catch (Exception ex)
