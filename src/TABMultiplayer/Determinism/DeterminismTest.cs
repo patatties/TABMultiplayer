@@ -22,6 +22,13 @@ namespace TABMultiplayer.Determinism
 
         /// <summary>The run of the current level (stays set after it finished, until the level unloads).</summary>
         internal static StateRecorder CurrentRecorder => _recorder;
+
+        /// <summary>
+        /// False while LoadLevel runs (on the loading thread). It builds the level's GUI (_OGUI) there; main-thread code
+        /// that adds objects to it in the meantime makes LoadLevel fail with "Collection was modified" and the game stays
+        /// on the loading screen (2026-11-30: our network status overlay did that, about 1 load in 7).
+        /// </summary>
+        internal static volatile bool LevelReady = true;
         private static DXGame _subscribedTo;
         private static Config _config;
 
@@ -32,6 +39,7 @@ namespace TABMultiplayer.Determinism
         {
             try
             {
+                LevelReady = false;
                 _recorder?.Finish("aborted: new level loaded");
                 _recorder = null;
 
@@ -95,9 +103,26 @@ namespace TABMultiplayer.Determinism
         }
 
         [HarmonyFinalizer]
-        private static void Finalizer()
+        private static void Finalizer(Exception __exception)
         {
             SimRandom.ExitLevelLoad();
+            LevelReady = true;
+            // The game only logs "Error when loading scene: Exception!" and the window then stays on the loading screen.
+            if (__exception != null) Log.Error("LoadLevel failed", __exception);
+        }
+
+        /// <summary>
+        /// LoadLevel waits (without a timeout) until the minimap image is made on the main thread. If making it throws,
+        /// nobody sets the wait handle and the game stays on the loading screen: log it.
+        /// </summary>
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.TryGetMiniMapImage))]
+        private static class MiniMapPatch
+        {
+            [HarmonyFinalizer]
+            private static void Finalizer(Exception __exception)
+            {
+                if (__exception != null) Log.Error("TryGetMiniMapImage failed (LoadLevel waits for it)", __exception);
+            }
         }
 
         /// <summary>A hash of all entity IDs in a loaded level: equal for every player loading the same save.</summary>

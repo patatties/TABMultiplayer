@@ -82,6 +82,10 @@ public struct RECT { public int L, T, R, B; }
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "uitest$suffix.trigger") ""
             }
+            "Freeze" { # file trigger read by the mod (Determinism/UiTest.cs): the main thread hangs 60 s, network stays up
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "freeze$suffix.trigger") ""
+            }
             "QueueTest" { # file trigger read by the mod (Determinism/UiTest.cs): train, then cancel via the queue icon
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "queuetest$suffix.trigger") ""
@@ -388,6 +392,10 @@ for ($i = 1; $i -le $Runs; $i++) {
             if ($summary) { Write-Note "progress: $summary" }
         }
     }
+    # Keep this batch's mod logs: the next batch's game start overwrites them.
+    $logKeep = Join-Path $runsDir ("_logs\" + $batchStart.ToString("yyyyMMdd-HHmmss") + "-batch$i")
+    New-Item -ItemType Directory -Force $logKeep | Out-Null
+    Get-ChildItem $mod -Filter "TABMultiplayer*.log" | Copy-Item -Destination $logKeep
     $elapsed = [int]((Get-Date) - $batchStart).TotalSeconds
     Write-Note "batch $i took $elapsed s ($($script:nudges) watchdog nudges so far)"
     Get-ChildItem $mod -Filter "TABMultiplayer*.log" | ForEach-Object {

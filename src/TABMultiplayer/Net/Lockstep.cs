@@ -81,7 +81,15 @@ namespace TABMultiplayer.Net
             public readonly Stopwatch SinceReceived = Stopwatch.StartNew();
             public volatile int RttMs = -1;  // round trip to this peer (PING/PONG), smoothed; -1 = not measured yet
             public long ClosedUpTo = -1;     // host: the last boundary this client closed
+            public long LastClosedSeen = -1;                         // host: ClosedUpTo at the previous check
+            public readonly Stopwatch NoProgress = Stopwatch.StartNew(); // host: time since this client's ClosedUpTo last moved
         }
+
+        /// <summary>
+        /// Host: drop a client everyone has been waiting for this long, although its connection still answers (a hung or
+        /// frozen game). Longer while it has not closed any boundary yet: it may still be loading on a slow PC.
+        /// </summary>
+        private const double StuckDropSec = 30, StuckWhileLoadingDropSec = 60;
 
         /// <summary>What the network status line shows for one player.</summary>
         public sealed class PlayerStatus
@@ -393,7 +401,28 @@ namespace TABMultiplayer.Net
                 {
                     SendTo(p, "PING|" + now); // answered with PONG|now: the round trip
                     if (p.SinceReceived.Elapsed.TotalSeconds > PeerTimeoutSec)
+                    {
                         PlayerLost(p, "nothing received for " + PeerTimeoutSec + " s");
+                        continue;
+                    }
+                    if (!IsHost || !_allJoined) continue;
+                    // Stuck: its input has not moved for the limit, and the game now waits for it (a pause stops everyone).
+                    bool missing, loading;
+                    lock (Sync)
+                    {
+                        if (p.ClosedUpTo != p.LastClosedSeen) { p.LastClosedSeen = p.ClosedUpTo; p.NoProgress.Restart(); }
+                        missing = p.ClosedUpTo <= _committedUpTo && _committedUpTo < _closedUpTo;
+                        loading = p.ClosedUpTo < InputDelay;
+                    }
+                    if (!missing) { p.NoProgress.Restart(); continue; }
+                    double limit = loading ? StuckWhileLoadingDropSec : StuckDropSec;
+                    if (p.NoProgress.Elapsed.TotalSeconds > limit)
+                    {
+                        PlayerLost(p, "everyone waited " + limit + " s for this player's input" + (loading ? " (still loading)" : "")
+                                      + "; the connection still answered");
+                        // Close the link too: then that player's game sees the host leave and goes on alone.
+                        try { p.Link?.Close(); } catch { }
+                    }
                 }
                 if (IsHost && _allJoined)
                 {

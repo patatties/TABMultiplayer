@@ -132,7 +132,12 @@ namespace TABMultiplayer.Net
                 }
                 // LoadLevel resets the generators again (its own fixed seed) and starts the session's lockstep.
                 (game.CurrentGameSystem as ZXSystem_GameLevel).LoadLevel(level);
-            }, () => game.CurrentGameSystem.ShowScene(), LoadingMessages(game), showLoadingScreen: true);
+            }, () =>
+            {
+                // The game logs only "Error when loading scene: Exception!" and stays on the loading screen.
+                try { game.CurrentGameSystem.ShowScene(); }
+                catch (Exception ex) { Log.Error("NewMapGame: ShowScene failed", ex); throw; }
+            }, LoadingMessages(game), showLoadingScreen: true);
         }
 
         /// <summary>The loading screen tips, as the game's own new-game button passes them.</summary>

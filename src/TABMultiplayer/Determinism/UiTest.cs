@@ -54,6 +54,16 @@ namespace TABMultiplayer.Determinism
                 File.Delete(queuePath);
                 QueueStart();
             }
+            // run-tests.ps1 -Actions "N:2:Freeze": this window's main thread hangs 75 s while its network threads keep
+            // answering, like a frozen game. The host must drop it (Lockstep: StuckDropSec) instead of waiting forever.
+            string freezePath = Path.Combine(ModEntry.Mod.ModPath, "freeze" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(freezePath))
+            {
+                File.Delete(freezePath);
+                Log.Info("UiTest: freezing the main thread for 75 s (test)");
+                System.Threading.Thread.Sleep(75000);
+                Log.Info("UiTest: freeze over");
+            }
             string path = Path.Combine(ModEntry.Mod.ModPath, "uitest" + Instance.FileSuffix + ".trigger");
             if (!File.Exists(path)) return;
             File.Delete(path);

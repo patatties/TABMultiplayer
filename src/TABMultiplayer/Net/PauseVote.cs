@@ -186,6 +186,7 @@ namespace TABMultiplayer.Net
                 try { action(); }
                 catch (Exception ex) { Log.Error("PauseVote: action failed", ex); }
             }
+            ShowDeferred();
             if (_requester != 0 && Request.Elapsed.TotalSeconds > RequestTimeoutSec)
             {
                 if (_requester == Me) Show("Pause request expired: not every player agreed.");
@@ -266,11 +267,27 @@ namespace TABMultiplayer.Net
             Show(message);
         }
 
+        private static readonly List<string> Deferred = new List<string>();
+
         private static void Show(string message)
         {
             Log.Info("PauseVote: " + message);
+            // Not while LoadLevel builds the level's GUI on the loading thread (see DeterminismTest.LevelReady).
+            if (!DeterminismTest.LevelReady) { Deferred.Add(message); return; }
             try { ZXSystem_GameLevel.get_Current()?.ShowMessage(message, Color.Gold, MessageMs); }
             catch (Exception ex) { Log.Error("PauseVote: could not show a message", ex); }
+        }
+
+        private static void ShowDeferred()
+        {
+            if (Deferred.Count == 0 || !DeterminismTest.LevelReady) return;
+            List<string> messages = Deferred.ToList();
+            Deferred.Clear();
+            foreach (string m in messages)
+            {
+                try { ZXSystem_GameLevel.get_Current()?.ShowMessage(m, Color.Gold, MessageMs); }
+                catch (Exception ex) { Log.Error("PauseVote: could not show a message", ex); }
+            }
         }
 
         // ---------------- patches ----------------

@@ -53,8 +53,10 @@ namespace TABMultiplayer.UI
             Refresh.Restart();
             ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
             DXObject gui = level?._OGUI;
-            if (!Lockstep.Active || gui == null)
+            if (!Lockstep.Active || gui == null || !Determinism.DeterminismTest.LevelReady)
             {
+                // Not while LoadLevel builds the GUI on the loading thread: adding to it then breaks the load.
+                if (!Determinism.DeterminismTest.LevelReady) { Remove(); return; }
                 Remove();
                 return;
             }

@@ -8,7 +8,6 @@ Last updated: 2026-11-30 (restore desync fixed, release, Smart App Control).
 
 ## Now: finish new-map games and saving
 
-- [ ] **A client hung once while loading a new map** (2026-11-30 16:38, not reproduced in 3 more runs): its main thread stopped during the minimap render (`GetMiniMapImage`), the host waited at tick 4. run-tests now saves a stack dump (`runsstackdump-*.txt`) when a window stays in Loading too long; look at it when it happens again.
 - [ ] **Saving without exiting** (host), at a tick boundary so the save is consistent.
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 
@@ -27,10 +26,8 @@ Last updated: 2026-11-30 (restore desync fixed, release, Smart App Control).
 
 - [ ] **Adaptive input delay** based on ping (now fixed at 4 ticks ≈ 130 ms).
 - [ ] **Catch-up:** a player who falls behind runs extra ticks per frame (now at most one tick per frame).
-- [ ] **Drop a player who can't keep up** for longer than N seconds. Today the game waits until Steam drops them; on a sleeping laptop that took about 15 s.
 - [ ] **Desync safety net (resync):** the host sends its state and everyone continues from it. It must stay loud (a message and the log), because the user does not want correction as the solution.
 - [ ] **Reconnect** after a disconnect: the host sends a snapshot plus input. Needs phase C, so the colony is theirs again.
-- [ ] Clearer message when the other player has left and you continue alone.
 
 ## Lobby (phase B, remaining)
 
