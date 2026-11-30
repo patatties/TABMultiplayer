@@ -8,7 +8,6 @@ Last updated: 2026-11-30 (restore desync fixed, release, Smart App Control).
 
 ## Now: finish new-map games and saving
 
-- [ ] **Lobby: the new-map description is still cut off** for long combinations ("New map: Peaceful Lowlands, 150 days, infected medi"). The buttons are fine now (text over two lines). Clients only see the description, so it matters for them: shorten it or give it two lines.
 - [ ] **Check the "host saved" message on a client.** When the host saves, it now sends the save name (seen in the host log); when the host then leaves, the client should show "The host saved as ... and left". Not yet seen on a client: in tests both windows close at the same time. Try it in the next friend game, or add a test trigger.
 - [ ] **Saving without exiting** (host), at a tick boundary so the save is consistent.
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.

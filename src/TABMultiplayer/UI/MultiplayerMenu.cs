@@ -61,7 +61,7 @@ namespace TABMultiplayer.UI
         private static SteamNet.LobbyKind _steamKind = SteamNet.LobbyKind.FriendsOnly;
 
         // Lobby
-        private static DXTextObject _lobbyTitle, _lobbyStatus, _saveText;
+        private static DXTextObject _lobbyTitle, _lobbyStatus, _saveText, _mapDetails;
         private static readonly DXTextObject[] _slotName = new DXTextObject[4], _slotReady = new DXTextObject[4];
         private static readonly ZXButtonScreen[] _slotColor = new ZXButtonScreen[4], _slotTeam = new ZXButtonScreen[4], _slotAction = new ZXButtonScreen[4];
         private static DXListView _saves;
@@ -427,6 +427,8 @@ namespace TABMultiplayer.UI
             // Host: a new random map (theme, duration, infected; each button cycles) or a save game from the list.
             // Widths follow the longest text: "New map ✓", "Desolate Wasteland >", "150 days >", "Infected: nightmare >".
             float mapY = y + U * 26f, gap = U * 5f, inner = half - gap * 3f;
+            // Clients don't get the buttons: the rest of the description goes on this second line instead.
+            _mapDetails = Label(c, 0, mapY + U * 2f, half, "");
             float wNew = inner * 0.19f, wTheme = inner * 0.33f, wDur = inner * 0.18f, wInf = inner * 0.30f;
             _newMapButton = Button(c, 0, mapY, wNew, "New map", () => Session.SetNewMap(Session.MapSettings));
             _themeButton = Button(c, wNew + gap, mapY, wTheme, "", () => ChangeMap(m =>
@@ -645,10 +647,14 @@ namespace TABMultiplayer.UI
                     if (hostAction) SetText(_slotAction[i], s.Taken ? "Kick" : s.Open ? "Close slot" : "Open slot");
                 }
                 bool newMap = Session.Mode == "newmap";
+                // Two lines for a new map ("New map: <theme>", then duration and infected), so nothing is cut off.
                 _saveText.Text = !inLobby ? ""
-                    : newMap ? "New map: " + Session.MapSettings.Describe()
+                    : newMap ? "New map: " + NewMapGame.ThemeName(Session.MapSettings.Theme)
                     : "Save game: " + (string.IsNullOrEmpty(Session.SaveName) ? "(none chosen)" : Session.SaveName);
                 bool hostControls = inLobby && Session.IsHost;
+                _mapDetails.Text = inLobby && newMap && !hostControls
+                    ? NewMapGame.Durations[Session.MapSettings.Duration].Label + ", infected " + NewMapGame.InfectedLevels[Session.MapSettings.Infected].Label
+                    : "";
                 foreach (ZXButtonScreen b in new[] { _newMapButton, _themeButton, _durationButton, _infectedButton }) b.Visible = hostControls;
                 SetText(_newMapButton, newMap ? "New map ✓" : "New map");
                 SetText(_themeButton, NewMapGame.ThemeName(Session.MapSettings.Theme) + " >");
