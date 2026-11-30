@@ -8,7 +8,7 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 
 ## Now
 
-- [ ] **Fuzz test desyncs:** two causes fixed (farm wheat, gate bodies). Run the heavy fuzz series (bots + latency + slow window) again until clean.
+- [ ] **Fuzz test with 3–4 players** (2 players: heavy series clean after the farm and gate fixes, 2026-12-01).
 
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 
