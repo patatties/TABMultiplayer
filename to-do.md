@@ -4,22 +4,16 @@ Everything that is still to be done or fixed, most urgent first. Done items move
 [changelog-decisions.md](changelog-decisions.md) and are removed from this list. The full plan is in
 [docs/multiplayer-design.md](docs/multiplayer-design.md).
 
-Last updated: 2026-11-30 (restore test, Smart App Control).
+Last updated: 2026-11-30 (restore desync fixed, release, Smart App Control).
 
-## Now: finish new-map games and saving (not released yet)
+## Now: finish new-map games and saving
 
 - [ ] **Smart App Control blocks most new builds** (Windows 11, this PC). The game then starts without the mod (ZXLog: "An Application Control policy has blocked this file"). At first about one build in three was blocked; from 15:00 on every build was, also after retries. `tools/deploy.ps1` rebuilds with another `BuildNonce` until a build loads, and the test scripts and `release.ps1` refuse a blocked DLL.
-  - Find out what Smart App Control judges on (cloud reputation per hash, throttling, file content?) and whether friends with it on are blocked by our releases too.
+  - At 15:10 it blocked every unknown unsigned DLL: also the current release (build 36F035EC2554) and a fresh one-line test DLL, while known DLLs (0Harmony, Steamworks.NET) loaded. So it is not our code; it judges files by reputation, and earlier in the day it let new builds through. **Friends with Smart App Control on can probably not load the mod.**
   - Options: sign the DLL with a real code-signing certificate (costs money); ask players to turn Smart App Control off (it cannot be turned back on without reinstalling Windows, so not a good ask); or find what triggers it.
   - Smart App Control is a system setting: never change it without the user.
-- [ ] **Find the cause of the restore desync** (reproducible: 2 of 6 restore tests on 2026-11-30). A session that loads a "Co-op …" save differs from tick 1:
-  - the state is equal at tick 1, but a few zombies (12 in one run) have different IDs, templates and positions, and the seeded draw counts differ slightly (global random 28377 vs 28374);
-  - the logs show which code draws unseeded IDs or global random in a deterministic game ("Unseeded ID/global random"), and which entities join the game outside the simulation ("Entity added OUTSIDE the simulation");
-  - suspects: `DXScene.Init` runs after `LoadLevel` on the main thread, outside the seeded scope (`CInfected` / `CInfectionNest` create smoke entities there); something spawns zombies between the load and tick 1;
-  - test: `run-tests.ps1 -Runs 2 -Parallel 2 -Save restoretest -Extra "AutoSession=auto;AutoSessionPlayers=2;AutoSessionSave=<Co-op save in Saves.tests>;NetMode=off;ReplayInputs=;RecordTicks=300;RestoreSaveOnStart=;TestKeepLocalSelection=true;TestCameraFollowSelection=true"`. Make a fresh save first with `AutoSessionSave=newmap:1,0,2`.
-- [ ] **Release** with `tools/release.ps1`, once restore tests are identical every time.
-- [ ] **Lobby texts: check the fix on screen.** Theme names no longer start with "The ", the four map buttons are sized to their text, and the description is shorter ("Peaceful Lowlands, 100 days, infected high"). Not yet checked with a screenshot (ui-check), because Smart App Control blocked the builds.
-- [ ] **Host "Save and Exit" ends the game for everyone.** Show a message: "the host saved the game as '…'; continue it via Host game → that save". Today the clients just continue alone.
+- [ ] **Lobby: the new-map description is still cut off** for long combinations ("New map: Peaceful Lowlands, 150 days, infected medi"). The buttons are fine now (text over two lines). Clients only see the description, so it matters for them: shorten it or give it two lines.
+- [ ] **Check the "host saved" message on a client.** When the host saves, it now sends the save name (seen in the host log); when the host then leaves, the client should show "The host saved as ... and left". Not yet seen on a client: in tests both windows close at the same time. Try it in the next friend game, or add a test trigger.
 - [ ] **Saving without exiting** (host), at a tick boundary so the save is consistent.
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 - [ ] **README / docs/install.md:** describe new-map games, saving and continuing.

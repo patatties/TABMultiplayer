@@ -336,10 +336,28 @@ namespace TABMultiplayer.Determinism
         [HarmonyPatch(typeof(DXGame), "AddEntityToList")]
         private static class AddEntityPatch
         {
+            private static readonly AccessTools.FieldRef<DXGame, Dictionary<ulong, DXEntity>> EntitiesById =
+                AccessTools.FieldRefAccess<DXGame, Dictionary<ulong, DXEntity>>("_EntitiesByID");
+
             [HarmonyPrefix]
-            private static void Prefix(DXEntity entity)
+            private static void Prefix(DXGame __instance, DXEntity entity)
             {
-                if (!Enabled || !DXGame.IsIADeterministic || OnLogicTick || entity == null) return;
+                if (!Enabled || !DXGame.IsIADeterministic || entity == null) return;
+                // A taken ID makes AddEntityToList give the entity a new DXGuid.New() ID (its catch block).
+                try
+                {
+                    Dictionary<ulong, DXEntity> byId = EntitiesById(__instance);
+                    if (byId != null && byId.TryGetValue(entity.ID, out DXEntity other) && !ReferenceEquals(other, entity))
+                        Log.Error("Entity ID " + entity.ID + " is taken: " + (entity.Template?.Name ?? entity.GetType().Name) + " at " + entity.Position
+                                 + " vs " + (other.Template?.Name ?? other.GetType().Name) + " at " + other.Position + " (same object type: "
+                                 + (other.GetType() == entity.GetType()) + ", simulation scope: " + OnLogicTick + ", thread "
+                                 + Thread.CurrentThread.ManagedThreadId + ", tick " + (DeterminismTest.CurrentRecorder?.Tick ?? -1) + ") <- " + CallerName(8));
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("AddEntityPatch: duplicate check failed", ex);
+                }
+                if (OnLogicTick) return;
                 Interlocked.Increment(ref EntitiesAddedOffSim);
                 if (_addedOffSimLogBudget <= 0) return;
                 string what = (entity.Template?.Name ?? entity.GetType().Name) + " <- " + CallerName(10);

@@ -45,8 +45,14 @@ namespace TABMultiplayer.Determinism
                 {
                     _config.AdvanceSequence(ModEntry.Mod.ModPath); // only savegame loads count as test runs
                 }
-                // Fixed seed for now; in real multiplayer the host sends it to all peers.
-                SimRandom.Reset(_config.DeterministicMode && _config.SeedRandom, seed: 12345);
+                // Fixed seed for a new level. A savegame gets a seed from its own content (the same for every player):
+                // with 12345 again, the ID generator repeated the IDs of the session that made the save, the new
+                // entities' IDs collided with saved zombies, and AddEntityToList gave those zombies new IDs that
+                // differed per player (the restore desync of 2026-11-30).
+                int seed = 12345;
+                if (ZXGame.get_Current()?.LoadingSaveGame == true && level != null) seed ^= SaveSeed(level);
+                SimRandom.Reset(_config.DeterministicMode && _config.SeedRandom, seed: seed);
+                if (seed != 12345) Log.Info("SimRandom: savegame seed " + seed + " (from the saved entity IDs)");
                 DeterministicClock.Reset(_config.DeterministicMode && _config.OwnClock, seed: 12345);
                 SimRandom.ProbeFrom = _config.ProbeFromTick;
                 EntityProbe.Reset(_config.TraceEntity);
@@ -94,6 +100,19 @@ namespace TABMultiplayer.Determinism
             SimRandom.ExitLevelLoad();
         }
 
+        /// <summary>A hash of all entity IDs in a loaded level: equal for every player loading the same save.</summary>
+        private static int SaveSeed(DXLevel level)
+        {
+            ulong h = 14695981039346656037UL;
+            foreach (DXEntity e in level.Entities)
+            {
+                if (e == null) continue;
+                h ^= e.ID;
+                h *= 1099511628211UL;
+            }
+            return (int)(h ^ (h >> 32));
+        }
+
         [HarmonyPostfix]
         private static void Postfix(DXLevel level)
         {
@@ -109,6 +128,7 @@ namespace TABMultiplayer.Determinism
                     game.EventOnUpdate += OnLogicTick;
                     _subscribedTo = game;
                 }
+                SceneInitScope.ArmAfterLoad();
                 if (_config.RecordTicks <= 0) return;
 
                 string mode = _config.DeterministicMode ? "MP" : "SP";

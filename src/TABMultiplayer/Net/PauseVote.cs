@@ -54,6 +54,7 @@ namespace TABMultiplayer.Net
             Paused = false;
             _ending = false;
             _requestsUsed = 0;
+            _hostSave = null;
             ClearRequest();
             while (MainThread.TryDequeue(out _)) { }
         }
@@ -109,8 +110,40 @@ namespace TABMultiplayer.Net
                     case "RESUME":
                         if (Paused) Apply(false, "Player " + player + " resumed the game.");
                         break;
+                    case "SAVED": // PAUSE|SAVED|1|<save name>: the host saved (Save and Exit saves before it leaves)
+                        _hostSave = p.Length > 3 ? p[3] : "";
+                        Log.Info("PauseVote: the host saved the game as '" + _hostSave + "'");
+                        break;
                 }
             });
+        }
+
+        /// <summary>Client: the name the host last saved this game under (null = not saved during this game).</summary>
+        private static string _hostSave;
+
+        /// <summary>
+        /// Host: tell the clients when this session game is saved. "Save and Exit" saves and then leaves, and the clients
+        /// should know the game can be continued together from that save instead of only seeing "the host left".
+        /// </summary>
+        [HarmonyPatch(typeof(ZXGame), nameof(ZXGame.SaveGame))]
+        private static class HostSavePatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(string name)
+            {
+                try
+                {
+                    if (!Lockstep.Active || !Lockstep.IsHost || Lockstep.PeerGone || string.IsNullOrEmpty(name)) return;
+                    string save = System.IO.Path.GetFileNameWithoutExtension(name.Trim());
+                    if (save.EndsWith("_Crash") || save.EndsWith("_Backup")) return; // the game's automatic copies
+                    Lockstep.SendControl("PAUSE|SAVED|1|" + save.Replace("|", " "));
+                    Log.Info("PauseVote: told the clients the game is saved as '" + save + "'");
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("PauseVote: could not report the save", ex);
+                }
+            }
         }
 
         /// <summary>A player left: recount the vote; with nobody left, single-player pause rules apply again.</summary>
@@ -122,7 +155,11 @@ namespace TABMultiplayer.Net
                 if (Lockstep.PeerGone)
                 {
                     ClearRequest();
-                    Show(who + " left the game. " + (Paused ? "Press Space to continue on your own." : "You continue on your own."));
+                    string alone = Paused ? "Press Space to continue on your own." : "You continue on your own.";
+                    if (player == 1 && !string.IsNullOrEmpty(_hostSave))
+                        Show("The host saved as '" + _hostSave + "' and left (continue together later: Host game, that save). " + alone);
+                    else
+                        Show(who + " left the game. " + alone);
                     return;
                 }
                 Show(who + " left the game. The others continue.");
