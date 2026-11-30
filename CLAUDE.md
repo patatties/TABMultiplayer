@@ -1,0 +1,74 @@
+# Instructions for Claude (TABMultiplayer)
+
+Co-op multiplayer mod for *They Are Billions*: lockstep design over Steam P2P, LAN or IP, loaded by TABModLoader.
+The user talks to you in Dutch. Answer in Dutch.
+
+**This repo is PUBLIC.** Never commit any of these:
+- decompiled game code, game or engine DLLs, or savegames (see `.gitignore`);
+- personal data, such as Steam IDs or friends' names from logs or screenshots.
+
+## Start of every session
+
+1. Read [to-do.md](to-do.md). It lists all open work, most urgent first.
+2. Read the top of [changelog-decisions.md](changelog-decisions.md). It records what was decided recently, by whom, and why.
+3. Continue with the first open item in to-do.md. Ask the user first if the item needs them.
+
+## Working rules (agreed with the user)
+
+- **to-do.md is the single list of open work.**
+  - Add every new problem, wish or idea, whether it comes from the user, a test or a log.
+  - When an item is done, remove it and record it in changelog-decisions.md.
+  - Commit this in the same commit as the change itself.
+- **changelog-decisions.md** gets a row under today's date (newest first). Columns: Who (user / Claude), Kind (Decision / Change), What, Why.
+  - Include the user's answers to your questions and the defaults you pick for them.
+  - Small fixes stay in git history only.
+- **Commit and push** after each piece of work. Releasing goes through `tools/release.ps1`. Friends get the mod via auto-update from this repo's GitHub releases, so a release reaches real players: only release tested builds.
+- **Validate changes yourself.** Don't rely on the user's eyes.
+  - After any change to rendering, the clock or simulation, run `tools/run-tests.ps1` with two instances, with the camera-follow switches `TestKeepLocalSelection` and `TestCameraFollowSelection` in the ini. Then check the sync result and the `RenderSmoothness` log lines: above 30% means jitter, normal is 0.7–16%.
+  - For visual things (menus, messages, glitches), take a screenshot of the game window with PowerShell `CopyFromScreen` into your scratchpad and look at it.
+- **Never start game windows while the user plays.** run-tests, ui-check and play-two all start game windows.
+  - Announce before launching, and make sure the user is not playing. Once, the user's real Steam session ran in a test window and desynced.
+  - Test scripts must restore the player's ini. The normal play ini has `AutoRun` empty, `NetMode=off` and `RecordTicks=0`.
+- **Ask before changing anything in the game folder** other than deploying the mod.
+- The user does not want automatic desync *correction* as the solution. Desyncs must stay loud and be fixed at the cause.
+
+## Useful commands
+
+```powershell
+dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + deploy to <game>\Mods\TABMultiplayer
+.\tools\run-tests.ps1 -Runs 1 -Parallel 2 -Extra "AutoSession=auto;AutoSessionPlayers=2;AutoSessionSave=newmap:1,0,2;NetMode=off;ReplayInputs=;RecordTicks=900"
+.\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also N:1:UiTest
+.\tools\release.ps1
+```
+
+- `-Save "<name>"` needs a copy of that save in `<game>\Mods\TABMultiplayer\pinned-saves`.
+- With `TestDifferentSettingsInstance2=true`, the watchdog's key nudges can move window 2's camera, so a black view in window 2 is expected.
+- ui-check.ps1 `uicmds` include `newmap theme,dur,inf` and `maptheme`.
+- Logs: `<game>\Mods\TABMultiplayer\TABMultiplayer.log` and `Documents\My Games\They Are Billions\ZXLog.txt`.
+- Steam client log (for example the cloud-conflict dialog): `C:\Program Files (x86)\Steam\logs\console_log.txt`.
+
+## Local folders outside the repo (per PC)
+
+| Folder | What | How to get it on a new PC |
+|---|---|---|
+| Game folder | They Are Billions **1.0.14.29** with TABModLoader 1.1.9 installed (it replaces `TheyAreBillions.exe`). A Steam update or verify undoes this. | Run `install.ps1` (see README), or follow the "Install (test PC)" steps in the README |
+| `C:\Mods\_downloads\TABModLoader-v1.1.9` | The loader zip. SHA256 `3b4a0860…c12b`, full hash in docs/install.md | codeberg.org/JKstring/TABModLoader/releases, or the **private** backup repo `patatties/TABModLoader-backup` (release v1.1.9-backup). That repo must stay private: the loader embeds the game engine. |
+| `C:\Mods\TAB-refs` | Reference assemblies the build needs | `tools\extract-refs.ps1 -LoaderExe <...>\TheyAreBillions_ModLoaderUpdate.exe` (see README) |
+| `C:\Mods\TAB-decompiled` | Decompiled loader + engine, for research only. Research the loader's decompile (`TheyAreBillions_ModLoader`, `DXVision`), not the obfuscated vanilla exe. | Copy it from the old PC, or decompile the refs again with `ilspycmd -p -o <dir> <dll>` (`dotnet tool install -g ilspycmd`) |
+| `C:\Mods\_backup` | Original game exe and save backups | Make a new backup of the original exe before installing the loader |
+
+These folders never go into this repo, and also not into OneDrive.
+
+The build looks for the game and the refs in default paths. If they differ on this PC, override them with `-p:GameDir=...` and `-p:TabRefs=...`.
+
+## Moved to a new PC (2026-11-30)
+
+The previous sessions ran on another PC. On this PC, first check the following, and ask the user where needed:
+- Which folders already exist?
+- Where is the game, and is the loader installed?
+- Does the build work?
+- Is there a Steam Cloud conflict dialog? The old PC had one, caused by test saves.
+
+Don't start game windows until the user says it's OK.
+
+After that, save these rules in your own memory as well, so they survive without this file being read.
