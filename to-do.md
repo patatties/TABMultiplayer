@@ -9,7 +9,6 @@ Last updated: 2026-11-30 (new development PC set up).
 ## Now: finish new-map games and saving (not released yet, commit `46a03fb`)
 
 - [ ] **The Steam Cloud conflict needs the user** (blocks every test). Steam waits on a "cloudconflict" dialog for They Are Billions (see `Steam\logs\console_log.txt`). The cause is test saves. Advice: keep the local files. (Seen on the old PC; the new PC had no conflict on 2026-11-30.)
-- [ ] **The generated default ini pauses solo games.** A fresh install writes `RecordTicks = 1800`, `DumpEvery = 30`, `PauseWhenDone = true` (`DefaultFile` in `Config.cs`), so every non-session game records a minute of dumps and then pauses. Friends get this too, because neither `install.ps1` nor the updater writes an ini. Make the default `RecordTicks = 0`; sessions still record (`ForSession` raises it). Existing inis with 1800 need a migration or a note.
 - [ ] **Test the full restore scenario:**
   - two windows play a new map and both save on exit;
   - a second session loads that "Co-op …" save;

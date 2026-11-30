@@ -17,7 +17,7 @@ namespace TABMultiplayer
         public bool DeterministicMode { get; private set; }
 
         /// <summary>Record a checksum for this many logic ticks after a level loads (30 ticks = 1 s game time). 0 = off.</summary>
-        public int RecordTicks { get; private set; } = 1800;
+        public int RecordTicks { get; private set; } = 0;
 
         /// <summary>Write a full per-entity dump every N ticks (for finding what diverged). 0 = never.</summary>
         public int DumpEvery { get; private set; } = 30;
@@ -203,6 +203,37 @@ DeterministicMode = false
 # In deterministic mode: seed the simulation's random numbers and new entity IDs with a fixed seed
 SeedRandom = true
 
+# Determinism test: record a state checksum for N logic ticks after load (30 ticks = 1 second). 0 = off.
+# Multiplayer sessions always record, whatever this says.
+RecordTicks = 0
+
+# Full per-entity dump every N ticks, used to see what diverged. 0 = never
+DumpEvery = 30
+
+# Pause the game when the recording is finished
+PauseWhenDone = true
+
+# Optional: each level load takes the next mode from this list, e.g. SP,SP,MP,MP.
+# Progress is kept in ModeSequence.state (delete it to start over). Empty = use DeterministicMode.
+ModeSequence =
+
+# Optional: savegame name (no extension) restored from Mods\TABMultiplayer\pinned-saves on every
+# game start, because the game saves automatically on exit. Restart the game between test runs.
+RestoreSaveOnStart =
+
+";
+
+        /// <summary>The default ini written by mod 0.1.0 and earlier: every solo game recorded a minute and then paused.
+        /// An ini that still matches it exactly is replaced once by DefaultFile (MigrateLegacyDefault).</summary>
+        private const string LegacyDefaultFile =
+@"# TABMultiplayer settings. Re-read every time a level/savegame loads.
+
+# false = normal singleplayer simulation, true = the game's built-in multiplayer/deterministic mode
+DeterministicMode = false
+
+# In deterministic mode: seed the simulation's random numbers and new entity IDs with a fixed seed
+SeedRandom = true
+
 # Determinism test: record a state checksum for N logic ticks after load (30 ticks = 1 second). 0 = off
 RecordTicks = 1800
 
@@ -231,6 +262,10 @@ RestoreSaveOnStart =
                 if (!File.Exists(path))
                 {
                     File.WriteAllText(path, DefaultFile);
+                }
+                else
+                {
+                    MigrateLegacyDefault(path);
                 }
                 var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string raw in File.ReadAllLines(path))
@@ -283,6 +318,26 @@ RestoreSaveOnStart =
             }
             return config;
         }
+
+        /// <summary>
+        /// Replaces an untouched old default ini (LegacyDefaultFile) by the current default. An ini that the player or a
+        /// test script edited never matches, so it is left alone; after the migration it no longer matches either.
+        /// </summary>
+        private static void MigrateLegacyDefault(string path)
+        {
+            try
+            {
+                if (NormalizeIni(File.ReadAllText(path)) != NormalizeIni(LegacyDefaultFile)) return;
+                File.WriteAllText(path, DefaultFile);
+                Log.Info("Replaced the old default " + FileName + " (RecordTicks = 1800, paused solo games) by the new default (RecordTicks = 0)");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Could not migrate " + path, ex);
+            }
+        }
+
+        private static string NormalizeIni(string text) => text.Replace("\r", "").Trim();
 
         public override string ToString() =>
             $"DeterministicMode={DeterministicMode}, SeedRandom={SeedRandom}, OwnClock={OwnClock}, RecordTicks={RecordTicks}, DumpEvery={DumpEvery}, PauseWhenDone={PauseWhenDone}"
