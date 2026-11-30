@@ -508,6 +508,57 @@ namespace TABMultiplayer.Net
             try { Pinged?.Invoke(player, x, y); }
             catch (Exception ex) { Log.Error("Session: map ping failed", ex); }
         }
+
+        // ---------------- start countdown ----------------
+
+        private const int CountdownSec = 3;
+        private static readonly System.Diagnostics.Stopwatch Countdown = new System.Diagnostics.Stopwatch();
+        private static int _countdownShown;
+
+        /// <summary>True while the host counts down to the start.</summary>
+        public static bool CountingDown => Countdown.IsRunning;
+
+        /// <summary>
+        /// Host: start after a short countdown in the lobby chat ("Starting in 3… 2… 1…"), so everyone sees it coming.
+        /// Pressing Start again cancels it; so does a player who leaves or is no longer ready.
+        /// </summary>
+        public static void StartWithCountdown()
+        {
+            if (Countdown.IsRunning) { CancelCountdown("the host cancelled"); return; }
+            string why = CannotStartReason();
+            if (why != null) { Notify(why); return; }
+            Countdown.Restart();
+            _countdownShown = 0;
+            SystemChat("Starting in " + CountdownSec + "…");
+            Notify("Starting in " + CountdownSec + " s (press Start again to cancel)");
+        }
+
+        private static void CancelCountdown(string reason)
+        {
+            Countdown.Reset();
+            SystemChat("Start cancelled: " + reason + ".");
+            Notify("Start cancelled: " + reason);
+        }
+
+        private static void CountdownFrame()
+        {
+            if (!Countdown.IsRunning) return;
+            if (!IsHost || Current != Phase.Lobby) { Countdown.Reset(); return; }
+            string why = CannotStartReason();
+            if (why != null) { CancelCountdown(why.TrimEnd('.')); return; }
+            int elapsed = (int)Countdown.Elapsed.TotalSeconds;
+            if (elapsed >= CountdownSec) { Countdown.Reset(); Start(); return; }
+            if (elapsed > _countdownShown) { _countdownShown = elapsed; SystemChat((CountdownSec - elapsed) + "…"); }
+        }
+
+        /// <summary>Host: a lobby chat line without a player name (S.CHAT|0|text).</summary>
+        private static void SystemChat(string text)
+        {
+            if (!IsHost) return;
+            AddChat(text);
+            Broadcast("S.CHAT|0|" + text);
+            Notify();
+        }
         private static void AddChat(string line)
         {
             ChatLines.Add(line);
@@ -622,7 +673,7 @@ namespace TABMultiplayer.Net
                 }
                 case "S.CHAT":
                     if (IsHost && from > 1 && p.Length > 1) HostChat(from, Clean(p[1]));
-                    else if (!IsHost && p.Length > 2) { int who = ParseInt(p[1], 0); AddChat((who >= 1 && who <= MaxPlayers ? Slots[who - 1].Name : "?") + ": " + p[2]); Notify(); }
+                    else if (!IsHost && p.Length > 2) { int who = ParseInt(p[1], 0); AddChat(who == 0 ? p[2] : (who >= 1 && who <= MaxPlayers ? Slots[who - 1].Name : "?") + ": " + p[2]); Notify(); }
                     break;
 
                 // ---- client side ----
@@ -742,7 +793,7 @@ namespace TABMultiplayer.Net
             [HarmonyPrefix]
             private static void Prefix(DXGame __instance)
             {
-                try { Frame(__instance); }
+                try { CountdownFrame(); Frame(__instance); }
                 catch (Exception ex) { Log.Error("Session: frame failed", ex); }
             }
         }

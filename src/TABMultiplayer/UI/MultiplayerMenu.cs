@@ -529,7 +529,7 @@ namespace TABMultiplayer.UI
 
         private static void ReadyOrStart()
         {
-            if (Session.IsHost) Session.Start();
+            if (Session.IsHost) Session.StartWithCountdown();
             else if (Session.Current == Session.Phase.Lobby && Session.LocalPlayer >= 1) Session.SetReady(!Session.Slots[Session.LocalPlayer - 1].Ready);
         }
 
@@ -592,7 +592,7 @@ namespace TABMultiplayer.UI
                     ConnectDirect();
                     break;
                 case "ready": ReadyOrStart(); break;
-                case "start": Session.Start(); break;
+                case "start": Session.StartWithCountdown(); break;
                 case "chat": Session.Chat(arg); break;
                 case "slot": SlotAction(int.Parse(arg)); break;
                 case "color": CycleColor(Session.LocalPlayer); break;
