@@ -61,7 +61,32 @@ namespace TABMultiplayer.Net
         /// <summary>1 for the host; a client gets its number from WELCOME (0 until then).</summary>
         public static int LocalPlayer { get; private set; }
 
-        public static int InputDelay { get; private set; } = 4;
+        /// <summary>
+        /// Boundaries below this are empty for everyone. A protocol constant, not the ini's InputDelay: with different
+        /// ini values the players disagreed about which early boundaries carry input.
+        /// </summary>
+        public const int StartDelay = 4;
+        private const int MaxDelay = 20;          // 667 ms
+        private const double JitterMs = 50;       // margin on top of the round trip (frame steps, network jitter)
+        private const double TickMs = 33.333333333333336;
+
+        /// <summary>
+        /// Current input delay in ticks: local input made at boundary k is scheduled for k + InputDelay. Adaptive (from the
+        /// round trip to the host, or for the host to its slowest client), at least <see cref="MinDelay"/>. It only decides
+        /// how early this player closes its boundaries, so each player has its own and it may change any time: the host
+        /// commits a boundary once everyone closed it, and everyone applies the same committed input.
+        /// </summary>
+        public static int InputDelay => _inputDelay;
+        private static volatile int _inputDelay = StartDelay;
+        public static int MinDelay { get; private set; } = StartDelay;
+        private static int _lowerVotes;
+
+        /// <summary>Test only (ini TestLatencyMs): every outgoing lockstep message waits this long first (round trip = 2x).</summary>
+        public static int TestLatencyMs;
+        public static long TestLatencyUntilTick;
+
+        /// <summary>ini AdaptiveDelay (default on).</summary>
+        public static bool AdaptiveDelay = true;
         public static int Desyncs;
         public static long StalledFrames;
 
@@ -195,13 +220,15 @@ namespace TABMultiplayer.Net
             Stop();
             IsHost = isHost;
             LocalPlayer = isHost ? 1 : 0;
-            InputDelay = Math.Max(1, inputDelay);
+            MinDelay = Math.Max(1, Math.Min(MaxDelay, inputDelay));
+            _inputDelay = MinDelay;
+            _lowerVotes = 0;
             _saveTag = saveTag ?? "";
             _expectedPlayers = Math.Max(1, Math.Min(MaxPlayers, expectedPlayers));
             lock (Sync)
             {
                 Peers.Clear(); Inputs.Clear(); ClosedBy.Clear(); LocalHashes.Clear(); RemoteHashes.Clear();
-                _appliedBoundary = -1; _closedUpTo = InputDelay - 1; _committedUpTo = InputDelay - 1;
+                _appliedBoundary = -1; _closedUpTo = StartDelay - 1; _committedUpTo = StartDelay - 1;
                 _localSeq = 0; Desyncs = 0; StalledFrames = 0;
                 _activePlayers = new List<int>();
                 ReportedLag.Clear();
@@ -364,6 +391,15 @@ namespace TABMultiplayer.Net
         private static void SendTo(Peer peer, string message)
         {
             if (peer == null || peer.Gone) return;
+            bool late = TestLatencyMs > 0 && (TestLatencyUntilTick <= 0 || DeterministicClock.Ticks < TestLatencyUntilTick);
+            // Once the test queue exists everything goes through it (with 0 ms after the latency ends), to keep the order.
+            if (late || _delayThread != null) { DelayedSend(peer, message, late ? TestLatencyMs : 0); return; }
+            SendNow(peer, message);
+        }
+
+        private static void SendNow(Peer peer, string message)
+        {
+            if (peer == null || peer.Gone) return;
             try { peer.Link?.Send(message); }
             catch (Exception ex)
             {
@@ -371,6 +407,35 @@ namespace TABMultiplayer.Net
                 string reason = "send failed: " + ex.Message;
                 ThreadPool.QueueUserWorkItem(_ => PlayerLost(peer, reason));
             }
+        }
+
+        // Test latency: one queue and one thread, so the order of all messages stays the same.
+        private static readonly System.Collections.Concurrent.BlockingCollection<(long Due, Peer Peer, string Message)> Delayed =
+            new System.Collections.Concurrent.BlockingCollection<(long, Peer, string)>();
+        private static Thread _delayThread;
+
+        private static void DelayedSend(Peer peer, string message, int ms)
+        {
+            if (_delayThread == null)
+            {
+                lock (Delayed)
+                {
+                    if (_delayThread == null)
+                    {
+                        _delayThread = new Thread(() =>
+                        {
+                            foreach (var item in Delayed.GetConsumingEnumerable())
+                            {
+                                long wait = item.Due - Clock.ElapsedMilliseconds;
+                                if (wait > 0) Thread.Sleep((int)wait);
+                                SendNow(item.Peer, item.Message);
+                            }
+                        }) { IsBackground = true, Name = "TABMultiplayer test latency" };
+                        _delayThread.Start();
+                    }
+                }
+            }
+            Delayed.Add((Clock.ElapsedMilliseconds + ms, peer, message));
         }
 
         /// <summary>Host: to every active client. Client: to the host.</summary>
@@ -412,7 +477,7 @@ namespace TABMultiplayer.Net
                     {
                         if (p.ClosedUpTo != p.LastClosedSeen) { p.LastClosedSeen = p.ClosedUpTo; p.NoProgress.Restart(); }
                         missing = p.ClosedUpTo <= _committedUpTo && _committedUpTo < _closedUpTo;
-                        loading = p.ClosedUpTo < InputDelay;
+                        loading = p.ClosedUpTo < StartDelay;
                     }
                     if (!missing) { p.NoProgress.Restart(); continue; }
                     double limit = loading ? StuckWhileLoadingDropSec : StuckDropSec;
@@ -424,6 +489,7 @@ namespace TABMultiplayer.Net
                         try { p.Link?.Close(); } catch { }
                     }
                 }
+                if (_allJoined) AdaptDelay();
                 if (IsHost && _allJoined)
                 {
                     // Everyone sees everyone's connection: LAG|player:rtt:behind,...
@@ -436,7 +502,7 @@ namespace TABMultiplayer.Net
                     LagLog.Restart();
                     Log.Info("Lockstep: connection " + string.Join(", ", Status().Where(s => !s.Local).Select(s =>
                         "P" + s.Player + (s.Gone ? " gone" : " " + (s.RttMs < 0 ? "?" : s.RttMs.ToString(CultureInfo.InvariantCulture)) + " ms, " + s.BehindTicks + " ticks behind")))
-                        + ", stalled frames " + StalledFrames);
+                        + ", stalled frames " + StalledFrames + ", input delay " + InputDelay);
                 }
             }
             catch (Exception ex)
@@ -445,6 +511,29 @@ namespace TABMultiplayer.Net
             }
         }
 
+
+        /// <summary>
+        /// Every ping round (2 s): set the input delay from the measured round trip. A client's input travels to the host
+        /// and comes back in COMMIT, so its delay must cover a full round trip; the host uses its slowest client's.
+        /// Up at once (too short makes everyone wait every tick), down one tick at a time after 3 lower readings in a row.
+        /// </summary>
+        private static void AdaptDelay()
+        {
+            List<int> rtts;
+            lock (Sync) rtts = Peers.Values.Where(p => !p.Gone && p.RttMs >= 0).Select(p => p.RttMs).ToList();
+            if (!AdaptiveDelay || rtts.Count == 0 || PeerGone) return;
+            int rtt = rtts.Max();
+            int target = Math.Max(MinDelay, Math.Min(MaxDelay, (int)Math.Ceiling((rtt + JitterMs) / TickMs)));
+            int now = _inputDelay;
+            int next = now;
+            if (target > now) { next = target; _lowerVotes = 0; }
+            // Down only with 20 ms extra margin, so a round trip right at a tick edge does not flip it every few seconds.
+            else if (Math.Max(MinDelay, (int)Math.Ceiling((rtt + JitterMs + 20) / TickMs)) < now) { if (++_lowerVotes >= 3) { next = now - 1; _lowerVotes = 0; } }
+            else _lowerVotes = 0;
+            if (next == now) return;
+            _inputDelay = next;
+            Log.Info("Lockstep: input delay " + now + " -> " + next + " ticks (" + (int)(next * TickMs) + " ms; round trip " + rtt + " ms)");
+        }
         // ---------------- receiving ----------------
 
         private static void OnMessage(Peer from, string line)
@@ -690,7 +779,7 @@ namespace TABMultiplayer.Net
         {
             if (!_allJoined) return false;
             if (PeerGone) return true; // alone now: only local input
-            if (boundary < InputDelay) return true; // initial boundaries are empty for everyone
+            if (boundary < StartDelay) return true; // initial boundaries are empty for everyone
             lock (Sync) return boundary <= _committedUpTo;
         }
 

@@ -108,6 +108,8 @@ namespace TABMultiplayer.UI
                 if (s.RttMs > SlowMs || s.BehindTicks > BehindTicks) slow = true;
             }
 
+            if (Lockstep.InputDelay > Lockstep.MinDelay)
+                text.Append("   ·   delay ").Append(((int)(Lockstep.InputDelay * 33.3333)).ToString(CultureInfo.InvariantCulture)).Append(" ms");
             color = slow ? Color.Orange : Color.White;
             if (Lockstep.StalledMs > WaitingMs && !Lockstep.PeerGone)
             {

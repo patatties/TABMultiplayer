@@ -104,8 +104,17 @@ namespace TABMultiplayer
         public string AutoSessionAddress { get; private set; } = "127.0.0.1";
         public int AutoSessionPort { get; private set; } = 27750;
 
-        /// <summary>Lockstep input delay in ticks (30 ticks = 1 s).</summary>
+        /// <summary>Lockstep input delay in ticks (30 ticks = 1 s): the minimum; it goes up by itself when the ping needs it (AdaptiveDelay).</summary>
         public int InputDelay { get; private set; } = 4;
+
+        /// <summary>Test only: every outgoing lockstep message waits this many ms (round trip = 2x). 0 = off.</summary>
+        public int TestLatencyMs { get; private set; }
+
+        /// <summary>Test only: TestLatencyMs stops at this tick (0 = never), to test the delay going down again.</summary>
+        public long TestLatencyUntilTick { get; private set; }
+
+        /// <summary>Raise the input delay when the ping needs it (default on). Off = always InputDelay.</summary>
+        public bool AdaptiveDelay { get; private set; } = true;
 
         /// <summary>
         /// The level load of a Steam session game: always deterministic, never paused by the recorder,
@@ -128,6 +137,8 @@ namespace TABMultiplayer
             RecordTicks = Math.Max(RecordTicks, 216000); // 2 hours; the recording also ends when the level unloads
             if (DumpEvery <= 0 || DumpEvery < 150) DumpEvery = 150;
             ReplayInputs = "";
+            TestLatencyMs = 0; // never in a real game
+            TestLatencyUntilTick = 0;
             CameraWander = false;
         }
 
@@ -312,6 +323,9 @@ RestoreSaveOnStart =
                 if (values.TryGetValue("AutoSessionAddress", out var asa) && asa.Trim().Length > 0) config.AutoSessionAddress = asa.Trim();
                 config.AutoSessionPort = GetInt(values, "AutoSessionPort", 27750);
                 config.InputDelay = GetInt(values, "InputDelay", 4);
+                config.TestLatencyMs = GetInt(values, "TestLatencyMs", 0);
+                config.TestLatencyUntilTick = GetInt(values, "TestLatencyUntilTick", 0);
+                config.AdaptiveDelay = GetBool(values, "AdaptiveDelay", true);
                 if (values.TryGetValue("TraceEntity", out var te) && ulong.TryParse(te, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong teId))
                     config.TraceEntity = teId;
                 config.HasSequenceStepsLeft = config.SequenceStepsDone(modPath) < config.SequenceSteps.Length;

@@ -76,6 +76,10 @@ namespace TABMultiplayer.Determinism
                 InputCapture.Reset(_config.DeterministicMode ? _config.ReplayInputs : null);
 
                 // Milestone 5: network lockstep (NetMode = host / client / auto; auto = instance 1 hosts).
+                Net.Lockstep.TestLatencyMs = _config.TestLatencyMs;
+                Net.Lockstep.TestLatencyUntilTick = _config.TestLatencyUntilTick;
+                Net.Lockstep.AdaptiveDelay = _config.AdaptiveDelay;
+                if (_config.TestLatencyMs > 0) Log.Info("TestLatencyMs: every lockstep message waits " + _config.TestLatencyMs + " ms");
                 string netMode = _config.NetMode;
                 if (netMode == "auto") netMode = Instance.Id == 1 ? "host" : "client";
                 if (sessionGame)
