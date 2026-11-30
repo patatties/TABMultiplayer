@@ -12,6 +12,9 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| Claude | Change | **Save without exiting** ([SaveButton.cs](src/TABMultiplayer/UI/SaveButton.cs)): in a session the host's Esc menu has "Save (keep playing)". It saves at the end of a frame (between two ticks, like the game's own 20-minute backup) under the game's name; the host sees "Game saved as …", clients "The host saved the game as …". Tested with the new run-tests action `SaveTest` (opens the Esc menu and presses the button): sync identical for 1800 ticks after a save at tick 645, the save took 0.5 s; screenshots of the menu and both messages checked. | User's request. |
+| Claude | Decision | Only the **host** gets the Save button (clients see a message), at the bottom of the Esc menu. | The host continues the game later and sends the save to the others; one save file per game. |
+| Claude | Change | run-tests `Shot` and ui-check screenshots are DPI aware. With 150% display scaling they captured only the top-left two thirds of the window (no HUD, no messages). | Found while checking the save messages. |
 | Claude | Change | Lobby: after leaving a lobby (kicked, left, host closed it) the Find list searches again by itself and keeps the reason in front ("Left the lobby (kicked). 1 game(s) found."). Checked with ui-check screenshots. | to-do (phase B): the list was stale until Refresh. |
 | Claude | Change | **Load hang fixed** ([NetStatusOverlay.cs](src/TABMultiplayer/UI/NetStatusOverlay.cs), [PauseVote.cs](src/TABMultiplayer/Net/PauseVote.cs)): about 1 load in 7, one window stayed on the loading screen. The exception (now logged): `LoadLevel` builds the level GUI on the loading thread and failed with "Collection was modified" in `DXObject_ProjectClip.ChangeObjectBy`, because our network status overlay already added its text to that GUI from the main thread (Lockstep is active from the start of LoadLevel). The overlay and the in-game messages now wait until LoadLevel is done (`DeterminismTest.LevelReady`). Found with run-tests stack dumps on a load stall and logs kept per batch (`runs/_logs`). | to-do item. |
 | Claude | Change | **A frozen player is dropped** ([Lockstep.cs](src/TABMultiplayer/Net/Lockstep.cs)): when everyone waited 30 s (60 s while it is still loading) for one player whose input does not move, although its connection still answers, the host drops it and closes the link; that player sees "the host left" and continues alone. Tested with the new run-tests action `Freeze` (main thread hangs 75 s): dropped after 32 s, both windows went on. Normal sessions with orders: no false drops. | to-do item (phase A). Before, a hung game made everyone wait forever. |
@@ -43,7 +46,7 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 ## 2026-11-29
 
 | Who | Kind | What | Why |
-|---|---|---|---|
+| Claude | Change | run-tests `Shot` and ui-check screenshots are DPI aware. With 150% display scaling they captured only the top-left two thirds of the window (no HUD, no messages). | Found while checking the save messages. |
 | Claude | Change | **Camera desync fixed** ([RenderPosition.cs](src/TABMultiplayer/Determinism/RenderPosition.cs)). In multiplayer the render no longer sets `Position` for on-screen units; the clock already sets it for all units each tick. Camera-follow test: 4 runs, 6 of 6 pairs identical for 3600 ticks. | Root cause, found with the new `AngleWatch`: the render's Position update moves an on-screen unit to a new grid cell a frame earlier, so the order inside that cell's list differs between players. A Titan then picked a different zombie as its target (tie in the target search), which gave it a different angle. |
 | user | Decision | Next: an **in-game multiplayer screen** for setting up a game, in the spirit of AoE2 DE and C&C Generals. A server browser, Steam invites, LAN search, and connecting directly by IP and port. | Makes further testing easier for the user. |
 | user | Decision | **4 players right away** (not 2 first), and the host can start from a **save game as well as a new map**. | |
@@ -143,8 +146,8 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ## 2026-11-28
 
-| Who | Kind | What | Why |
-|---|---|---|---|
+| Claude | Decision | Only the **host** gets the Save button (clients see a message), at the bottom of the Esc menu. | The host continues the game later and sends the save to the others; one save file per game. |
+| Claude | Change | run-tests `Shot` and ui-check screenshots are DPI aware. With 150% display scaling they captured only the top-left two thirds of the window (no HUD, no messages). | Found while checking the save messages. |
 | Claude | Change | Milestone 4: player input is recorded where the UI hands it to the simulation, and replays bit-identically for 3600 ticks, with the camera still or moving (`ae51e6c`). | The base for sending input over the network. |
 | Claude | Decision | The simulation no longer depends on the camera: all cells are visible and every object counts as on screen. | Otherwise two players looking at different places drift apart. |
 | Claude | Change | Milestone 3: the simulation is deterministic, and runs stay bit-identical for 1800 ticks. This took a seeded random, an own clock, sorted entity lists, sequential physics, and DXPool off ([docs/milestone-2-determinism.md](docs/milestone-2-determinism.md)). | Lockstep is impossible without it. |

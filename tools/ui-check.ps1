@@ -28,9 +28,11 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace TabMpUi -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
 public struct RECT { public int L, T, R, B; }
 '@
+[TabMpUi.Win]::SetProcessDPIAware() | Out-Null # else a scaled display (150%) gives cropped screenshots
 
 # The mod writes instance[.iN].pid at start: "instance N" is the game process with that id.
 function Get-InstanceProcess([int]$n) {

@@ -4,11 +4,10 @@ Everything that is still to be done or fixed, most urgent first. Done items move
 [changelog-decisions.md](changelog-decisions.md) and are removed from this list. The full plan is in
 [docs/multiplayer-design.md](docs/multiplayer-design.md).
 
-Last updated: 2026-11-30 (restore desync fixed, release, Smart App Control).
+Last updated: 2026-11-30 (save without exiting; phase A started).
 
 ## Now: finish new-map games and saving
 
-- [ ] **Saving without exiting** (host), at a tick boundary so the save is consistent.
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 
 ## Next friend game (things to try for real)

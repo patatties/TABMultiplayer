@@ -19,7 +19,7 @@ param(
     # Comma-separated "<seconds>:<instance>:<action>", timed from the moment every instance's heartbeat
     # says Running. Actions: Space (post a Space key press to that window; does not reach a Steam-started
     # instance), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process), Close (close
-# that window normally; the game saves on exit).
+    # that window normally; the game saves on exit), SaveTest (host: Esc menu, Save), Shot, Freeze, UiTest, QueueTest.
     # Instance k is the k-th game process started in the batch.
     [string]$Actions = "",
     [string]$Save = "alphabeta12",
@@ -67,8 +67,10 @@ function Invoke-Actions([double]$sinceRunning) {
                 Add-Type -Namespace TabMpShot -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
 [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 public struct RECT { public int L, T, R, B; }
 '@ -ErrorAction SilentlyContinue
+                [TabMpShot.Win]::SetProcessDPIAware() | Out-Null # else a scaled display (150%) gives a cropped shot
                 $r = New-Object TabMpShot.Win+RECT
                 [TabMpShot.Win]::GetWindowRect($proc.MainWindowHandle, [ref]$r) | Out-Null
                 $bmp = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
@@ -89,6 +91,10 @@ public struct RECT { public int L, T, R, B; }
             "QueueTest" { # file trigger read by the mod (Determinism/UiTest.cs): train, then cancel via the queue icon
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "queuetest$suffix.trigger") ""
+            }
+            "SaveTest" { # file trigger read by the mod (UI/SaveButton.cs): host opens the Esc menu and presses Save
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "savetest$suffix.trigger") ""
             }
             "PauseKey" { # file trigger read by the mod (PauseVote); works for a Steam-started instance too
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }

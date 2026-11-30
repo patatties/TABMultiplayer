@@ -113,6 +113,7 @@ namespace TABMultiplayer.Net
                     case "SAVED": // PAUSE|SAVED|1|<save name>: the host saved (Save and Exit saves before it leaves)
                         _hostSave = p.Length > 3 ? p[3] : "";
                         Log.Info("PauseVote: the host saved the game as '" + _hostSave + "'");
+                        if (DeterministicClock.Ticks > 0 && !_ending) Show("The host saved the game as '" + _hostSave + "'.");
                         break;
                 }
             });
