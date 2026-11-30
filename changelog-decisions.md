@@ -12,6 +12,7 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| Claude | Change | Docs: README and [docs/steam-test.md](docs/steam-test.md) now describe new-map games, Save and Exit, and continuing a "Co-op …" save together. | to-do item. |
 | Claude | Change | After the host left, a client logged send errors (LogShipper still sent to the closed link). A link closed during the game is now removed; the client logs that it does not send. The "Entity added OUTSIDE the simulation" diagnostics were removed (done their job, and they ran stack traces inside the render lock); the duplicate-ID error stays. run-tests saves a stack dump of a window that hangs while loading. | Clean logs; a rare load hang (to-do). |
 | Claude | Change | "Host saved" message checked on a client: run-tests got the actions `Close` (close a window normally, so it saves) and `Shot` (screenshot into `runs`). With `-Actions "12:1:Close,14:2:Shot"` the client logs the save name and shows "The host saved as ... and left" at the bottom of the screen. | to-do item. |
 | user | Decision | No code signing for now: first make the mod work. | |

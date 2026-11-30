@@ -9,10 +9,9 @@ Last updated: 2026-11-30 (restore desync fixed, release, Smart App Control).
 ## Now: finish new-map games and saving
 
 - [ ] **A client hung once while loading a new map** (2026-11-30 16:38, not reproduced in 3 more runs): its main thread stopped during the minimap render (`GetMiniMapImage`), the host waited at tick 4. run-tests now saves a stack dump (`runsstackdump-*.txt`) when a window stays in Loading too long; look at it when it happens again.
-- [ ] **Birds draw unseeded random on the logic threads** (`CBird.StartFlight`, `PlayRavenCaw`; "Unseeded global random" with updatingLogic=True). Probably only presentation (sync tests stay identical); check that birds cannot affect the simulation.
+- [ ] **Birds draw unseeded random on the logic threads** (`CBird.StartFlight`, `PlayRavenCaw`; "Unseeded global random" with updatingLogic=True). Probably only presentation (sync tests stay identical); check that birds cannot affect the simulation. Findings: ravens (`Raven`, `CBird`) are real entities without `CLife`, so the state hash skips them and their flight differs per player. Seeding them would be worse (they draw on parallel logic threads, so the seeded sequence would shift differently per player). Open question: can a raven moving through `DXWorldGrid` cells change the order of other entities in a cell list (that order decided targets in the camera desync)?
 - [ ] **Saving without exiting** (host), at a tick boundary so the save is consistent.
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
-- [ ] **README / docs/install.md:** describe new-map games, saving and continuing.
 
 ## Next friend game (things to try for real)
 

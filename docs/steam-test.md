@@ -21,9 +21,20 @@ different accounts, so that part is what this test is for.
 
 1. Start the game from Steam. In the main menu: **Multiplayer** > **Host game**.
 2. **Steam lobby: Friends only** (or Public). Optional: a password. Leave "Who can join" on LAN / internet.
-3. **Create lobby**. Choose the save game in the list (the tests used `alphabeta12`; very old saves may not load).
+3. **Create lobby**. Then choose what to play:
+   - **A new map**: click **New map**, then the buttons next to it to pick the theme, the duration (80–150 days) and
+     how many infected. Every player builds the same map from the same seed; nothing has to be sent.
+   - **A save game**: pick it under "Or continue a save game". The save is sent to everyone before the start.
 4. **Invite Steam friends** and pick your friend.
 5. When everyone shows **ready**: **Start game**.
+
+### Saving and continuing later
+
+- A co-op game on a new map is called **"Co-op <date> <time>"** (for example `Co-op 2026-11-30 1530`).
+- The host ends the game with **Save and Exit** (Esc menu), as in a normal game. The guests then see
+  "The host saved as '…' and left" and can play on alone, but only the host's save counts.
+- To continue together: the host chooses **Host game** again and picks that save under "Or continue a save game".
+  The guests get the host's save, so it does not matter what they saved themselves.
 
 ## Guest (player 2, 3, 4)
 

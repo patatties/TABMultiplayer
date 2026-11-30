@@ -30,7 +30,11 @@ If your game is not in Steam's library: [install.ps1](install.ps1) takes `-GameD
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/patatties/TABMultiplayer/master/install.ps1))) -Uninstall
 ```
 
-Installing by hand instead: [docs/install.md](docs/install.md). How to play with friends: [docs/steam-test.md](docs/steam-test.md).
+Installing by hand instead: [docs/install.md](docs/install.md).
+
+**Playing:** Multiplayer > Host game > Create lobby, choose a **new map** (theme, duration, infected) or a **save game**,
+invite your Steam friends and start. End with **Save and Exit**; to continue together, the host picks that
+"Co-op <date> <time>" save next time. Step by step: [docs/steam-test.md](docs/steam-test.md).
 
 ---
 
