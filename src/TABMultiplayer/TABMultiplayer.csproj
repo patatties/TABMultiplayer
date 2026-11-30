@@ -48,6 +48,11 @@
     <Reference Include="Steamworks.NET"><HintPath>$(TabRefs)\steamworks.net.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
+  <!-- tools\deploy.ps1: other bytes for the same code, when Smart App Control blocked the previous build. -->
+  <ItemGroup Condition="'$(BuildNonce)' != ''">
+    <AssemblyMetadata Include="BuildNonce" Value="$(BuildNonce)" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="..\..\mod\ModInfos.json" Link="ModInfos.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

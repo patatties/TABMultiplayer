@@ -72,6 +72,9 @@ namespace TABMultiplayer
         /// <summary>Test: window 2 sees a completely different set of game options (Determinism.SettingsVariation).</summary>
         public bool TestDifferentSettingsInstance2 { get; private set; }
 
+        /// <summary>Test: this window saves into Saves.tests (not synced by Steam Cloud) instead of Saves. Read at game start.</summary>
+        public bool TestSaveFolder { get; private set; }
+
         /// <summary>Test: guard (almost) every game method against endless recursion (Determinism.StackGuard.ApplyWide).</summary>
         public bool TestStackGuardWide { get; private set; }
 
@@ -294,6 +297,7 @@ RestoreSaveOnStart =
                 config.EnforceGrassQuality = GetBool(values, "EnforceGrassQuality", true);
                 config.TestDifferentSettingsInstance2 = GetBool(values, "TestDifferentSettingsInstance2", false);
                 config.TestStackGuardWide = GetBool(values, "TestStackGuardWide", false);
+                config.TestSaveFolder = GetBool(values, "TestSaveFolder", false);
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);
                 config.ProbeTicks = GetInt(values, "ProbeTicks", 60);

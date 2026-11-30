@@ -12,8 +12,17 @@ namespace TABMultiplayer.Determinism
         public static string SavesFolder => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games", "They Are Billions", "Saves");
 
-        /// <summary>Save folder of this instance: Saves for instance 1, Saves.i2 for instance 2, ...</summary>
-        public static string InstanceSavesFolder => SavesFolder + Instance.FileSuffix;
+        /// <summary>
+        /// Test windows (TestSaveFolder in the ini, set at game start): saves go to Saves.tests instead of Saves. Steam Cloud
+        /// syncs Saves, and test saves there caused cloud conflicts that block the next game start.
+        /// </summary>
+        public static bool UseTestFolder { get; set; }
+
+        /// <summary>Added to the game's save folder name: ".tests" for test windows, then ".i2", ".i3", ... for instances 2+.</summary>
+        public static string FolderSuffix => (UseTestFolder ? ".tests" : "") + Instance.FileSuffix;
+
+        /// <summary>Save folder of this instance: Saves for instance 1, Saves.i2 for instance 2, ... (Saves.tests[.iN] in tests)</summary>
+        public static string InstanceSavesFolder => SavesFolder + FolderSuffix;
 
         public static void RestoreIfConfigured(string modPath, Config config)
         {

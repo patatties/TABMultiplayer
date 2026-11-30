@@ -21,6 +21,8 @@ New-Item -ItemType Directory -Force $OutDir | Out-Null
 
 function Get-GameProcesses { @(Get-Process TheyAreBillions -ErrorAction SilentlyContinue | Sort-Object StartTime) }
 if ((Get-GameProcesses).Count -gt 0) { throw "The game is already running. Close it first." }
+. (Join-Path $PSScriptRoot "dll-check.ps1")
+Assert-ModDllLoads $GameDir
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace TabMpUi -Name Win -MemberDefinition @'
@@ -70,7 +72,7 @@ function Save-Shot($proc, [string]$name) {
 Copy-Item $ini $backup -Force
 try {
     $lines = [Collections.Generic.List[string]](Get-Content $backup)
-    $set = [ordered]@{ AutoRun = ""; ModeSequence = ""; NetMode = "off"; AutoSession = "off"; SteamHost = "" }
+    $set = [ordered]@{ AutoRun = ""; ModeSequence = ""; NetMode = "off"; AutoSession = "off"; SteamHost = ""; TestSaveFolder = "true" }
     foreach ($key in $set.Keys) {
         $line = "$key = $($set[$key])"
         $i = $lines.FindIndex([Predicate[string]] { param($l) $l -match "^\s*$key\s*=" })

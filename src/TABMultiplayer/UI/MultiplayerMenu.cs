@@ -425,15 +425,17 @@ namespace TABMultiplayer.UI
             y += U * 28f;
             _saveText = Label(c, 0, y, half, "");
             // Host: a new random map (theme, duration, infected; each button cycles) or a save game from the list.
-            float mapY = y + U * 26f, bw = half / 4f - U * 4f;
-            _newMapButton = Button(c, 0, mapY, bw, "New map", () => Session.SetNewMap(Session.MapSettings));
-            _themeButton = Button(c, (bw + U * 5f), mapY, bw, "", () => ChangeMap(m =>
+            // Widths follow the longest text: "New map ✓", "Desolate Wasteland >", "150 days >", "Infected: nightmare >".
+            float mapY = y + U * 26f, gap = U * 5f, inner = half - gap * 3f;
+            float wNew = inner * 0.19f, wTheme = inner * 0.33f, wDur = inner * 0.18f, wInf = inner * 0.30f;
+            _newMapButton = Button(c, 0, mapY, wNew, "New map", () => Session.SetNewMap(Session.MapSettings));
+            _themeButton = Button(c, wNew + gap, mapY, wTheme, "", () => ChangeMap(m =>
             {
                 List<ZXMapThemeType> themes = NewMapGame.Themes();
                 m.Theme = themes[(themes.IndexOf(m.Theme) + 1) % themes.Count];
             }));
-            _durationButton = Button(c, (bw + U * 5f) * 2, mapY, bw, "", () => ChangeMap(m => m.Duration = (m.Duration + 1) % NewMapGame.Durations.Length));
-            _infectedButton = Button(c, (bw + U * 5f) * 3, mapY, bw, "", () => ChangeMap(m => m.Infected = (m.Infected + 1) % NewMapGame.InfectedLevels.Length));
+            _durationButton = Button(c, wNew + wTheme + gap * 2f, mapY, wDur, "", () => ChangeMap(m => m.Duration = (m.Duration + 1) % NewMapGame.Durations.Length));
+            _infectedButton = Button(c, wNew + wTheme + wDur + gap * 3f, mapY, wInf, "", () => ChangeMap(m => m.Infected = (m.Infected + 1) % NewMapGame.InfectedLevels.Length));
             float listTop = mapY + U * 28f, listH = panel.Height - listTop - U * 45f;
             _saves = List(c, 0, listTop, half, listH, ("Or continue a save game", 100f));
             _saves.SelectedItemChanged += _ =>

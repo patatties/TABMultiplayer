@@ -25,13 +25,12 @@ function Get-GameProcesses { @(Get-Process TheyAreBillions -ErrorAction Silently
 function Write-Step([string]$msg) { Write-Host ("{0:HH:mm:ss} {1}" -f (Get-Date), $msg) }
 
 if ((Get-GameProcesses).Count -gt 0) { throw "The game is already running. Close it first." }
-$saves = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "My Games\They Are Billions\Saves"
-if (-not (Test-Path (Join-Path $saves "$Save.zxsav"))) { throw "Savegame '$Save' not found in $saves" }
+$pinned = Join-Path $mod "pinned-saves"
+if (-not $Menu -and -not (Test-Path (Join-Path $pinned "$Save.zxsav"))) { throw "Savegame '$Save' not found in $pinned (RestoreSaveOnStart copies it from there)" }
 
-if (-not $NoBuild) {
-    dotnet build (Join-Path $root "src\TABMultiplayer") -c Release -p:DeployToGame=true -v q -nologo
-    if ($LASTEXITCODE -ne 0) { throw "Build failed" }
-}
+if (-not $NoBuild) { & (Join-Path $PSScriptRoot "deploy.ps1") -GameDir $GameDir }
+. (Join-Path $PSScriptRoot "dll-check.ps1")
+Assert-ModDllLoads $GameDir
 
 # ---- play settings (the original ini is restored at the end) ----
 if (Test-Path $backup) { Write-Step "Found an old $backup (previous run did not finish); keeping it as the original" }
@@ -44,6 +43,7 @@ $settings = [ordered]@{
     # plus inputs.csv with every order. compare-runs.ps1 runs on both recordings when the windows are closed.
     RecordTicks = "216000"; DumpEvery = "150"
     PauseWhenDone = "false"; SteamHost = ""
+    TestSaveFolder = "true" # saves in Saves.tests[.iN], out of Steam Cloud
 }
 if ($Menu) { $settings.NetMode = "off"; $settings.AutoRun = ""; $settings.AutoRunPlay = "false" }
 $started = Get-Date

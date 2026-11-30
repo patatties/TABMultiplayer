@@ -181,6 +181,10 @@ namespace TABMultiplayer.Determinism
             Interlocked.Exchange(ref SceneCalls, 0);
             Interlocked.Exchange(ref BehaviourCalls, 0);
             Interlocked.Exchange(ref BehaviourCallsOffTick, 0);
+            Interlocked.Exchange(ref _unseededStackBudget, 3000);
+            Interlocked.Exchange(ref _addedOffSimLogBudget, 40);
+            Interlocked.Exchange(ref EntitiesAddedOffSim, 0);
+            lock (UnseededCallers) UnseededCallers.Clear();
         }
 
         /// <summary>True while simulation code runs in deterministic mode (logic tick, physics step or level load).</summary>
@@ -258,7 +262,11 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static bool Prefix(ref DXRandom __result)
             {
-                if (!OnLogicTick) return true;
+                if (!OnLogicTick)
+                {
+                    if (Enabled && DXGame.IsIADeterministic) NoteUnseeded("global random");
+                    return true;
+                }
                 RandomCalls++;
                 Trace("global");
                 __result = _random;
@@ -304,7 +312,7 @@ namespace TABMultiplayer.Determinism
             }
         }
 
-        private static string CallerName()
+        private static string CallerName(int depth = 4)
         {
             var sb = new StringBuilder();
             int n = 0;
@@ -314,9 +322,54 @@ namespace TABMultiplayer.Determinism
                 if (t == null || t.DeclaringType == typeof(SimRandom) || t == typeof(SimRandom) || t.Namespace == "HarmonyLib") continue;
                 if (n > 0) sb.Append(" <- ");
                 sb.Append(t.FullName).Append('.').Append(f.GetMethod().Name);
-                if (++n == 4) break;
+                if (++n == depth) break;
             }
             return sb.ToString();
+        }
+
+        // Diagnostics: an entity that joins the game (DXGame.AddEntityToList) outside the simulation scope in a
+        // deterministic game got its ID (and maybe its template and position) from unseeded code. Hunting the restore
+        // desync of 2026-11-30: a few zombies at tick 1 had different IDs, templates and positions per player.
+        public static long EntitiesAddedOffSim;
+        private static int _addedOffSimLogBudget = 40;
+
+        [HarmonyPatch(typeof(DXGame), "AddEntityToList")]
+        private static class AddEntityPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(DXEntity entity)
+            {
+                if (!Enabled || !DXGame.IsIADeterministic || OnLogicTick || entity == null) return;
+                Interlocked.Increment(ref EntitiesAddedOffSim);
+                if (_addedOffSimLogBudget <= 0) return;
+                string what = (entity.Template?.Name ?? entity.GetType().Name) + " <- " + CallerName(10);
+                lock (UnseededCallers)
+                {
+                    if (!UnseededCallers.Add("added: " + what)) return;
+                    _addedOffSimLogBudget--;
+                }
+                Log.Info("Entity added OUTSIDE the simulation (thread " + Thread.CurrentThread.ManagedThreadId + ", tick "
+                         + (DeterminismTest.CurrentRecorder?.Tick ?? -1) + ", #" + entity.ID + " at " + entity.Position + "): " + what);
+            }
+        }
+
+        // Diagnostics: unseeded IDs / global random in a deterministic game, with their callers (distinct, logged once).
+        // Presentation code does this every frame, so only the first draws after a level load get a stack trace.
+        public static long UnseededCalls;
+        private static int _unseededStackBudget = 3000;
+        private static readonly HashSet<string> UnseededCallers = new HashSet<string>();
+
+        private static void NoteUnseeded(string kind)
+        {
+            Interlocked.Increment(ref UnseededCalls);
+            if (Interlocked.Decrement(ref _unseededStackBudget) < 0) return;
+            string caller = kind + ": " + CallerName(8);
+            lock (UnseededCallers)
+            {
+                if (UnseededCallers.Count < 40 && UnseededCallers.Add(caller))
+                    Log.Info("Unseeded " + kind + " in a deterministic game (thread " + Thread.CurrentThread.ManagedThreadId
+                             + ", updatingLogic=" + UpdatingGameLogic() + ", tick " + (DeterminismTest.CurrentRecorder?.Tick ?? -1) + "): " + caller);
+            }
         }
 
         [HarmonyPatch(typeof(DXGuid), nameof(DXGuid.New))]
@@ -326,7 +379,12 @@ namespace TABMultiplayer.Determinism
             private static bool Prefix(ref ulong __result)
             {
                 StackGuard.Check();
-                if (!OnLogicTick) return true;
+                if (!OnLogicTick)
+                {
+                    // An unseeded ID in a deterministic game: harmless for presentation objects, a desync for entities.
+                    if (Enabled && DXGame.IsIADeterministic) NoteUnseeded("ID");
+                    return true;
+                }
                 IdCalls++;
                 Trace("id");
                 ulong id;

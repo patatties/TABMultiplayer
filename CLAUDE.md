@@ -35,13 +35,16 @@ The user talks to you in Dutch. Answer in Dutch.
 ## Useful commands
 
 ```powershell
-dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + deploy to <game>\Mods\TABMultiplayer
+.\tools\deploy.ps1                                                  # build + deploy + Smart App Control check (rebuilds if blocked)
+dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + deploy without the check
 .\tools\run-tests.ps1 -Runs 1 -Parallel 2 -Extra "AutoSession=auto;AutoSessionPlayers=2;AutoSessionSave=newmap:1,0,2;NetMode=off;ReplayInputs=;RecordTicks=900"
 .\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also N:1:UiTest
 .\tools\release.ps1
 ```
 
-- `-Save "<name>"` needs a copy of that save in `<game>\Mods\TABMultiplayer\pinned-saves`.
+- `-Save "<name>"` needs a copy of that save in `<game>\Mods\TABMultiplayer\pinned-saves`. For new-map tests use `-Save newmap` with `RestoreSaveOnStart=` in `-Extra`.
+- Test windows save into `Documents\My Games\They Are Billions\Saves.tests[.iN]` (`TestSaveFolder`), never into the Steam Cloud folder `Saves`.
+- Smart App Control can block a fresh mod DLL: the game then runs without the mod and our log stays empty. Deploy with `tools\deploy.ps1`.
 - With `TestDifferentSettingsInstance2=true`, the watchdog's key nudges can move window 2's camera, so a black view in window 2 is expected.
 - ui-check.ps1 `uicmds` include `newmap theme,dur,inf` and `maptheme`.
 - Logs: `<game>\Mods\TABMultiplayer\TABMultiplayer.log` and `Documents\My Games\They Are Billions\ZXLog.txt`.

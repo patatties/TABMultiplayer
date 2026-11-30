@@ -22,7 +22,7 @@ param(
     # Instance k is the k-th game process started in the batch.
     [string]$Actions = "",
     [string]$Save = "alphabeta12",
-    [string]$Replay = "F:\SteamLibrary\steamapps\common\They Are Billions\Mods\TABMultiplayer\runs\_recording-3\20261129-000754-MP-_New_Level_\inputs.csv",
+    [string]$Replay = "",
     # Extra ini settings for this run, e.g. "AutoSession=auto;NetMode=off;TestCameraFollowSelection=true"
     [string]$Extra = ""
 )
@@ -212,6 +212,8 @@ function Start-GameInstance([int]$expected) {
 }
 
 if ((Get-GameProcesses).Count -gt 0) { throw "The game is already running. Close it first." }
+. (Join-Path $PSScriptRoot "dll-check.ps1")
+Assert-ModDllLoads $GameDir # a build blocked by Smart App Control would only show up as a timeout
 
 # ---- test settings for this run (the player's ini is restored at the end) ----
 $iniPath = Join-Path $mod "TABMultiplayer.ini"
@@ -236,6 +238,7 @@ $testSettings = [ordered]@{
     DeterministicMode = "true"; RecordTicks = "3600"; DumpEvery = "30"; PauseWhenDone = "true"
     ModeSequence = ((1..$Runs | ForEach-Object { "MP" }) -join ","); RestoreSaveOnStart = $Save; AutoRun = $Save
     ReplayInputs = $Replay; NetMode = "auto"; NetPlayers = [string]$Parallel; AutoSession = "off"; AutoUpdate = "false"
+    TestSaveFolder = "true" # saves in Saves.tests[.iN]: Steam Cloud syncs Saves, and test saves there caused cloud conflicts
 }
 foreach ($pair in ($Extra -split ";" | Where-Object { $_.Trim() })) { $k, $v = $pair -split "=", 2; $testSettings[$k.Trim()] = $v.Trim() }
 $iniLines = [Collections.Generic.List[string]](Get-Content $iniBackup)

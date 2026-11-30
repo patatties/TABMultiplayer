@@ -20,8 +20,9 @@ try {
     $branch = git rev-parse --abbrev-ref HEAD
     if ((git rev-parse HEAD) -ne (git rev-parse "origin/$branch")) { throw "HEAD is not pushed to origin/$branch. Push first." }
 
-    dotnet build (Join-Path $root "src\TABMultiplayer") -c Release -p:DeployToGame=true -v q -nologo
-    if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+    # Builds, installs into your game, and rebuilds (other BuildNonce) until Smart App Control accepts the DLL: a
+    # blocked DLL would not load for friends with Smart App Control on either.
+    & (Join-Path $PSScriptRoot "deploy.ps1")
 
     $built = Join-Path $root "build\Mods\TABMultiplayer"
     $stage = Join-Path $root "build\release\TABMultiplayer"

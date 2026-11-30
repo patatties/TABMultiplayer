@@ -51,7 +51,7 @@ namespace TABMultiplayer.Net
             }
 
             public string Describe() =>
-                ThemeName(Theme) + " · " + Durations[Duration].Label + " · infected: " + InfectedLevels[Infected].Label;
+                ThemeName(Theme) + ", " + Durations[Duration].Label + ", infected " + InfectedLevels[Infected].Label;
         }
 
         // The game's own choices (NewSurvivalGame): game duration factor and infected population factor.
@@ -74,10 +74,14 @@ namespace TABMultiplayer.Net
             }
         }
 
+        /// <summary>The theme's name without a leading "The " ("Peaceful Lowlands"), so it fits on a lobby button.</summary>
         public static string ThemeName(ZXMapThemeType theme)
         {
-            try { return ZXMapTheme.get_AllThemes().TryGetValue(theme, out ZXMapTheme t) ? t.Name : theme.ToString(); }
-            catch { return theme.ToString(); }
+            string name;
+            try { name = ZXMapTheme.get_AllThemes().TryGetValue(theme, out ZXMapTheme t) ? t.Name : theme.ToString(); }
+            catch { name = theme.ToString(); }
+            name = (name ?? "").Trim();
+            return name.StartsWith("The ", StringComparison.OrdinalIgnoreCase) ? name.Substring(4) : name;
         }
 
         /// <summary>Host, at the start: a fresh seed and a name the host can find back in the save list.</summary>

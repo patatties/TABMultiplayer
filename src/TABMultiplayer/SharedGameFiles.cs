@@ -39,7 +39,7 @@ namespace TABMultiplayer
             private static void Postfix(ref string __result)
             {
                 if (__result == null) return;
-                string folder = __result.TrimEnd('\\', '/') + Instance.FileSuffix;
+                string folder = __result.TrimEnd('\\', '/') + Determinism.SaveRestorer.FolderSuffix;
                 // Steam co-op client: the host's save is kept apart, so it never overwrites a save of the friend's own.
                 if (Net.Session.UseSessionSaveFolder) folder = Path.Combine(folder, Net.Session.SessionSaveFolderName);
                 if (folder == __result) return;
