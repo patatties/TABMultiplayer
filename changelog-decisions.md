@@ -12,6 +12,8 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| Claude | Change | Second development PC set up following [docs/new-pc-setup.md](docs/new-pc-setup.md): tools (gh, ilspycmd added; .NET SDK 11), `TAB_GAMEDIR`, `C:\Mods` (loader hash OK, refs, decompiles, exe backup), dev build deployed. Loader and mod 0.1.0 were already installed, so `install.ps1` was skipped. No Steam Cloud conflict on this PC. | Development moves to this PC. |
+| user | Decision | On the new PC: deploy the dev build and set the player's ini to `RecordTicks = 0`. It still had the mod's generated default (`RecordTicks = 1800`, `PauseWhenDone = true`). | That default records and then pauses every solo game after one minute. Added to to-do.md for all players. |
 | user | Decision | Continue development on another PC: all projects come from GitHub, and Claude's working rules move from local memory into [CLAUDE.md](CLAUDE.md). | Local Claude sessions and memory don't move with git; CLAUDE.md is read automatically on every PC. |
 
 ## 2026-11-29
