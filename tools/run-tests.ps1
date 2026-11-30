@@ -19,7 +19,7 @@ param(
     # Comma-separated "<seconds>:<instance>:<action>", timed from the moment every instance's heartbeat
     # says Running. Actions: Space (post a Space key press to that window; does not reach a Steam-started
     # instance), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process), Close (close
-    # that window normally; the game saves on exit), SaveTest (host: Esc menu, Save), Shot, Freeze, UiTest, QueueTest.
+    # that window normally; the game saves on exit), SaveTest (host: Esc menu, Save), ChatTest, Shot, Freeze, UiTest, QueueTest.
     # Instance k is the k-th game process started in the batch.
     [string]$Actions = "",
     [string]$Save = "alphabeta12",
@@ -91,6 +91,10 @@ public struct RECT { public int L, T, R, B; }
             "QueueTest" { # file trigger read by the mod (Determinism/UiTest.cs): train, then cancel via the queue icon
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "queuetest$suffix.trigger") ""
+            }
+            "ChatTest" { # file trigger read by the mod (UI/InGameChat.cs): Enter, type a line, Enter
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "chattest$suffix.trigger") ""
             }
             "SaveTest" { # file trigger read by the mod (UI/SaveButton.cs): host opens the Esc menu and presses Save
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }

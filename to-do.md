@@ -22,6 +22,7 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 - [ ] **Save (keep playing)** in the host's Esc menu, then continue that save later.
 - [ ] **Adaptive input delay** over the internet: the status line shows "delay … ms" when the ping needs more than 133 ms. Does the game stay at full speed, and do orders feel OK?
 - [ ] **Catch-up** with a slower PC: the log line "DeterministicClock: N catch-up ticks" shows it working. Does the game stay at full speed for everyone?
+- [ ] **Chat in the game:** Enter opens a line, Enter sends. Readable? (Enter no longer jumps to the Command Center in multiplayer.)
 - [ ] **Build check:** one player on an older mod version must see "Different mod version" (step 7 of [docs/steam-test.md](docs/steam-test.md)).
 
 ## Playability over the internet (phase A)
@@ -55,8 +56,9 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 
 ## Extras (phase E)
 
+- [ ] Chat: team channel (now one channel for all players; teams only matter in versus).
+
 - [ ] Map ping (Alt+click), plus "Blue's colony is under attack" alerts.
-- [ ] Chat in the game, with team and "all" channels.
 - [ ] Replays: save the recorded input as a replay file.
 - [ ] Spectator mode, also for eliminated players.
 - [ ] Bots for testing: random input from 4 instances, as a determinism fuzz test.

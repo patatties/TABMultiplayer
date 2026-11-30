@@ -81,6 +81,9 @@ namespace TABMultiplayer.UI
             }
         }
 
+        /// <summary>Test hook: one key as if typed.</summary>
+        internal bool Type(DXKeys key) => OnKey(Object, key);
+
         private bool OnKey(DXObject o, DXKeys key)
         {
             if (Focused != this || !Object.Visible) return false;
