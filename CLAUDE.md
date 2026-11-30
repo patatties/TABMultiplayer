@@ -44,6 +44,8 @@ dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + depl
 
 - `-Save "<name>"` needs a copy of that save in `<game>\Mods\TABMultiplayer\pinned-saves`. For new-map tests use `-Save newmap` with `RestoreSaveOnStart=` in `-Extra`.
 - Test windows save into `Documents\My Games\They Are Billions\Saves.tests[.iN]` (`TestSaveFolder`), never into the Steam Cloud folder `Saves`.
+- QueueTest needs a save with a building that trains (`-Save alphabeta12`, `AutoSessionSave=alphabeta12`); on a new map it reports FAIL.
+- Logs of every batch are kept in `<game>ModsTABMultiplayeruns_logs`; a window stuck in Loading gets a stack dump in `runs`.
 - Smart App Control can block a fresh mod DLL: the game then runs without the mod and our log stays empty. Deploy with `tools\deploy.ps1`.
 - With `TestDifferentSettingsInstance2=true`, the watchdog's key nudges can move window 2's camera, so a black view in window 2 is expected.
 - ui-check.ps1 `uicmds` include `newmap theme,dur,inf` and `maptheme`.
