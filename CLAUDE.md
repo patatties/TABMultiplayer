@@ -38,7 +38,7 @@ The user talks to you in Dutch. Answer in Dutch.
 .\tools\deploy.ps1                                                  # build + deploy + Smart App Control check (rebuilds if blocked)
 dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + deploy without the check
 .\tools\run-tests.ps1 -Runs 1 -Parallel 2 -Extra "AutoSession=auto;AutoSessionPlayers=2;AutoSessionSave=newmap:1,0,2;NetMode=off;ReplayInputs=;RecordTicks=900"
-.\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also N:1:UiTest
+.\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also UiTest, Close, Shot, Freeze, Kill, PauseKey
 .\tools\release.ps1
 ```
 
