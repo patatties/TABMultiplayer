@@ -12,6 +12,7 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| Claude | Change | "Host saved" message checked on a client: run-tests got the actions `Close` (close a window normally, so it saves) and `Shot` (screenshot into `runs`). With `-Actions "12:1:Close,14:2:Shot"` the client logs the save name and shows "The host saved as ... and left" at the bottom of the screen. | to-do item. |
 | user | Decision | No code signing for now: first make the mod work. | |
 | Claude | Change | Lobby: the new-map description is split over two lines ("New map: <theme>", then duration and infected; clients see the second line where the host has the buttons). Checked with screenshots of host and client. | Long combinations were cut off. |
 | user | Decision | **Assume Smart App Control is off** for players for now. Signing the DLL (advice: Certum Open Source certificate) moves to "Before a public release" in to-do.md. | Fine for friends; a public release must not give antivirus-like warnings. |

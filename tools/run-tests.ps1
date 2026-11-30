@@ -18,7 +18,8 @@ param(
     [int]$RunTimeoutSec = 420,
     # Comma-separated "<seconds>:<instance>:<action>", timed from the moment every instance's heartbeat
     # says Running. Actions: Space (post a Space key press to that window; does not reach a Steam-started
-    # instance), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process).
+    # instance), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process), Close (close
+# that window normally; the game saves on exit).
     # Instance k is the k-th game process started in the batch.
     [string]$Actions = "",
     [string]$Save = "alphabeta12",
@@ -60,6 +61,23 @@ function Invoke-Actions([double]$sinceRunning) {
                 [TabMp.Native]::PostMessage($proc.MainWindowHandle, 0x0101, [IntPtr]0x20, [IntPtr]0xC0390001L) | Out-Null # WM_KEYUP
             }
             "Kill" { $proc.Kill() }
+            "Close" { $proc.CloseMainWindow() | Out-Null } # a normal exit: the game saves first (host: "host saved" message)
+            "Shot" { # screenshot of that window into runs\shot-<instance>-<seconds>.png
+                Add-Type -AssemblyName System.Drawing
+                Add-Type -Namespace TabMpShot -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+public struct RECT { public int L, T, R, B; }
+'@ -ErrorAction SilentlyContinue
+                $r = New-Object TabMpShot.Win+RECT
+                [TabMpShot.Win]::GetWindowRect($proc.MainWindowHandle, [ref]$r) | Out-Null
+                $bmp = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+                $g = [Drawing.Graphics]::FromImage($bmp); $hdc = $g.GetHdc()
+                [TabMpShot.Win]::PrintWindow($proc.MainWindowHandle, $hdc, 2) | Out-Null
+                $g.ReleaseHdc($hdc); $g.Dispose()
+                New-Item -ItemType Directory -Force $runsDir | Out-Null
+                $bmp.Save((Join-Path $runsDir ("shot-{0}-{1}.png" -f $a.Instance, $a.At))); $bmp.Dispose()
+            }
             "UiTest" { # file trigger read by the mod (Determinism/UiTest.cs): checks the local command UI
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "uitest$suffix.trigger") ""
