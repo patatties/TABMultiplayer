@@ -38,6 +38,12 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 
 ## Every player their own colony (phase C)
 
+- [ ] **Decisions needed from the user before phase C starts** (Claude, 2026-12-01):
+  - Is phase C worth it now, or should the shared colony stay the main mode for the friend games?
+  - Economy per player: fully separate (own wood, workers, energy, research) or a shared pool with separate armies only?
+  - Research: per player or shared?
+  - Start: does every player get their own Command Center (the map generator makes one), or do they share one with separate armies?
+  - Saves: our owner table must be saved next to the save file (a sidecar file); OK?
 - [ ] Ownership layer: an owner per entity (our own table by entity ID).
 - [ ] An economy per player, plus sending resources to allies (gifting). User's decision.
 - [ ] Select and command only your own units; allied units can be inspected.
