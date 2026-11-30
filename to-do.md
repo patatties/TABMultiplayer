@@ -8,10 +8,6 @@ Last updated: 2026-11-30 (restore desync fixed, release, Smart App Control).
 
 ## Now: finish new-map games and saving
 
-- [ ] **Smart App Control blocks most new builds** (Windows 11, this PC). The game then starts without the mod (ZXLog: "An Application Control policy has blocked this file"). At first about one build in three was blocked; from 15:00 on every build was, also after retries. `tools/deploy.ps1` rebuilds with another `BuildNonce` until a build loads, and the test scripts and `release.ps1` refuse a blocked DLL.
-  - At 15:10 it blocked every unknown unsigned DLL: also the current release (build 36F035EC2554) and a fresh one-line test DLL, while known DLLs (0Harmony, Steamworks.NET) loaded. So it is not our code; it judges files by reputation, and earlier in the day it let new builds through. **Friends with Smart App Control on can probably not load the mod.**
-  - Options: sign the DLL with a real code-signing certificate (costs money); ask players to turn Smart App Control off (it cannot be turned back on without reinstalling Windows, so not a good ask); or find what triggers it.
-  - Smart App Control is a system setting: never change it without the user.
 - [ ] **Lobby: the new-map description is still cut off** for long combinations ("New map: Peaceful Lowlands, 150 days, infected medi"). The buttons are fine now (text over two lines). Clients only see the description, so it matters for them: shorten it or give it two lines.
 - [ ] **Check the "host saved" message on a client.** When the host saves, it now sends the save name (seen in the host log); when the host then leaves, the client should show "The host saved as ... and left". Not yet seen on a client: in tests both windows close at the same time. Try it in the next friend game, or add a test trigger.
 - [ ] **Saving without exiting** (host), at a tick boundary so the save is consistent.
@@ -76,3 +72,10 @@ Last updated: 2026-11-30 (restore desync fixed, release, Smart App Control).
 ## Housekeeping
 
 - [ ] Keep this list current: add every new problem or wish, and remove what is done (it then goes to the changelog).
+
+## Before a public release (beyond friends)
+
+- [ ] **Sign the mod DLL** so Windows Smart App Control does not block it. For now we assume players have Smart App Control off (user, 2026-11-30). This PC has it on: it blocks unknown unsigned DLLs, also our releases (seen 2026-11-30). `tools/deploy.ps1` rebuilds until a build is accepted, and the test scripts and `release.ps1` refuse a blocked DLL.
+  - Advice: Certum "Open Source Code Signing" (about €30–70/year, for individuals, identity check once, cloud signing via SimplySign); signing then goes into `release.ps1`. Alternatives: SignPath Foundation (free for open source, builds via GitHub Actions), a normal OV certificate (€200–400/year). Check prices and conditions first.
+  - Signing does not cover TABModLoader (someone else's exe).
+  - Never load the DLL in a way that bypasses the check (e.g. from memory): that is evading a security feature.
