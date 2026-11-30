@@ -31,7 +31,6 @@ Last updated: 2026-11-30 (restore desync fixed, release, Smart App Control).
 
 ## Lobby (phase B, remaining)
 
-- [ ] A **kicked player's LAN list** is stale until Refresh.
 - [ ] Rich presence ("In lobby 2/4"), a start countdown, and a map preview.
 - [ ] Lobby settings: difficulty, map size, game speed (now only theme, duration and infected).
 - [ ] Locked map themes: the host only sees its unlocked themes. Decide whether that is right for clients.

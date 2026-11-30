@@ -53,6 +53,7 @@ namespace TABMultiplayer.UI
         private static DXTextObject _findStatus;
         private static TextField _ipField, _portField, _joinPasswordField;
         private static bool _searching;
+        private static string _statusBeforeSearch = ""; // e.g. why we left the lobby, kept in front of the search result
 
         // Host
         private static TextField _nameField, _hostPortField, _hostPasswordField;
@@ -316,7 +317,8 @@ namespace TABMultiplayer.UI
             }
             _games.Update();
             if (_found.Count > 0) _games.SelectedIndex = 0;
-            _findStatus.Text = _found.Count == 0 ? "No games found. Host one, or connect by IP address." : _found.Count + " game(s) found.";
+            _findStatus.Text = _statusBeforeSearch + (_found.Count == 0 ? "No games found. Host one, or connect by IP address." : _found.Count + " game(s) found.");
+            _statusBeforeSearch = "";
         }
 
         private static void JoinSelected()
@@ -619,6 +621,12 @@ namespace TABMultiplayer.UI
                 {
                     Close(leave: false); // the game is loading
                     return;
+                }
+                // Back from a lobby (kicked, left, or the host closed it): the Find list still showed the old lobbies.
+                if (Session.Current == Session.Phase.Idle && previous == Session.Phase.Lobby)
+                {
+                    _statusBeforeSearch = string.IsNullOrEmpty(Session.Status) ? "" : Session.Status.TrimEnd('.') + ". ";
+                    Search();
                 }
                 SetText(_scopeButton, _hostOnNetwork ? "LAN / internet" : "This PC only");
                 SetText(_steamButton, !SteamNet.Ready ? "Steam not available" : _steamKind == SteamNet.LobbyKind.Off ? "Off" : _steamKind == SteamNet.LobbyKind.Public ? "Public (anyone can find it)" : "Friends only");
