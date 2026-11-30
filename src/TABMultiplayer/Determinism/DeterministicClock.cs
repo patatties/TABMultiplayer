@@ -67,6 +67,7 @@ namespace TABMultiplayer.Determinism
             _seed = seed;
             _prepared = false;
             _backlogMs = 0;
+            CatchUpTicks = 0; _catchUpLogged = 0;
             _lastFrameMs = RealTime.Elapsed.TotalMilliseconds;
             Interlocked.Exchange(ref Ticks, 0);
         }
@@ -320,6 +321,99 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+
+        // ---------------- catch-up ----------------
+
+        /// <summary>ini CatchUp (default on): run extra ticks in a frame when this PC falls behind real time.</summary>
+        public static bool CatchUp = true;
+
+        /// <summary>Test only (ini TestSlowFramesInstance2Ms): instance 2 sleeps this long in every frame.</summary>
+        public static int TestSlowFramesMs;
+
+        /// <summary>True while a catch-up frame runs (a frame without drawing).</summary>
+        public static bool HeadlessFrame { get; private set; }
+
+        public static long CatchUpTicks;
+        private const int MaxExtraTicksPerFrame = 2;
+        private static readonly Stopwatch CatchUpLog = Stopwatch.StartNew();
+        private static long _catchUpLogged;
+
+        private static readonly Action<DXGame> StartFrameCall =
+            AccessTools.MethodDelegate<Action<DXGame>>(AccessTools.Method(typeof(DXGame), "StartFrame"));
+        private static readonly Action<DXGame> SetCameraCall =
+            AccessTools.MethodDelegate<Action<DXGame>>(AccessTools.Method(typeof(DXGame), "SetCamera"));
+        private static readonly Action<DXGame> FinishFrameCall =
+            AccessTools.MethodDelegate<Action<DXGame>>(AccessTools.Method(typeof(DXGame), "FinishFrame"));
+        private static readonly Action<DXGame, DXPostMethodManager, string> ExecutePostMethods =
+            AccessTools.MethodDelegate<Action<DXGame, DXPostMethodManager, string>>(AccessTools.Method(typeof(DXGame), "ExecutePostMethods"));
+
+        /// <summary>
+        /// Catch-up. The clock runs at most one tick per frame, so a PC below 30 frames per second fell behind real time,
+        /// and through lockstep everyone played at its pace. After a frame, while this PC still owes a whole tick
+        /// and the next boundary's input is there, run up to <see cref="MaxExtraTicksPerFrame"/> frames without drawing:
+        /// the same steps a normal frame runs around its tick (frame start with the input, the start-frame queue,
+        /// SetCamera with the clock step, logic and physics, frame finish, the finish-frame queue), only Scene.RenderScene
+        /// is left out. So between two ticks exactly the same happens as with one tick per frame.
+        /// </summary>
+        [HarmonyPatch(typeof(DXGame), nameof(DXGame.OnRender))]
+        private static class CatchUpPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix()
+            {
+                if (TestSlowFramesMs > 0 && Active && !HeadlessFrame) Thread.Sleep(TestSlowFramesMs);
+            }
+
+            [HarmonyPostfix]
+            private static void Postfix(DXGame __instance)
+            {
+                if (!Active || !CatchUp || HeadlessFrame || !_prepared) return;
+                try
+                {
+                    for (int i = 0; i < MaxExtraTicksPerFrame; i++)
+                    {
+                        if (_backlogMs < TickMs || __instance.Paused || DXGame.LastGameTimeIAUpdate == 0.0) break;
+                        if (!(DXScene.Current?.RootObject is DXIsometricGridObject)) break;
+                        if (Net.Lockstep.Active && !Net.Lockstep.NextTickReady()) break;
+                        long before = Ticks;
+                        RunHeadlessFrame(__instance);
+                        if (Ticks == before) break;
+                        CatchUpTicks++;
+                    }
+                    if (CatchUpLog.Elapsed.TotalSeconds >= 30)
+                    {
+                        CatchUpLog.Restart();
+                        long n = CatchUpTicks - _catchUpLogged;
+                        _catchUpLogged = CatchUpTicks;
+                        if (n > 0) Log.Info("DeterministicClock: " + n + " catch-up ticks in the last 30 s (tick " + Ticks + ")");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("DeterministicClock: catch-up frame failed", ex);
+                }
+            }
+        }
+
+        private static void RunHeadlessFrame(DXGame game)
+        {
+            HeadlessFrame = true;
+            bool rendering = game.RenderingFrame;
+            try
+            {
+                StartFrameCall(game);
+                ExecutePostMethods(game, game.PostMethods_OnStartFrame, "OnStartFrame");
+                game.RenderingFrame = true; // as inside RenderFrame, where Scene.RenderScene calls SetCamera
+                try { SetCameraCall(game); }
+                finally { game.RenderingFrame = rendering; }
+                FinishFrameCall(game);
+                ExecutePostMethods(game, game.PostMethods_OnFinishFrame, "OnFinishFrame");
+            }
+            finally
+            {
+                HeadlessFrame = false;
+            }
+        }
         [HarmonyPatch(typeof(DXGame), "UpdatePhysics")]
         private static class PhysicsPatch
         {

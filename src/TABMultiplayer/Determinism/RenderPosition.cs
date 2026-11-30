@@ -100,7 +100,7 @@ namespace TABMultiplayer.Determinism
             [HarmonyPostfix]
             private static void Postfix(DXEntity __instance)
             {
-                if (!Active || __instance.PhysicalType != DXBodyType.Dynamic) return;
+                if (!Active || __instance.PhysicalType != DXBodyType.Dynamic || DeterministicClock.HeadlessFrame) return; // catch-up frames are not drawn
                 RenderSmoothness.Sample(__instance.ID, PositionField(__instance));
             }
         }

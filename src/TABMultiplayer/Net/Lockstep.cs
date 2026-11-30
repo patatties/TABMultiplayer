@@ -775,6 +775,13 @@ namespace TABMultiplayer.Net
             }
         }
 
+
+        /// <summary>Catch-up: may the clock step once more now (the next boundary applied, or committed so the next frame start applies it)?</summary>
+        public static bool NextTickReady()
+        {
+            long k = DeterministicClock.Ticks;
+            return k <= _appliedBoundary || ReadyFor(k);
+        }
         private static bool ReadyFor(long boundary)
         {
             if (!_allJoined) return false;

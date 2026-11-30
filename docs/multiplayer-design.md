@@ -122,6 +122,6 @@ Each phase ends with an automated test: N instances, determinism check, no stall
   (PING every 2 s) marks the other player as gone; the game continues with local input only. Tested by killing
   instance 2: instance 1 ran on to tick 3600, identical to instance 2 up to the kill.
 - [ ] Not tested yet: Esc menu keeps running in a session (needs a real player); pause vote over Steam.
-- [ ] Adaptive input delay and catch-up for a lagging player (the clock still runs at most one tick per frame).
+- [x] Adaptive input delay and catch-up for a lagging player (2026-11-30).
 - [ ] Resync on desync (host sends its state).
 - [ ] Reconnect after a disconnect (with the per-player owner layer from phase C, so the colony is theirs again).

@@ -21,11 +21,11 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 - [ ] Look at the **ping line** over the internet (ms, orange/red, "waiting for").
 - [ ] **Save (keep playing)** in the host's Esc menu, then continue that save later.
 - [ ] **Adaptive input delay** over the internet: the status line shows "delay … ms" when the ping needs more than 133 ms. Does the game stay at full speed, and do orders feel OK?
+- [ ] **Catch-up** with a slower PC: the log line "DeterministicClock: N catch-up ticks" shows it working. Does the game stay at full speed for everyone?
 - [ ] **Build check:** one player on an older mod version must see "Different mod version" (step 7 of [docs/steam-test.md](docs/steam-test.md)).
 
 ## Playability over the internet (phase A)
 
-- [ ] **Catch-up:** a player who falls behind runs extra ticks per frame (now at most one tick per frame).
 - [ ] **Desync safety net (resync):** the host sends its state and everyone continues from it. It must stay loud (a message and the log), because the user does not want correction as the solution.
 - [ ] **Reconnect** after a disconnect: the host sends a snapshot plus input. Needs phase C, so the colony is theirs again.
 
