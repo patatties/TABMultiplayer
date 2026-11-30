@@ -197,6 +197,13 @@ namespace TABMultiplayer.UI
             if (changed || Recent.Count > 0 || IsOpen) Show(changed);
         }
 
+
+        /// <summary>A line only for this player (e.g. "X pinged the map"), shown with the chat lines.</summary>
+        public static void AddLocalLine(string line)
+        {
+            Recent.Add((line, Stopwatch.StartNew()));
+            Show(true);
+        }
         private static void Show(bool force)
         {
             EnsureObjects();

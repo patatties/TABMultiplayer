@@ -44,6 +44,7 @@ namespace TABMultiplayer
                 Determinism.AutoRunner.Init(config);
                 Net.AutoSession.Configure(config);
                 Net.RepaintPump.Start();
+                UI.MapPing.Init();
                 Determinism.SettingsVariation.Configure(config);
                 // One patch class at a time, so a single failing patch doesn't disable all the others.
                 foreach (Type type in AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly()))

@@ -485,6 +485,29 @@ namespace TABMultiplayer.Net
             Notify();
         }
 
+
+        /// <summary>A map ping arrived (player, cell). Main thread.</summary>
+        public static event Action<int, int, int> Pinged;
+
+        /// <summary>Ping a map cell for everyone (Alt+click). Through the host like chat; never through lockstep.</summary>
+        public static void MapPing(int x, int y)
+        {
+            if (Current != Phase.InGame) return;
+            if (IsHost) HostPing(1, x, y);
+            else Send(1, "S.MPING|" + x + "|" + y);
+        }
+
+        private static void HostPing(int player, int x, int y)
+        {
+            Broadcast("S.MPING|" + x + "|" + y + "|" + player);
+            RaisePing(player, x, y);
+        }
+
+        private static void RaisePing(int player, int x, int y)
+        {
+            try { Pinged?.Invoke(player, x, y); }
+            catch (Exception ex) { Log.Error("Session: map ping failed", ex); }
+        }
         private static void AddChat(string line)
         {
             ChatLines.Add(line);
@@ -588,6 +611,15 @@ namespace TABMultiplayer.Net
                 case "S.SET":
                     if (IsHost && from > 1 && p.Length > 2) ApplySet(from, ParseInt(p[1], -1), ParseInt(p[2], 0));
                     break;
+                case "S.MPING": // client -> host: S.MPING|x|y; host -> all: S.MPING|x|y|player
+                {
+                    if (p.Length < 3) break;
+                    int x = ParseInt(p[1], -1), y = ParseInt(p[2], -1);
+                    if (x < 0 || y < 0) break;
+                    if (IsHost && from > 1) HostPing(from, x, y);
+                    else if (!IsHost && p.Length > 3) RaisePing(ParseInt(p[3], 0), x, y);
+                    break;
+                }
                 case "S.CHAT":
                     if (IsHost && from > 1 && p.Length > 1) HostChat(from, Clean(p[1]));
                     else if (!IsHost && p.Length > 2) { int who = ParseInt(p[1], 0); AddChat((who >= 1 && who <= MaxPlayers ? Slots[who - 1].Name : "?") + ": " + p[2]); Notify(); }

@@ -24,6 +24,7 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 - [ ] **Catch-up** with a slower PC: the log line "DeterministicClock: N catch-up ticks" shows it working. Does the game stay at full speed for everyone?
 - [ ] **Chat in the game:** Enter opens a line, Enter sends. Readable? (Enter no longer jumps to the Command Center in multiplayer.)
 - [ ] **Steam friends list** (rich presence): friends see "In a co-op lobby (2/4)" or "Playing co-op (2 players)", grouped as one party. Not tested yet: needs a real Steam lobby.
+- [ ] **Map ping:** Alt+click on the map. Do the others see the pulse and the line "X pinged the map"?
 - [ ] **Build check:** one player on an older mod version must see "Different mod version" (step 7 of [docs/steam-test.md](docs/steam-test.md)).
 
 ## Playability over the internet (phase A)
@@ -59,7 +60,8 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 
 - [ ] Chat: team channel (now one channel for all players; teams only matter in versus).
 
-- [ ] Map ping (Alt+click), plus "Blue's colony is under attack" alerts.
+- [ ] "Under attack" alerts per player (needs phase C: own colonies).
+- [ ] Map ping by Alt+click on the minimap too (now on the map only).
 - [ ] Replays: save the recorded input as a replay file.
 - [ ] Spectator mode, also for eliminated players.
 - [ ] Bots for testing: random input from 4 instances, as a determinism fuzz test.
