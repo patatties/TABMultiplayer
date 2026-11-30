@@ -6,7 +6,9 @@ Everything that is still to be done or fixed, most urgent first. Done items move
 
 Last updated: 2026-11-30 (save without exiting; phase A started).
 
-## Now: finish new-map games and saving
+## Now
+
+- [ ] **Fuzz test desyncs:** with bots + 50 ms latency + a slow window, 1 of 3 batches still desynced (tick 2216, 2026-11-30 night). Find the cause like the farm one.
 
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 
@@ -64,7 +66,6 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 - [ ] Map ping by Alt+click on the minimap too (now on the map only).
 - [ ] Replays: save the recorded input as a replay file.
 - [ ] Spectator mode, also for eliminated players.
-- [ ] Bots for testing: random input from 4 instances, as a determinism fuzz test.
 - [ ] Host migration when the host leaves (complex, later).
 
 ## Housekeeping

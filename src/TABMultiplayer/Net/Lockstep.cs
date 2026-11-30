@@ -230,6 +230,7 @@ namespace TABMultiplayer.Net
                 Peers.Clear(); Inputs.Clear(); ClosedBy.Clear(); LocalHashes.Clear(); RemoteHashes.Clear();
                 _appliedBoundary = -1; _closedUpTo = StartDelay - 1; _committedUpTo = StartDelay - 1;
                 _localSeq = 0; Desyncs = 0; StalledFrames = 0;
+                lock (Details) { Details.Clear(); _detailFiles = 0; }
                 _activePlayers = new List<int>();
                 ReportedLag.Clear();
             }
@@ -872,7 +873,9 @@ namespace TABMultiplayer.Net
         public static void OnTickEnd(long tick)
         {
             if (!Active || PeerGone || tick % HashInterval != 0) return;
-            ulong h = ComputeStateHash();
+            var detail = new HashDetail();
+            ulong h = ComputeStateHash(detail);
+            KeepDetail(tick, detail);
             List<int> compareWith;
             lock (Sync)
             {
@@ -892,6 +895,7 @@ namespace TABMultiplayer.Net
             {
                 Desyncs++;
                 LogShipper.OnDesync();
+                if (Desyncs <= 3) { long t = tick; ThreadPool.QueueUserWorkItem(_ => WriteDetail(t)); }
                 if (Desyncs <= 5)
                     Log.Error("Lockstep: DESYNC at tick " + tick + " with player " + player + " (local " + a.ToString("x16") + ", player " + player + " " + b.ToString("x16") + ")");
             }
@@ -902,7 +906,7 @@ namespace TABMultiplayer.Net
         }
 
         /// <summary>Same state hash as the recorder (entities with CLife: template, position, angle, life) plus the seeded draw counters.</summary>
-        private static ulong ComputeStateHash()
+        private static ulong ComputeStateHash(HashDetail detail = null)
         {
             // The seeded draw counters catch divergence in entities outside this hash (no CLife, e.g. pickable items)
             // and in IDs at once, not only when it reaches a unit (2026-11-29: invisible for 277 ticks).
@@ -914,6 +918,10 @@ namespace TABMultiplayer.Net
             if (colony != null)
                 foreach (int v in new[] { colony.Wood, colony.Stone, colony.Iron, colony.Oil, colony.Gold, colony._Colonists })
                     sum = Mix(sum, (uint)v);
+            if (detail != null)
+                detail.Header = "draws ids=" + SimRandom.IdCalls + " random=" + SimRandom.RandomCalls + " scene=" + SimRandom.SceneCalls
+                                + " behaviour=" + SimRandom.BehaviourCalls + (colony == null ? "" : " | wood=" + colony.Wood + " stone=" + colony.Stone
+                                + " iron=" + colony.Iron + " oil=" + colony.Oil + " gold=" + colony.Gold + " colonists=" + colony._Colonists);
             foreach (DXEntity e in DXGame.Current.Entities)
             {
                 if (e == null || e.Disposed) continue;
@@ -932,6 +940,10 @@ namespace TABMultiplayer.Net
                     h = Mix(h, (uint)(commandable.get_Command()?.ID ?? -1));
                     h = Mix(h, (uint)(commandable.OrdersQueued?.Count ?? 0));
                 }
+                detail?.Rows.Add(e.ID + " " + (e.Template?.Name ?? e.GetType().Name) + " pos " + p.X.ToString("R", CultureInfo.InvariantCulture)
+                                 + "," + p.Y.ToString("R", CultureInfo.InvariantCulture) + " angle " + e.Angle.ToString("R", CultureInfo.InvariantCulture)
+                                 + " life " + life.Life + (commandable == null ? "" : " command " + (commandable.get_Command()?.GetType().Name ?? "-")
+                                 + " queue " + (commandable.OrdersQueued?.Count ?? 0)));
                 ulong z = h;
                 z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL;
                 z = (z ^ (z >> 27)) * 0x94d049bb133111ebUL;
@@ -940,6 +952,43 @@ namespace TABMultiplayer.Net
             return sum;
         }
 
+
+        // ---------------- desync details ----------------
+
+        /// <summary>What went into the state hash of a tick, kept for the last hashes: written to a file on a desync.</summary>
+        private sealed class HashDetail
+        {
+            public string Header;
+            public readonly List<string> Rows = new List<string>();
+        }
+
+        private static readonly Dictionary<long, HashDetail> Details = new Dictionary<long, HashDetail>();
+        private static int _detailFiles;
+
+        private static void KeepDetail(long tick, HashDetail d)
+        {
+            lock (Details)
+            {
+                Details[tick] = d;
+                foreach (long old in Details.Keys.Where(t => t < tick - HashInterval * 20).ToList()) Details.Remove(old);
+            }
+        }
+
+        /// <summary>On a desync: the hash parts of that tick into runs/desync-tick-pN.txt (compare the files of two players).</summary>
+        private static void WriteDetail(long tick)
+        {
+            try
+            {
+                HashDetail d;
+                lock (Details) { if (!Details.TryGetValue(tick, out d) || _detailFiles >= 3) return; _detailFiles++; }
+                string dir = System.IO.Path.Combine(ModEntry.Mod.ModPath, "runs");
+                System.IO.Directory.CreateDirectory(dir);
+                string file = System.IO.Path.Combine(dir, "desync-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-tick" + tick + "-p" + LocalPlayer + ".txt");
+                System.IO.File.WriteAllLines(file, new[] { d.Header }.Concat(d.Rows.OrderBy(r => r, StringComparer.Ordinal)));
+                Log.Info("Lockstep: state hash parts of tick " + tick + " written to " + file);
+            }
+            catch (Exception ex) { Log.Error("Lockstep: could not write the desync details", ex); }
+        }
         private static ulong Mix(ulong h, uint v)
         {
             for (int i = 0; i < 4; i++) { h ^= (byte)(v >> (i * 8)); h *= 1099511628211UL; }

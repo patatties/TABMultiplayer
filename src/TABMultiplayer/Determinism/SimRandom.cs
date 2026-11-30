@@ -38,6 +38,7 @@ namespace TABMultiplayer.Determinism
         public static long RandomCalls;
         public static long IdCalls;
         public static long SceneCalls;
+        private static int _sceneScopeLogs; // diagnostics: scene draws outside the logic task (reset per load)
 
         /// <summary>Replacement for reads of DXScene.GlobalRandom (wired in by SceneRandomPatcher).</summary>
         public static DXRandom SceneRandom()
@@ -45,6 +46,8 @@ namespace TABMultiplayer.Determinism
             if (!OnLogicTick) return DXScene.GlobalRandom;
             SceneCalls++;
             Trace("scene");
+            if (_sceneScopeLogs++ < 3000)
+                Log.Info("SceneRandom tick " + DeterministicClock.Ticks + " draw " + SceneCalls + (_loadDepth > 0 ? " scope" : "") + (SequentialPhysics.InPhysicsStep ? " physics" : "") + " entity " + (_currentEntity == null ? "-" : _currentEntity.ID + " " + (_currentEntity.Template?.Name ?? _currentEntity.GetType().Name) + (( _currentEntity as ZX.Entities.ZXEntity)?.get_CSelectable()?.Selected == true ? " SELECTED" : "")) + ": " + CallerName(3));
             return _scene;
         }
 
@@ -179,6 +182,7 @@ namespace TABMultiplayer.Determinism
             Interlocked.Exchange(ref RandomCalls, 0);
             Interlocked.Exchange(ref IdCalls, 0);
             Interlocked.Exchange(ref SceneCalls, 0);
+            _sceneScopeLogs = 0;
             Interlocked.Exchange(ref BehaviourCalls, 0);
             Interlocked.Exchange(ref BehaviourCallsOffTick, 0);
             Interlocked.Exchange(ref _unseededStackBudget, 500);

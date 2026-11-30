@@ -122,6 +122,9 @@ namespace TABMultiplayer
         /// <summary>Test only: instance 2 sleeps this many ms in every frame (a slow PC). 0 = off.</summary>
         public int TestSlowFramesInstance2Ms { get; private set; }
 
+        /// <summary>Test only: every window gives a random order this often (determinism fuzz test, TestBot). 0 = off.</summary>
+        public int TestBotEveryMs { get; private set; }
+
         /// <summary>
         /// The level load of a Steam session game: always deterministic, never paused by the recorder,
         /// no replay of recorded test input.
@@ -146,6 +149,7 @@ namespace TABMultiplayer
             TestLatencyMs = 0; // never in a real game
             TestLatencyUntilTick = 0;
             TestSlowFramesInstance2Ms = 0;
+            TestBotEveryMs = 0;
             CameraWander = false;
         }
 
@@ -335,6 +339,7 @@ RestoreSaveOnStart =
                 config.AdaptiveDelay = GetBool(values, "AdaptiveDelay", true);
                 config.CatchUp = GetBool(values, "CatchUp", true);
                 config.TestSlowFramesInstance2Ms = GetInt(values, "TestSlowFramesInstance2Ms", 0);
+                config.TestBotEveryMs = GetInt(values, "TestBotEveryMs", 0);
                 if (values.TryGetValue("TraceEntity", out var te) && ulong.TryParse(te, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong teId))
                     config.TraceEntity = teId;
                 config.HasSequenceStepsLeft = config.SequenceStepsDone(modPath) < config.SequenceSteps.Length;

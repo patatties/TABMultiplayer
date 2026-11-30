@@ -80,6 +80,7 @@ namespace TABMultiplayer.Determinism
                 Net.Lockstep.TestLatencyUntilTick = _config.TestLatencyUntilTick;
                 Net.Lockstep.AdaptiveDelay = _config.AdaptiveDelay;
                 DeterministicClock.CatchUp = _config.CatchUp;
+                TestBot.Reset(_config.TestBotEveryMs);
                 DeterministicClock.TestSlowFramesMs = Instance.Id == 2 ? _config.TestSlowFramesInstance2Ms : 0;
                 if (DeterministicClock.TestSlowFramesMs > 0) Log.Info("TestSlowFramesInstance2Ms: every frame sleeps " + DeterministicClock.TestSlowFramesMs + " ms");
                 if (_config.TestLatencyMs > 0) Log.Info("TestLatencyMs: every lockstep message waits " + _config.TestLatencyMs + " ms");
