@@ -121,6 +121,7 @@ namespace TABMultiplayer.Net
                 Status = status;
                 Log.Info("Session: " + status);
             }
+            SteamNet.UpdatePresence();
             try { Changed?.Invoke(); }
             catch (Exception ex) { Log.Error("Session: UI update failed", ex); }
         }

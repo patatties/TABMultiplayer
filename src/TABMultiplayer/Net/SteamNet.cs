@@ -254,7 +254,7 @@ namespace TABMultiplayer.Net
             LobbyIsOurs = true;
             UpdateLobbyData();
             SteamFriends.SetRichPresence("connect", "+connect_lobby " + lobby.m_SteamID.ToString(CultureInfo.InvariantCulture));
-            SteamFriends.SetRichPresence("status", "In a multiplayer lobby");
+            _presence = ""; UpdatePresence();
             Log.Info("SteamNet: Steam lobby " + lobby + " created (" + HostedKind + ")");
             Session.Post(() => Session.RaiseChanged("Steam lobby ready (" + (HostedKind == LobbyKind.Public ? "public" : "friends only") + "). Invite friends with the Steam button."));
         }
@@ -287,7 +287,7 @@ namespace TABMultiplayer.Net
             UpdateLobbyData();
             SteamMatchmaking.SetLobbyJoinable(Lobby, false);
             SteamFriends.SetRichPresence("connect", null);
-            SteamFriends.SetRichPresence("status", "Playing multiplayer");
+            _presence = ""; UpdatePresence();
             Log.Info("SteamNet: game started, Steam lobby closed to new players");
         }
 
@@ -298,6 +298,33 @@ namespace TABMultiplayer.Net
             SteamFriends.ActivateGameOverlayInviteDialog(Lobby);
         }
 
+
+        private static string _presence = "";
+
+        /// <summary>
+        /// Steam friends list: "In a co-op lobby (2/4)" or "Playing co-op (2 players)", and the Steam party grouping
+        /// (steam_player_group). Called on every Session change; only sends what changed. Only while in a Steam lobby.
+        /// </summary>
+        public static void UpdatePresence()
+        {
+            if (!Ready || Lobby == CSteamID.Nil) return;
+            try
+            {
+                int players = Session.Slots.Count(s => s.Taken);
+                int max = Session.Slots.Count(s => s.Taken || s.Open);
+                string status = Session.Current == Session.Phase.InGame
+                    ? "Playing co-op (" + players + " players)"
+                    : "In a co-op lobby (" + players + "/" + max + ")";
+                string key = status + "|" + players;
+                if (key == _presence) return;
+                _presence = key;
+                SteamFriends.SetRichPresence("status", status);
+                SteamFriends.SetRichPresence("steam_player_group", Lobby.m_SteamID.ToString(CultureInfo.InvariantCulture));
+                SteamFriends.SetRichPresence("steam_player_group_size", players.ToString(CultureInfo.InvariantCulture));
+                Log.Info("SteamNet: rich presence '" + status + "'");
+            }
+            catch (Exception ex) { Log.Error("SteamNet: rich presence failed", ex); }
+        }
         /// <summary>Leave the Steam lobby and close every Steam link (Session.Leave calls this).</summary>
         public static void LeaveLobby()
         {
@@ -310,7 +337,8 @@ namespace TABMultiplayer.Net
                 {
                     SteamMatchmaking.LeaveLobby(Lobby);
                     SteamFriends.SetRichPresence("connect", null);
-                    SteamFriends.SetRichPresence("status", null);
+                    SteamFriends.ClearRichPresence(); // status, connect and the party grouping
+                    _presence = "";
                 }
                 catch (Exception ex) { Log.Error("SteamNet: leaving the lobby failed", ex); }
                 Log.Info("SteamNet: left Steam lobby " + Lobby);

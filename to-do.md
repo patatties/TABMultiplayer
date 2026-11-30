@@ -23,6 +23,7 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 - [ ] **Adaptive input delay** over the internet: the status line shows "delay … ms" when the ping needs more than 133 ms. Does the game stay at full speed, and do orders feel OK?
 - [ ] **Catch-up** with a slower PC: the log line "DeterministicClock: N catch-up ticks" shows it working. Does the game stay at full speed for everyone?
 - [ ] **Chat in the game:** Enter opens a line, Enter sends. Readable? (Enter no longer jumps to the Command Center in multiplayer.)
+- [ ] **Steam friends list** (rich presence): friends see "In a co-op lobby (2/4)" or "Playing co-op (2 players)", grouped as one party. Not tested yet: needs a real Steam lobby.
 - [ ] **Build check:** one player on an older mod version must see "Different mod version" (step 7 of [docs/steam-test.md](docs/steam-test.md)).
 
 ## Playability over the internet (phase A)
@@ -32,7 +33,7 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 
 ## Lobby (phase B, remaining)
 
-- [ ] Rich presence ("In lobby 2/4"), a start countdown, and a map preview.
+- [ ] A start countdown and a map preview.
 - [ ] Lobby settings: difficulty, map size, game speed (now only theme, duration and infected).
 - [ ] Locked map themes: the host only sees its unlocked themes. Decide whether that is right for clients.
 
