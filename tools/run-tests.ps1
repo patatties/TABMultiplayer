@@ -199,6 +199,19 @@ function Send-Nudge {
     }
 }
 
+# On a stall: dump every managed thread's stack of that instance (tools\StackDump), to find hangs and deadlocks.
+$stackDumpExe = Join-Path $PSScriptRoot "StackDump\bin\Release\net8.0\StackDump.exe"
+function Save-StackDump([string]$heartbeatName) {
+    if (-not (Test-Path $stackDumpExe)) { Write-Note "no stack dump: build tools\StackDump first (dotnet build -c Release)"; return }
+    $pidFile = Join-Path $mod ($heartbeatName -replace '^heartbeat', 'instance' -replace '\.txt$', '.pid')
+    if (-not (Test-Path $pidFile)) { return }
+    $procId = [int](Get-Content $pidFile -Raw).Trim()
+    New-Item -ItemType Directory -Force $runsDir | Out-Null
+    $out = Join-Path $runsDir ("stackdump-{0}-{1:HHmmss}.txt" -f ($heartbeatName -replace '\.txt$', ''), (Get-Date))
+    & $stackDumpExe $procId 60 *> $out
+    Write-Note "stack dump of pid $procId -> $out"
+}
+
 function Wait-ForCount([int]$count, [int]$seconds) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $deadline) {
@@ -345,6 +358,7 @@ for ($i = 1; $i -le $Runs; $i++) {
             if ($stateLimit -and ($now - $w.StateSince).TotalSeconds -ge $stateLimit -and -not $w.Stalled) {
                 $w.Stalled = $true
                 Write-Note ("STALL {0}: still in state {1} after {2:N0} s" -f $key, $state, ($now - $w.StateSince).TotalSeconds)
+                Save-StackDump $key
             }
             $fresh = ($now - $hb.LastWriteTime).TotalSeconds -lt 2
             $progressing = $fresh -and ($state -ne "Running" -or $tick -ne $w.Tick)

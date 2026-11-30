@@ -181,9 +181,7 @@ namespace TABMultiplayer.Determinism
             Interlocked.Exchange(ref SceneCalls, 0);
             Interlocked.Exchange(ref BehaviourCalls, 0);
             Interlocked.Exchange(ref BehaviourCallsOffTick, 0);
-            Interlocked.Exchange(ref _unseededStackBudget, 3000);
-            Interlocked.Exchange(ref _addedOffSimLogBudget, 40);
-            Interlocked.Exchange(ref EntitiesAddedOffSim, 0);
+            Interlocked.Exchange(ref _unseededStackBudget, 500);
             lock (UnseededCallers) UnseededCallers.Clear();
         }
 
@@ -327,11 +325,8 @@ namespace TABMultiplayer.Determinism
             return sb.ToString();
         }
 
-        // Diagnostics: an entity that joins the game (DXGame.AddEntityToList) outside the simulation scope in a
-        // deterministic game got its ID (and maybe its template and position) from unseeded code. Hunting the restore
-        // desync of 2026-11-30: a few zombies at tick 1 had different IDs, templates and positions per player.
-        public static long EntitiesAddedOffSim;
-        private static int _addedOffSimLogBudget = 40;
+        // A taken entity ID: AddEntityToList then gives the entity a new DXGuid.New() ID, which can differ per player
+        // (the restore desync of 2026-11-30 was this). Logged as an error in a deterministic game.
 
         [HarmonyPatch(typeof(DXGame), "AddEntityToList")]
         private static class AddEntityPatch
@@ -357,24 +352,13 @@ namespace TABMultiplayer.Determinism
                 {
                     Log.Error("AddEntityPatch: duplicate check failed", ex);
                 }
-                if (OnLogicTick) return;
-                Interlocked.Increment(ref EntitiesAddedOffSim);
-                if (_addedOffSimLogBudget <= 0) return;
-                string what = (entity.Template?.Name ?? entity.GetType().Name) + " <- " + CallerName(10);
-                lock (UnseededCallers)
-                {
-                    if (!UnseededCallers.Add("added: " + what)) return;
-                    _addedOffSimLogBudget--;
-                }
-                Log.Info("Entity added OUTSIDE the simulation (thread " + Thread.CurrentThread.ManagedThreadId + ", tick "
-                         + (DeterminismTest.CurrentRecorder?.Tick ?? -1) + ", #" + entity.ID + " at " + entity.Position + "): " + what);
             }
         }
 
         // Diagnostics: unseeded IDs / global random in a deterministic game, with their callers (distinct, logged once).
         // Presentation code does this every frame, so only the first draws after a level load get a stack trace.
         public static long UnseededCalls;
-        private static int _unseededStackBudget = 3000;
+        private static int _unseededStackBudget = 500;
         private static readonly HashSet<string> UnseededCallers = new HashSet<string>();
 
         private static void NoteUnseeded(string kind)

@@ -439,7 +439,12 @@ namespace TABMultiplayer.Net
         {
             ILink link;
             lock (LinksGate) Links.TryGetValue(player, out link);
-            if (link == null) return;
+            if (link == null)
+            {
+                if (message.StartsWith("S.LOG", StringComparison.Ordinal) || message.StartsWith("S.FILE", StringComparison.Ordinal))
+                    Log.Info("Session: player " + player + " is gone; not sending " + message.Substring(0, Math.Min(12, message.Length)) + "…");
+                return;
+            }
             try { link.Send(message); }
             catch (Exception ex) { Log.Error("Session: sending to player " + player + " failed: " + ex.Message); }
         }
@@ -529,6 +534,8 @@ namespace TABMultiplayer.Net
             int who = player();
             if (_lockstepAttached && who > 0)
             {
+                // A closed link takes no more messages (LogShipper would only log send errors after the host left).
+                lock (LinksGate) Links.Remove(who);
                 Lockstep.LinkLost(who, reason); // in the game: Lockstep decides (the game goes on)
                 return;
             }
