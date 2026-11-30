@@ -9,7 +9,7 @@ param(
     [int]$Instances = 1,
     [Parameter(Mandatory = $true)][string]$Steps,
     [Parameter(Mandatory = $true)][string]$OutDir,
-    [string]$GameDir = "F:\SteamLibrary\steamapps\common\They Are Billions",
+    [string]$GameDir = $(if ($env:TAB_GAMEDIR) { $env:TAB_GAMEDIR } else { "F:\SteamLibrary\steamapps\common\They Are Billions" }),
     [int]$MenuWaitSec = 35
 )
 $ErrorActionPreference = "Stop"

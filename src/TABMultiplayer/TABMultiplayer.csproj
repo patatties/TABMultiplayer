@@ -23,6 +23,8 @@
   <!-- Override on the command line: dotnet build -p:TabRefs=D:\elsewhere -->
   <PropertyGroup>
     <TabRefs Condition="'$(TabRefs)' == ''">C:\Mods\TAB-refs</TabRefs>
+    <!-- Per PC: set the user environment variable TAB_GAMEDIR to the game folder. -->
+    <GameDir Condition="'$(GameDir)' == '' and '$(TAB_GAMEDIR)' != ''">$(TAB_GAMEDIR)</GameDir>
     <GameDir Condition="'$(GameDir)' == ''">F:\SteamLibrary\steamapps\common\They Are Billions</GameDir>
     <!-- Copying into the game folder is opt-in: dotnet build -p:DeployToGame=true -->
     <DeployToGame Condition="'$(DeployToGame)' == ''">false</DeployToGame>

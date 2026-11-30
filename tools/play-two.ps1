@@ -7,7 +7,7 @@
 #   powershell -ExecutionPolicy Bypass -File .\tools\play-two.ps1 -Save MySave
 param(
     [string]$Save = "alphabeta12",
-    [string]$GameDir = "F:\SteamLibrary\steamapps\common\They Are Billions",
+    [string]$GameDir = $(if ($env:TAB_GAMEDIR) { $env:TAB_GAMEDIR } else { "F:\SteamLibrary\steamapps\common\They Are Billions" }),
     [switch]$NoBuild,
     # Start both windows on the main menu instead of in a game: use Multiplayer in the menu (host in one window,
     # join in the other via Find game or 127.0.0.1). For testing the lobby by hand.

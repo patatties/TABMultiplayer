@@ -13,7 +13,7 @@ param(
     [int]$Runs = 2,
     [int]$Parallel = 1,
     [string]$Label = "",
-    [string]$GameDir = "F:\SteamLibrary\steamapps\common\They Are Billions",
+    [string]$GameDir = $(if ($env:TAB_GAMEDIR) { $env:TAB_GAMEDIR } else { "F:\SteamLibrary\steamapps\common\They Are Billions" }),
     [int]$StartTimeoutSec = 180,
     [int]$RunTimeoutSec = 420,
     # Comma-separated "<seconds>:<instance>:<action>", timed from the moment every instance's heartbeat

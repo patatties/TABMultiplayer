@@ -59,16 +59,8 @@ dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + depl
 
 These folders never go into this repo, and also not into OneDrive.
 
-The build looks for the game and the refs in default paths. If they differ on this PC, override them with `-p:GameDir=...` and `-p:TabRefs=...`.
+**The game folder differs per PC.** Set the user environment variable `TAB_GAMEDIR` to it. The build (`-p:DeployToGame=true`), run-tests, ui-check and play-two all use it; without it they fall back to the old PC's `F:\SteamLibrary\...`. The refs folder can be overridden with `-p:TabRefs=...`.
 
-## Moved to a new PC (2026-11-30)
+## New PC?
 
-The previous sessions ran on another PC. On this PC, first check the following, and ask the user where needed:
-- Which folders already exist?
-- Where is the game, and is the loader installed?
-- Does the build work?
-- Is there a Steam Cloud conflict dialog? The old PC had one, caused by test saves.
-
-Don't start game windows until the user says it's OK.
-
-After that, save these rules in your own memory as well, so they survive without this file being read.
+If `C:\Mods\TAB-refs` or `TAB_GAMEDIR` is missing, this PC is not set up yet. Follow [docs/new-pc-setup.md](docs/new-pc-setup.md) step by step before anything else. (Development moved to another PC on 2026-11-30.)
