@@ -37,8 +37,6 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 ## Lobby (phase B, remaining)
 
 - [ ] A start countdown and a map preview.
-- [ ] Lobby settings: difficulty, map size, game speed (now only theme, duration and infected).
-- [ ] Locked map themes: the host only sees its unlocked themes. Decide whether that is right for clients.
 
 ## Every player their own colony (phase C)
 
