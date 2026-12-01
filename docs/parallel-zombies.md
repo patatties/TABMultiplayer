@@ -1,0 +1,66 @@
+# Deterministic parallel zombies (research, 2026-12-01)
+
+Goal (user's choice): update zombies on all cores while every PC computes exactly the same result. Big maps
+(512, 100% zombies, ~22,000 zombies) run at ~11 ticks/s today because lockstep updates every entity one by one.
+
+Names and line numbers refer to the loader's decompile (`C:\Mods\TAB-decompiled`, not in this repo).
+
+## Per zombie per tick
+
+- `DXEntity.Update` runs `OnUpdate` and then the `EventOnUpdate` handlers. The handlers come from these components:
+  - `CLife`
+  - `CMovable`: every tick, the main work every 2nd tick
+  - `CBehaviour`: every 2nd tick, root behaviour `ZXBehaviour.RootZombie`
+  - `CInvisibleWhenNotWatched`, `CActivitySound`, `CMiniMapInfo`
+- `Zombie.OnUpdate` does its own work every 30th tick.
+- `ZXEntity.OnUpdate` updates the minimap every 3rd tick.
+- Cost: 35 ms for 22k zombies is about 1.6 µs per zombie, so most zombies are close to idle cost.
+  - A large share of that is fixed overhead per entity: the event invoke, try/catch, our Harmony prefix and finalizer on `UpdateEntityIsolated`, and the LINQ in `DXBehaviour.Run`.
+  - Measure before building.
+
+## Shared state a zombie touches
+
+| What | Where | Plan |
+|---|---|---|
+| Behaviour random: one shared stream (idle choice, roaming position up to 80 draws) | `DXBehaviour._GlobalRandom`, `GetRandomRoamingPosition`, `RandomWithWeights` | Random per (tick, entity ID): redirect `genrand_uint32` on a worker thread to a `[ThreadStatic]` per-entity generator |
+| `DXRandom.Global` (activity scan every 120 ticks; bleed and death effects) | `ZXEntity.DetectCellWithActivity`, `VisualEffects.Show*` | Same per-entity random; effects deferred |
+| IDs (effects, venom projectile) | `VisualEffects.ShowOnUnit` (forces an ID), `DXPool.New` | Defer to phase B |
+| Hit on a target: damage, attacked flags, events, bleed, push force, building infection | `ZXCommand.PerformAttackEffectOnTarget` | Phase A decides; phase B runs the original method in ID order |
+| Future damage (overkill bookkeeping, clamped at 0) | `BData.Reserve/Settle/ConsumeFutureDamage`, `CLife._FutureDamage` | Defer, or per zombie and apply in ID order |
+| Area attacks (giants) use a list on the singleton command | `ZXCommand._EntitiesInEffectArea` | Per thread, or defer |
+| Death: gold, dead count, sounds, effects, grid cell, bonus entities | `CLife` death part | Defer completely |
+| Activity layer: written on attacks, read by other zombies | `ZXLevelState.AddActivity`, `DetectCellWithActivity`, `UpdateActivityCell` | Buffer the adds, apply in phase B |
+| Neighbours' `AttackCommandCenter` read, own flag set | `CheckNearZombiesToAttackCommandCenter` (every 119 ticks) | Buffer the own write, or snapshot |
+| Pathfinder: one shared instance | `DXWorldGrid.FindPath` uses `PathFinders[size][0]` | One pathfinder per worker thread |
+| Post-method queues (`InvokeOnStartFrame/FinishFrame`): order = append order | `DXGame` | Per-zombie buffers, appended in ID order |
+| Sounds | `SysSoundSystem.PlaySound*` | Queue in phase B, or drop in phase A |
+| Minimap dots | `SysMiniMapUpdater.UpdateEntityMinimap` | Presentation only, harmless |
+| Our mod: SimRandom expects the logic lock; `_currentEntity` and the counters are plain statics | `Determinism/SimRandom.cs` and others | A `[ThreadStatic]` "parallel phase" state |
+
+### Stable during the zombie phase
+
+These are safe, provided humans and buildings update in their own (sequential) phase and phase A never moves anything:
+
+- the world grid lists;
+- enemies' positions and life;
+- building `Infected`;
+- the fog layers.
+
+### Locks
+
+None decides an outcome. The exceptions are the queues and the future-damage clamp, which are covered above.
+
+## Design
+
+1. Non-zombies update sequentially as now, in their own phase.
+2. **Phase A:** all zombies in parallel. A zombie only changes itself. Everything outside itself goes into its own buffer.
+   Random comes from its own (tick, ID) generator.
+3. **Phase B:** the buffers in ID order, on one thread: hits, deaths, effects, IDs, activity, queued frame work.
+
+The result is the same on every PC, but not the same as the old sequential order: old replays no longer match.
+
+## Hardest parts
+
+- Splitting hits and deaths into "decide" and "apply". The easiest way: phase B runs the game's own method for the rare events.
+- Making the mod's SimRandom thread-aware.
+- Zombies that are disabled until watched already do little. Overhead per entity may be as big a lever as parallelism.
