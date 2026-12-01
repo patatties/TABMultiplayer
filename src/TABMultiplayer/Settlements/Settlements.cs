@@ -71,6 +71,7 @@ namespace TABMultiplayer.Settlements
             StartCells.Clear();
             _loadedSidecar = null;
             Economy.Reset();
+            Defeat.Reset();
             _cameraDone = false;
             _assignLogs = 0;
             Count = 0;
@@ -223,6 +224,7 @@ namespace TABMultiplayer.Settlements
             for (int i = 0; i < StartCells.Count; i++) sb.AppendLine("start " + (i + 1) + " " + StartCells[i].X + " " + StartCells[i].Y);
             lock (Gate)
                 foreach (var kv in Owner.OrderBy(k => k.Key)) sb.Append("own ").Append(kv.Key.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(kv.Value).AppendLine();
+            foreach (int fallen in Defeat.FallenList) sb.Append("fallen ").Append(fallen).AppendLine();
             Economy.WriteSidecar(sb);
             File.WriteAllText(SidecarPath(savePath), sb.ToString());
         }
@@ -237,6 +239,7 @@ namespace TABMultiplayer.Settlements
                     SetStart(int.Parse(f[1], CultureInfo.InvariantCulture), new Point(int.Parse(f[2], CultureInfo.InvariantCulture), int.Parse(f[3], CultureInfo.InvariantCulture)));
                 else if (f[0] == "econ") Economy.ReadSidecarLine(f);
                 else if (f[0] == "research") Economy.ReadResearchLine(f);
+                else if (f[0] == "fallen" && f.Length == 2) Defeat.MarkFallen(int.Parse(f[1], CultureInfo.InvariantCulture));
                 else if (f[0] == "own" && f.Length == 3)
                 {
                     lock (Gate) Owner[ulong.Parse(f[1], CultureInfo.InvariantCulture)] = int.Parse(f[2], CultureInfo.InvariantCulture);
@@ -307,6 +310,7 @@ namespace TABMultiplayer.Settlements
         public static bool MayCommand(DXEntity e)
         {
             int s = _context;
+            if (Active && Defeat.HasFallen(s)) return false; // a fallen settlement's players only watch
             return !Active || s == 0 || e == null || OwnerOf(e) == s;
         }
 
@@ -336,7 +340,7 @@ namespace TABMultiplayer.Settlements
             {
                 if (!value || !Active || ApplyingOrder || TestSelectAny) return;
                 int own = SettlementOfPlayer(Net.Lockstep.LocalPlayer);
-                if (own != 0 && OwnerOf(__instance.Entity) != own) value = false;
+                if (own != 0 && (OwnerOf(__instance.Entity) != own || Defeat.HasFallen(own))) value = false;
             }
         }
 

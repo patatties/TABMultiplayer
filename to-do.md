@@ -44,7 +44,9 @@ Research and plan: [docs/phase-c-settlements.md](docs/phase-c-settlements.md) (s
 
 Settlements are switched on with the ini `Settlements = true` (host) until phase C is playable; friends still play one shared colony.
 
-- [ ] **C6:** defeat per settlement: losing (or infection of) its Command Center ends that settlement, not the game; its players become spectators. Swarms: choose a target Command Center deterministically (now all go to the first one).
+- [ ] Swarms all head for the first standing Command Center (the game's own choice). Spread them over the settlements, deterministically (phase D, with waves scaling to the number of players).
+- [ ] Alerts ("Our units are being attacked!") come for every settlement's units; make them per settlement (also in phase E).
+- [ ] A fallen settlement's players can only watch; a real spectator mode (free camera over the whole map, see everyone) comes with phase E.
 - [ ] **C7:** colours per settlement, **never red** (zombies): units, buildings, minimap, selection circles. Every player keeps an own colour for chat and pings. **Veteran chevron** floating above veteran units, as in C&C Generals; veterans keep the settlement colour, no yellow veteran skin (user).
 - [ ] **C8:** mayor choice per settlement; in a shared settlement the players vote. Mayor bonuses change shared unit params (hardest part).
 - [ ] **C9: much bigger maps** for several settlements (user). Generator maximum is 512 cells; check load time, frame rate and sync.

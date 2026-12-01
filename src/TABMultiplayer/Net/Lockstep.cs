@@ -933,6 +933,7 @@ namespace TABMultiplayer.Net
                 foreach (int v in new[] { colony.Wood, colony.Stone, colony.Iron, colony.Oil, colony.Gold, colony._Colonists })
                     sum = Mix(sum, (uint)v);
             foreach (int v in Settlements.Economy.HashValues()) sum = Mix(sum, (uint)v); // phase C: every settlement's stock
+            foreach (int fallen in Settlements.Defeat.FallenList) sum = Mix(sum, 0xFA11u + (uint)fallen);
             if (detail != null)
                 detail.Header = "draws ids=" + SimRandom.IdCalls + " random=" + SimRandom.RandomCalls + " scene=" + SimRandom.SceneCalls
                                 + " behaviour=" + SimRandom.BehaviourCalls + (colony == null ? "" : " | wood=" + colony.Wood + " stone=" + colony.Stone
