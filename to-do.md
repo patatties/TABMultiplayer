@@ -8,6 +8,8 @@ Last updated: 2026-12-01 (phase C decisions).
 
 ## Now
 
+- [ ] **Release candidate ready, not released** (2026-12-01, 13:25): commit 6d04186 (build 09C0E485C0FE when tested) with game modes, co-op/versus, mayor bonuses per settlement, swarm spreading, equal starts, the big-map speed-up and the new unit colours. Tests all identical: new map with camera follow, settings variation, restore 3 batches (15 of 15 pairs), co-op 3 players (settlements 1,1,2) with bots and a mayor vote, versus with bots and 40 ms latency; `RenderSmoothness` totals 0–9%. Claude's release command was blocked by the permission system: the user decides (run `.\tools\release.ps1`).
+
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 
 ## Next friend game (things to try for real)
