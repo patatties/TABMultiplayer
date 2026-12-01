@@ -70,8 +70,18 @@ namespace TABMultiplayer.Net
         public static string SaveName { get; private set; } = "";
         /// <summary>Mode "newmap": the host's map choice (theme, duration, infected); seed and name are added at the start.</summary>
         public static NewMapGame.Settings MapSettings { get; private set; } = new NewMapGame.Settings();
-        /// <summary>Phase C: the host offers settlements (ini Settlements); the slot's Team is then its settlement number.</summary>
-        public static bool SettlementsOn { get; private set; }
+        /// <summary>
+        /// The kind of game (host's choice in the lobby, user 2026-12-01): one shared settlement for everyone (as before
+        /// phase C), co-op (several settlements together) or versus (settlements against each other).
+        /// </summary>
+        public enum GameMode { One, Coop, Versus }
+
+        public static readonly string[] GameModeNames = { "One settlement", "Co-op", "Versus" };
+
+        public static GameMode Kind { get; private set; } = GameMode.One;
+
+        /// <summary>Co-op or versus: the slot's Team is its settlement number (same number = shared settlement).</summary>
+        public static bool SettlementsOn => Kind != GameMode.One;
         public static string Status { get; private set; } = "";
         public static readonly Slot[] Slots = Enumerable.Range(1, MaxPlayers).Select(n => new Slot { Player = n, Color = n - 1, Team = n }).ToArray();
         public static readonly List<string> ChatLines = new List<string>();
@@ -165,7 +175,7 @@ namespace TABMultiplayer.Net
             LocalPlayer = 1;
             TcpPort = port;
             _passwordHash = HashPassword(password);
-            try { SettlementsOn = Config.Load(ModEntry.Mod.ModPath).Settlements; } catch { SettlementsOn = false; }
+            Kind = DefaultMode();
             LanDiscovery.StartResponder(bindAll);
             foreach (Slot s in Slots) { s.Taken = false; s.Open = true; s.Ready = false; s.Name = ""; s.Color = s.Player - 1; s.Team = s.Player; }
             Slots[0].Taken = true;
@@ -356,8 +366,9 @@ namespace TABMultiplayer.Net
                 try { ini = Config.Load(ModEntry.Mod.ModPath).AutoSessionSettlements; } catch { }
                 if (ini.Length > 0) fromIni = ini.Split(',').Select(x => ParseInt(x.Trim(), 1)).ToArray();
             }
-            return Settlements.Settlements.SpecFromLobby(players,
+            string spec = Settlements.Settlements.SpecFromLobby(players,
                 p => fromIni != null && p - 1 < fromIni.Length ? fromIni[p - 1] : Slots[p - 1].Team);
+            return spec.Length == 0 ? "" : (Kind == GameMode.Versus ? "versus:" : "coop:") + spec;
         }
 
         // ================= client =================
@@ -422,6 +433,31 @@ namespace TABMultiplayer.Net
         {
             if (IsHost || Current != Phase.Lobby) return;
             Send(1, "S.READY|" + (ready ? 1 : 0));
+        }
+
+        /// <summary>Host: the kind of game. Everyone confirms again.</summary>
+        public static void SetGameMode(GameMode mode)
+        {
+            if (!IsHost || Current != Phase.Lobby || mode == Kind) return;
+            Kind = mode;
+            foreach (Slot s in Slots) if (s.Player != 1) s.Ready = false;
+            BroadcastLobby();
+            Notify("Game: " + GameModeNames[(int)mode]);
+        }
+
+        /// <summary>Host's starting mode: ini AutoSessionMode (tests), the old test switch Settlements = co-op, else one settlement.</summary>
+        private static GameMode DefaultMode()
+        {
+            try
+            {
+                Config c = Config.Load(ModEntry.Mod.ModPath);
+                string m = (c.AutoSessionMode ?? "").Trim().ToLowerInvariant();
+                if (m == "coop" || m == "co-op") return GameMode.Coop;
+                if (m == "versus") return GameMode.Versus;
+                if (m == "one") return GameMode.One;
+                return c.Settlements ? GameMode.Coop : GameMode.One;
+            }
+            catch { return GameMode.One; }
         }
 
         public static void SetColorTeam(int color, int team)
@@ -490,7 +526,7 @@ namespace TABMultiplayer.Net
         private static void BroadcastLobby()
         {
             if (!IsHost) return;
-            Broadcast("S.LOBBY|" + Mode + ";" + SaveName + ";" + MapSettings.Serialize(false) + ";" + (SettlementsOn ? "1" : "0") + "|" + string.Join("|", Slots.Select(s => s.Encode())));
+            Broadcast("S.LOBBY|" + Mode + ";" + SaveName + ";" + MapSettings.Serialize(false) + ";" + ((int)Kind).ToString(CultureInfo.InvariantCulture) + "|" + string.Join("|", Slots.Select(s => s.Encode())));
             SteamNet.UpdateLobbyData();
         }
 
@@ -723,7 +759,7 @@ namespace TABMultiplayer.Net
                     Mode = ms[0];
                     SaveName = ms.Length > 1 ? ms[1] : "";
                     if (ms.Length > 2) MapSettings = NewMapGame.Settings.Parse(ms[2]);
-                    SettlementsOn = ms.Length > 3 && ms[3] == "1";
+                    Kind = ms.Length > 3 ? (GameMode)Math.Max(0, Math.Min(2, ParseInt(ms[3], 0))) : GameMode.One;
                     for (int i = 0; i < MaxPlayers && i + 2 < p.Length; i++)
                     {
                         string[] f = p[i + 2].Split(',');

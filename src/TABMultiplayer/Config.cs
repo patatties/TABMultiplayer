@@ -164,6 +164,9 @@ namespace TABMultiplayer
         /// <summary>Test only (AutoSession host): settlement number per lobby slot, e.g. "1,2" or "1,1,2". Empty = own settlement each.</summary>
         public string AutoSessionSettlements { get; private set; } = "";
 
+        /// <summary>Test only (AutoSession host): the game mode: one, coop or versus (empty: Settlements decides).</summary>
+        public string AutoSessionMode { get; private set; } = "";
+
         /// <summary>
         /// The level load of a Steam session game: always deterministic, never paused by the recorder,
         /// no replay of recorded test input.
@@ -380,6 +383,7 @@ RestoreSaveOnStart =
                 config.TestSlowFramesInstance2Ms = GetInt(values, "TestSlowFramesInstance2Ms", 0);
                 config.TestBotEveryMs = GetInt(values, "TestBotEveryMs", 0);
                 config.Settlements = GetBool(values, "Settlements", false);
+                if (values.TryGetValue("AutoSessionMode", out var asm)) config.AutoSessionMode = asm.Trim();
                 config.TestSelectAnyInstance2 = GetBool(values, "TestSelectAnyInstance2", false);
                 config.TestRich = GetBool(values, "TestRich", false);
                 config.TestDestroySettlement2AtTick = GetInt(values, "TestDestroySettlement2AtTick", 0);

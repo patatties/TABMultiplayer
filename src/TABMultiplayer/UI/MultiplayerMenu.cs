@@ -62,7 +62,8 @@ namespace TABMultiplayer.UI
         private static SteamNet.LobbyKind _steamKind = SteamNet.LobbyKind.FriendsOnly;
 
         // Lobby
-        private static DXTextObject _lobbyTitle, _lobbyStatus, _saveText, _mapDetails, _teamHeader;
+        private static DXTextObject _lobbyTitle, _lobbyStatus, _saveText, _mapDetails, _teamHeader, _modeLabel;
+        private static ZXButtonScreen _modeButton;
         private static readonly DXTextObject[] _slotName = new DXTextObject[4], _slotReady = new DXTextObject[4];
         private static readonly ZXButtonScreen[] _slotColor = new ZXButtonScreen[4], _slotTeam = new ZXButtonScreen[4], _slotAction = new ZXButtonScreen[4];
         private static DXListView _saves;
@@ -423,6 +424,9 @@ namespace TABMultiplayer.UI
             y += U * 8f;
             float half = w * 0.5f - U * 5f;
             Label(c, 0, y, half, "Game", title: true);
+            // Game mode (host cycles it; clients read it): one settlement, co-op or versus.
+            _modeButton = Button(c, half * 0.3f, y - U * 2f, half * 0.7f, "", CycleMode);
+            _modeLabel = Label(c, half * 0.3f, y, half * 0.7f, "");
             Label(c, half + U * 10f, y, half, "Chat", title: true);
             y += U * 28f;
             _saveText = Label(c, 0, y, half, "");
@@ -459,6 +463,12 @@ namespace TABMultiplayer.UI
             _leaveButton = Button(c, w * 0.23f, bottom, w * 0.14f, "Leave", () => Session.Leave("left the lobby"));
             _inviteButton = Button(c, w * 0.39f, bottom, w * 0.25f, "Invite Steam friends", SteamNet.Invite);
             _lobbyStatus = Label(c, w * 0.66f, bottom + U * 2f, w * 0.34f, "");
+        }
+
+        private static void CycleMode()
+        {
+            if (!Session.IsHost) return;
+            Session.SetGameMode((Session.GameMode)(((int)Session.Kind + 1) % Session.GameModeNames.Length));
         }
 
         /// <summary>Host: change one of the new-map settings (and switch to a new map).</summary>
@@ -516,7 +526,9 @@ namespace TABMultiplayer.UI
         {
             if (slot != Session.LocalPlayer) return;
             Session.Slot s = Session.Slots[slot - 1];
-            Session.SetColorTeam(s.Color, s.Team % Session.MaxPlayers + 1);
+            // Settlement numbers 1..players in the lobby (at least 2), so two players don't see "No. 3".
+            int n = Math.Max(2, Session.Slots.Count(o => o.Taken));
+            Session.SetColorTeam(s.Color, s.Team >= n ? 1 : s.Team + 1);
         }
 
         private static void SlotAction(int slot)
@@ -598,6 +610,7 @@ namespace TABMultiplayer.UI
                 case "slot": SlotAction(int.Parse(arg)); break;
                 case "color": CycleColor(Session.LocalPlayer); break;
                 case "team": CycleTeam(Session.LocalPlayer); break;
+                case "mode": CycleMode(); break;
                 case "leave": Session.Leave("left the lobby"); break;
                 case "save": Session.SetSave(arg); break;
                 case "newmap": Session.SetNewMap(NewMapGame.Settings.Parse(arg)); break; // newmap theme,duration,infected
@@ -640,6 +653,10 @@ namespace TABMultiplayer.UI
                     : Session.IsHost ? "Your lobby (port " + Session.TcpPort + (Session.HasPassword ? ", password" : "") + ", build " + BuildInfo.Id + ")"
                     : "Lobby of " + Session.Slots[0].Name + " (you are player " + Session.LocalPlayer + ")";
                 _teamHeader.Visible = Session.SettlementsOn;
+                string modeText = "Mode: " + Session.GameModeNames[(int)Session.Kind];
+                _modeButton.Visible = inLobby && Session.IsHost;
+                SetText(_modeButton, modeText + " >");
+                _modeLabel.Text = inLobby && !Session.IsHost ? modeText : "";
                 for (int i = 0; i < 4; i++)
                 {
                     Session.Slot s = Session.Slots[i];

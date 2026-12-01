@@ -42,12 +42,11 @@ User's decisions (2026-12-01): a player has an own settlement or shares one with
 
 Research and plan: [docs/phase-c-settlements.md](docs/phase-c-settlements.md) (steps C1–C9).
 
-Settlements are switched on with the ini `Settlements = true` (host) until phase C is playable; friends still play one shared colony.
+The host chooses the game mode in the lobby: One settlement (the shared colony, the default), Co-op or Versus.
 
 User's wishes (2026-12-01, afternoon), most urgent first:
 
 - [ ] **Big maps at full zombie density** still run at ~11 ticks/s (two windows, one PC): ~22,000 zombies updated one by one (~35 ms), physics ~7 ms, our clock step ~14 ms and recorder ~14 ms (test setting DumpEvery 30), and drawing waits for the logic (~32 ms). Next levers: let drawing overlap the logic tick again (the game's own design), cheaper recorder in real games, measure on one window per PC.
-- [ ] **Game mode in the host screen:** One settlement (today's shared colony), Co-op (several settlements together) or Versus (several settlements against each other). The game logic follows the mode; it replaces the ini switch `Settlements`.
 - [ ] **Mayor bonuses never count for all settlements:** a mayor's unit and building stat bonuses (`ZXDefaultParams.ApplyMods`) only for the own settlement (a params copy per settlement, entities point at their own copy).
 - [ ] **Bigger map from 2 settlements on.**
 - [ ] **Swarms spread evenly over all settlements** (deterministic).
@@ -62,7 +61,6 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 - [ ] Colonists walking between buildings (SysColonists) walk to any settlement's buildings (looks only).
 - [ ] Wonders (`MaxInstances`) count over all settlements.
 - [ ] Inspect allied units and buildings (click to see their info without commanding them). C2 blocks selecting them completely for now.
-- [ ] Lobby: the settlement button cycles 1–4 even with 2 players ("No. 3"); it is renumbered at the start. Maybe cycle only to the number of players.
 - [ ] Input handled at frame start sees the own settlement, but the network orders of that frame run just before it; check in a real game that build buttons and "not enough resources" messages always match the own stock.
 - [ ] No friendly fire, and no targeting of allies.
 - [ ] Player overview (Tab): name, colour, ping, status, population, army.

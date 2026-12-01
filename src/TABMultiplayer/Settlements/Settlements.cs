@@ -32,6 +32,9 @@ namespace TABMultiplayer.Settlements
         public static int Count { get; private set; }
         public static bool Active => Count > 1;
 
+        /// <summary>Versus: the settlements play against each other (lobby game mode); otherwise co-op.</summary>
+        public static bool Versus { get; private set; }
+
         /// <summary>Settlement number (1..Count) per player number.</summary>
         private static readonly Dictionary<int, int> PlayerToSettlement = new Dictionary<int, int>();
 
@@ -77,7 +80,11 @@ namespace TABMultiplayer.Settlements
             _cameraDone = false;
             _assignLogs = 0;
             Count = 0;
+            Versus = false;
             if (string.IsNullOrEmpty(spec) || players == null) return;
+            // "coop:1,1,2" or "versus:1,2" (the lobby's game mode); an older host sent the numbers only (co-op).
+            int colon = spec.IndexOf(':');
+            if (colon >= 0) { Versus = spec.Substring(0, colon) == "versus"; spec = spec.Substring(colon + 1); }
             string[] f = spec.Split(',');
             for (int i = 0; i < players.Count && i < f.Length; i++)
                 if (int.TryParse(f[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int s) && s > 0) PlayerToSettlement[players[i]] = s;
