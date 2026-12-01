@@ -25,7 +25,7 @@ namespace TABMultiplayer.Determinism
         private static TimeSpan _cpuAtStart;
         private static int _frames;
 
-        public static void Reset(bool enabled)
+        public static void Reset(bool enabled, bool zombieParts = false)
         {
             Enabled = enabled;
             lock (Gate) Buckets.Clear();
@@ -33,7 +33,7 @@ namespace TABMultiplayer.Determinism
             _frames = 0;
             Wall.Restart();
             _cpuAtStart = Process.GetCurrentProcess().TotalProcessorTime;
-            if (enabled) { Log.Info("Profiler: on"); ZombieParts.Apply(); }
+            if (enabled) { Log.Info("Profiler: on"); if (zombieParts) ZombieParts.Apply(); }
         }
 
         /// <summary>
@@ -103,8 +103,8 @@ namespace TABMultiplayer.Determinism
                         }
                     }
                 }
-                _time[i] += dt; // logic thread only
-                _calls[i]++;
+                System.Threading.Interlocked.Add(ref _time[i], dt); // zombies may update on many threads
+                System.Threading.Interlocked.Increment(ref _calls[i]);
             }
 
             /// <summary>ms per tick and calls per tick of each timed method; then cleared.</summary>
@@ -179,7 +179,7 @@ namespace TABMultiplayer.Determinism
         private static class EntityPatch
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
-            private static void Prefix(out long __state) => __state = Enabled ? Stopwatch.GetTimestamp() : 0;
+            private static void Prefix(out long __state) => __state = Enabled && !ParallelZombies.InPhaseA ? Stopwatch.GetTimestamp() : 0;
 
             [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
             private static void Finalizer(DXEntity entity, long __state)
@@ -229,6 +229,13 @@ namespace TABMultiplayer.Determinism
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) => __state = Enabled ? Stopwatch.GetTimestamp() : 0;
             [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer(long __state) => Time("physics", ref __state);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicWorld), nameof(DXPhysicWorld.Step))]
+        private static class PhysicsStepPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) => __state = Enabled ? Stopwatch.GetTimestamp() : 0;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer(long __state) => Time("physics: native step", ref __state);
         }
 
         [HarmonyPatch(typeof(DXGame), "SetCamera")]

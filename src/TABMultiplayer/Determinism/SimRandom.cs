@@ -43,6 +43,7 @@ namespace TABMultiplayer.Determinism
         /// <summary>Replacement for reads of DXScene.GlobalRandom (wired in by SceneRandomPatcher).</summary>
         public static DXRandom SceneRandom()
         {
+            if (ParallelZombies.InPhaseA && _presentationDepth == 0) { Interlocked.Increment(ref SceneCalls); return ParallelZombies.SceneRandom(); }
             if (!OnLogicTick) return DXScene.GlobalRandom;
             SceneCalls++;
             Trace("scene");
@@ -89,6 +90,7 @@ namespace TABMultiplayer.Determinism
         public static void UseSharedBehaviourRandom()
         {
             if (_behaviour == null || !Enabled || !DXGame.IsIADeterministic) return;
+            if (ParallelZombies.InPhaseA) return; // the zombie's own generator is installed
             if (!ReferenceEquals(DXBehaviour<ZX.Behaviours.BData>._GlobalRandom, _behaviour))
             {
                 DXBehaviour<ZX.Behaviours.BData>._GlobalRandom = _behaviour;
@@ -103,7 +105,7 @@ namespace TABMultiplayer.Determinism
             {
                 _currentEntity = entity;
                 UseSharedBehaviourRandom();
-                __state = Tracing ? RngStates() : null;
+                __state = Tracing && !ParallelZombies.InPhaseA ? RngStates() : null;
             }
 
             [HarmonyFinalizer]
@@ -172,9 +174,12 @@ namespace TABMultiplayer.Determinism
         }
 
         /// <summary>Call on level load. Both peers must use the same seed.</summary>
+        public static int Seed { get; private set; }
+
         public static void Reset(bool enabled, int seed)
         {
             Enabled = enabled;
+            Seed = seed;
             _random = new DXRandom(seed);
             _ids = new DXRandom(seed ^ 0x5bd1e995);
             _scene = new DXRandom(seed ^ 0x2545f491);
@@ -256,7 +261,8 @@ namespace TABMultiplayer.Determinism
         // step, or the level load (on the loading thread) - but not presentation code called from it.
         private static bool OnLogicTick =>
             Enabled && DXGame.IsIADeterministic && _presentationDepth == 0
-            && ((UpdatingGameLogic() && Monitor.IsEntered(DXGame.SyncLogic)) || SequentialPhysics.InPhysicsStep || _loadDepth > 0);
+            && ((UpdatingGameLogic() && Monitor.IsEntered(DXGame.SyncLogic)) || SequentialPhysics.InPhysicsStep || _loadDepth > 0
+                || ParallelZombies.InPhaseA);
 
         [HarmonyPatch(typeof(DXRandom), nameof(DXRandom.Global), MethodType.Getter)]
         private static class GlobalPatch
@@ -264,6 +270,12 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static bool Prefix(ref DXRandom __result)
             {
+                if (ParallelZombies.InPhaseA && _presentationDepth == 0)
+                {
+                    Interlocked.Increment(ref RandomCalls);
+                    __result = ParallelZombies.GlobalRandom();
+                    return false;
+                }
                 if (!OnLogicTick)
                 {
                     if (Enabled && DXGame.IsIADeterministic) NoteUnseeded("global random");
@@ -293,6 +305,16 @@ namespace TABMultiplayer.Determinism
             {
                 StackGuard.Check();
                 if (!Enabled || !DXGame.IsIADeterministic) return;
+                if (ParallelZombies.InPhaseA)
+                {
+                    // A zombie's own generators: fresh for this zombie and tick on their first draw.
+                    if (ParallelZombies.IsZombieGenerator(__instance))
+                    {
+                        ParallelZombies.BeforeDraw(__instance);
+                        if (ReferenceEquals(__instance, DXBehaviour<ZX.Behaviours.BData>._GlobalRandom)) Interlocked.Increment(ref BehaviourCalls);
+                    }
+                    return;
+                }
                 if (!ReferenceEquals(__instance, DXBehaviour<ZX.Behaviours.BData>._GlobalRandom)) return;
                 if (OnLogicTick)
                 {
@@ -385,6 +407,12 @@ namespace TABMultiplayer.Determinism
             private static bool Prefix(ref ulong __result)
             {
                 StackGuard.Check();
+                if (ParallelZombies.InPhaseA && _presentationDepth == 0)
+                {
+                    Interlocked.Increment(ref IdCalls);
+                    __result = ParallelZombies.NextId();
+                    return false;
+                }
                 if (!OnLogicTick)
                 {
                     // An unseeded ID in a deterministic game: harmless for presentation objects, a desync for entities.

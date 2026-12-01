@@ -155,6 +155,18 @@ namespace TABMultiplayer
         /// <summary>Test only: distance in cells between the starts of new-map settlements (0 = automatic).</summary>
         public int TestStartDistance { get; private set; }
 
+        /// <summary>Zombies update on all cores, with the same result on every PC (Determinism/ParallelZombies).</summary>
+        public bool ParallelZombies { get; private set; } = true;
+
+        /// <summary>Profiler: also time every update method of zombies (costly; research only).</summary>
+        public bool ProfileZombieParts { get; private set; }
+
+        /// <summary>Worker threads for ParallelZombies (0 = cores - 1, at most 15).</summary>
+        public int ParallelWorkers { get; private set; }
+
+        /// <summary>Test only: instance 2 uses this many workers (proves the result does not depend on it).</summary>
+        public int TestParallelWorkersInstance2 { get; private set; }
+
         /// <summary>Test only: at this tick every settlement's units walk to settlement 1's start (0 = never).</summary>
         public int TestGatherAtTick { get; private set; }
 
@@ -408,6 +420,10 @@ RestoreSaveOnStart =
                 config.TestVersusClashAtTick = GetInt(values, "TestVersusClashAtTick", 0);
                 config.TestStartResourcesPercent = GetInt(values, "TestStartResourcesPercent", 100);
                 config.TestStartDistance = GetInt(values, "TestStartDistance", 0);
+                config.ParallelZombies = GetBool(values, "ParallelZombies", true);
+                config.ProfileZombieParts = GetBool(values, "ProfileZombieParts", false);
+                config.ParallelWorkers = GetInt(values, "ParallelWorkers", 0);
+                config.TestParallelWorkersInstance2 = GetInt(values, "TestParallelWorkersInstance2", 0);
                 config.TestGatherAtTick = GetInt(values, "TestGatherAtTick", 0);
                 config.Profile = GetBool(values, "Profile", false);
                 config.TestMayorAutoVote = GetBool(values, "TestMayorAutoVote", false);

@@ -386,7 +386,8 @@ namespace TABMultiplayer.Settlements
                 __state = _context;
                 if (!Active) return;
                 Updating = entity;
-                _context = entity is ZXEntity ? OwnerOf(entity) : 0; // no lock for decoration and effects (speed)
+                // No lock for decoration, effects and zombies (speed; zombies update on many threads at once).
+                _context = entity is ZXEntity z && z._Team == ZXTeamType.Player ? OwnerOf(entity) : 0;
                 if (_context > 0) { Economy.Ensure(_context); MayorParams.PointAtOwn(entity); }
             }
 

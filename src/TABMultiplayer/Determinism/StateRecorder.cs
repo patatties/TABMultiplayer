@@ -58,13 +58,61 @@ namespace TABMultiplayer.Determinism
         private int _decorationWithLife;
 
         // The template name's hash per template object (speed: it was hashed char by char for every entity, every tick).
-        private static readonly Dictionary<object, ulong> TemplateHashes = new Dictionary<object, ulong>();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<object, ulong> TemplateHashes =
+            new System.Collections.Concurrent.ConcurrentDictionary<object, ulong>();
 
         private static ulong TemplateHash(DXEntity e, string name)
         {
             object key = (object)e.Template ?? e.GetType();
             if (!TemplateHashes.TryGetValue(key, out ulong h)) TemplateHashes[key] = h = Fnv.String(name);
             return h;
+        }
+
+        private static readonly HarmonyLib.AccessTools.FieldRef<DXGame, List<DXEntity>> EntityList =
+            HarmonyLib.AccessTools.FieldRefAccess<DXGame, List<DXEntity>>("_Entities");
+
+        // Per-entity hashes of the parallel pass (speed, 2026-12-01: ~15 ms per tick on a 512 map with 18,000 zombies).
+        private ulong[] _hashes = new ulong[0];
+        private bool[] _counted = new bool[0];
+
+        /// <summary>The same two checksums as the one-by-one pass, with the per-entity part on all cores.</summary>
+        private bool TryParallelHashes(DXGame game, out ulong stateHash, out ulong orderedHash, out int count)
+        {
+            stateHash = 0; orderedHash = Fnv.Offset; count = 0;
+            List<DXEntity> list = EntityList(game);
+            int n = list?.Count ?? 0;
+            if (!ParallelZombies.Enabled || n < 4096) return false;
+            if (_hashes.Length < n) { _hashes = new ulong[n * 2]; _counted = new bool[n * 2]; }
+            ulong[] hashes = _hashes;
+            bool[] counted = _counted;
+            ParallelZombies.For(n, i =>
+            {
+                counted[i] = false;
+                DXEntity e = list[i];
+                if (e == null || e.Disposed || IsFreeingToPool(e) || e.GetType() == typeof(DXEntity)) return;
+                CLife life = e.GetComponent<CLife>();
+                if (life == null) return;
+                string template = e.Template?.Name ?? e.GetType().Name;
+                PointF p = e.Position;
+                ulong h = Fnv.Offset;
+                h = Fnv.Add(h, TemplateHash(e, template));
+                h = Fnv.Add(h, (uint)Bits.Of(p.X));
+                h = Fnv.Add(h, (uint)Bits.Of(p.Y));
+                h = Fnv.Add(h, (uint)Bits.Of(e.Angle));
+                h = Fnv.Add(h, (uint)life.Life);
+                hashes[i] = h;
+                counted[i] = true;
+            });
+            for (int i = 0; i < n; i++)
+            {
+                if (!counted[i]) continue;
+                count++;
+                ulong h = hashes[i];
+                stateHash += Fnv.Mix(h);
+                orderedHash = Fnv.Add(orderedHash, h);
+                orderedHash = Fnv.Add(orderedHash, list[i].ID);
+            }
+            return true;
         }
 
         /// <summary>Folder of this recording (ticks.csv, inputs.csv, dumps.csv ...).</summary>
@@ -83,6 +131,8 @@ namespace TABMultiplayer.Determinism
             ulong orderedHash = Fnv.Offset;
             int count = 0;
 
+            bool done = !dump && _tick > 1 && TryParallelHashes(game, out stateHash, out orderedHash, out count);
+            if (!done)
             foreach (DXEntity e in game.Entities)
             {
                 if (e == null || e.Disposed || IsFreeingToPool(e)) continue; // same filter as DXGame's logic tick
@@ -118,6 +168,8 @@ namespace TABMultiplayer.Determinism
                 }
             }
 
+            if (!done && _tick > 1 && TryParallelHashes(game, out ulong ps, out ulong po, out int pc) && (ps != stateHash || po != orderedHash || pc != count))
+                Log.Error("Recorder: the parallel checksum differs from the one-by-one checksum at tick " + _tick);
             if (_tick == 1) Log.Info("Recorder: plain decoration entities with a life value: " + _decorationWithLife + " (they are left out of the state hash)");
             _ticks.Append(_tick).Append(',')
                   .Append(game.IAIteration).Append(',')

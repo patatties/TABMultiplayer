@@ -1,0 +1,386 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using DXVision;
+using HarmonyLib;
+using ZX;
+using ZX.Behaviours;
+using ZX.Components;
+using ZX.Entities;
+
+namespace TABMultiplayer.Determinism
+{
+    /// <summary>
+    /// Zombies on all cores, with the same result on every PC (user, 2026-12-01; research in docs/parallel-zombies.md).
+    ///
+    /// The logic loop no longer updates zombies in its own pass: it only collects them (FastEntityUpdate). Right after
+    /// the pass, before the end-of-update handlers, this runs:
+    ///  - phase A, in parallel: each zombie first checks whether it is "active" (has an enemy or a target, is dying,
+    ///    burning or jumping). Active zombies are left for phase B. The quiet ones update now. A quiet zombie only changes
+    ///    itself: everything that reaches outside it (a hit, damage, work queued for a later frame, an effect, a sound,
+    ///    physics, the activity map, the swarm flag, a move between grid cells) is caught and put in its own buffer.
+    ///    Random numbers and new IDs come from its own generators, seeded from (game seed, tick, zombie ID), so it does not
+    ///    matter which core runs it, or when.
+    ///  - phase B, one by one in list order: an active zombie updates with the game's own code; a quiet one gets its
+    ///    buffer replayed.
+    /// Non-zombies update one by one before, as before. The order differs from the old one-by-one order, but it is the
+    /// same on every PC. Old recordings (replays) of a game therefore no longer match.
+    /// </summary>
+    internal static class ParallelZombies
+    {
+        public static bool Enabled;
+        private static int _workers;
+        private static int _seed;
+
+        private static readonly List<DXEntity> Collected = new List<DXEntity>(32768);
+        private static List<Action>[] _buffers = new List<Action>[0];
+        private static bool[] _active = new bool[0];
+
+        private static readonly Func<DXEntity, bool> FreeingToPool =
+            AccessTools.MethodDelegate<Func<DXEntity, bool>>(AccessTools.PropertyGetter(typeof(DXEntity), "FreeingToPool"));
+
+        private static readonly Action<DXEntity> Isolated =
+            AccessTools.MethodDelegate<Action<DXEntity>>(AccessTools.Method(typeof(DXGame), "UpdateEntityIsolated"));
+
+        // statistics (logged every 300 ticks)
+        private static long _quiet, _activeCount, _deferred, _ids, _phaseATicks, _phaseBTicks, _ticks, _faults;
+        private static readonly Dictionary<string, long> DeferredKinds = new Dictionary<string, long>();
+
+        private sealed class Ctx
+        {
+            public DXEntity Entity;
+            public ulong Id;
+            public int Index;
+            public int Epoch;
+            public List<Action> Buffer;
+            public readonly DXRandom Behaviour = new DXRandom(1), Global = new DXRandom(2), Scene = new DXRandom(3);
+            public int SeededBehaviour = -1, SeededGlobal = -1, SeededScene = -1;
+            public uint IdCounter;
+        }
+
+        [ThreadStatic] private static Ctx _ctx;      // set while this thread runs a zombie in phase A
+        [ThreadStatic] private static Ctx _threadCtx; // this worker's reusable context
+
+        public static bool InPhaseA => _ctx != null;
+
+        public static void Reset(bool enabled, int seed, int workers)
+        {
+            Enabled = enabled;
+            _seed = seed;
+            _workers = workers > 0 ? workers : Math.Max(1, Math.Min(15, Environment.ProcessorCount - 1));
+            Collected.Clear();
+            _quiet = _activeCount = _deferred = _ids = _phaseATicks = _phaseBTicks = _ticks = _faults = 0;
+            lock (DeferredKinds) DeferredKinds.Clear();
+            if (enabled) Log.Info("ParallelZombies: on, " + _workers + " worker(s)");
+        }
+
+        /// <summary>
+        /// Work on all cores where every index only touches its own item (results the same whatever runs where).
+        /// The game's own parallel helpers run inline on the workers.
+        /// </summary>
+        public static void For(int n, Action<int> body)
+        {
+            int chunk = 512;
+            int chunks = (n + chunk - 1) / chunk;
+            Parallel.For(0, chunks, new ParallelOptions { MaxDegreeOfParallelism = _workers }, c =>
+            {
+                SequentialPhysics.EnterNested();
+                try
+                {
+                    int end = Math.Min(n, (c + 1) * chunk);
+                    for (int i = c * chunk; i < end; i++) body(i);
+                }
+                finally { SequentialPhysics.LeaveNested(); }
+            });
+        }
+
+        /// <summary>The logic loop, per entity: a zombie is collected for the zombie phase instead of updated now.</summary>
+        public static bool Collect(DXEntity entity)
+        {
+            if (!Enabled || !DXGame.IsIADeterministic || !(entity is Zombie)) return false;
+            Collected.Add(entity);
+            return true;
+        }
+
+        /// <summary>Inserted into the logic task right after the entity pass.</summary>
+        public static void RunPhase()
+        {
+            if (Collected.Count == 0) return;
+            int n = Collected.Count;
+            try
+            {
+                if (_buffers.Length < n)
+                {
+                    int size = Math.Max(n, _buffers.Length * 2);
+                    var b = new List<Action>[size];
+                    Array.Copy(_buffers, b, _buffers.Length);
+                    _buffers = b;
+                    _active = new bool[size];
+                }
+                Settlements.SwarmTargets.Warm(); // a per-tick cache: fill it before many threads read it
+
+                long t0 = Stopwatch.GetTimestamp();
+                long tick = DeterministicClock.Ticks;
+                int chunk = 32;
+                int chunks = (n + chunk - 1) / chunk;
+                Parallel.For(0, chunks, new ParallelOptions { MaxDegreeOfParallelism = _workers }, c =>
+                {
+                    Ctx ctx = _threadCtx ?? (_threadCtx = new Ctx());
+                    SequentialPhysics.EnterNested(); // the game's own parallel helpers run inline on a worker
+                    try
+                    {
+                        int end = Math.Min(n, (c + 1) * chunk);
+                        for (int i = c * chunk; i < end; i++) RunQuiet(ctx, i, tick);
+                    }
+                    finally { SequentialPhysics.LeaveNested(); }
+                });
+                long t1 = Stopwatch.GetTimestamp();
+
+                // phase B: in list order, on this (the logic) thread
+                for (int i = 0; i < n; i++)
+                {
+                    DXEntity e = Collected[i];
+                    if (_active[i])
+                    {
+                        _activeCount++;
+                        if (!e.Disposed && !FreeingToPool(e)) Isolated(e);
+                    }
+                    else
+                    {
+                        List<Action> buffer = _buffers[i];
+                        if (buffer == null || buffer.Count == 0) continue;
+                        foreach (Action a in buffer)
+                        {
+                            try { a(); }
+                            catch (Exception ex) { _faults++; if (_faults < 20) Log.Error("ParallelZombies: a deferred action of #" + e.ID + " failed", ex); }
+                        }
+                        buffer.Clear();
+                    }
+                }
+                _phaseATicks += t1 - t0;
+                if (Profiler.Enabled) { Profiler.Add("zombies:phase A (parallel)", t1 - t0); Profiler.Add("zombies:phase B (active + deferred)", Stopwatch.GetTimestamp() - t1); }
+                _phaseBTicks += Stopwatch.GetTimestamp() - t1;
+                _ticks++;
+                if (_ticks % 300 == 0) LogStats();
+            }
+            finally
+            {
+                Collected.Clear();
+            }
+        }
+
+        private static void RunQuiet(Ctx ctx, int i, long tick)
+        {
+            DXEntity e = Collected[i];
+            _active[i] = false;
+            if (e == null || e.Disposed || FreeingToPool(e)) return;
+            if (IsActive(e)) { _active[i] = true; return; }
+            Interlocked.Increment(ref _quiet);
+            List<Action> buffer = _buffers[i] ?? (_buffers[i] = new List<Action>(2));
+            ctx.Entity = e;
+            ctx.Id = e.ID;
+            ctx.Index = i;
+            ctx.Epoch = unchecked(ctx.Epoch + 1);
+            ctx.Buffer = buffer;
+            ctx.IdCounter = 0;
+            DXBehaviour<BData>._GlobalRandom = ctx.Behaviour;
+            _tick = tick;
+            _ctx = ctx;
+            try { Isolated(e); }
+            catch (Exception ex) { Interlocked.Increment(ref _faults); Log.Error("ParallelZombies: zombie #" + e.ID + " failed in the parallel phase", ex); }
+            finally { _ctx = null; ctx.Entity = null; ctx.Buffer = null; }
+        }
+
+        [ThreadStatic] private static long _tick;
+
+        /// <summary>
+        /// Active zombies update one by one in phase B with the game's own code: they can hit, die or burn. Reads only the
+        /// zombie's own state, which nothing changes during phase A (damage from others is deferred).
+        /// </summary>
+        private static bool IsActive(DXEntity e)
+        {
+            if (!(e is ZXEntity z)) return true;
+            CLife life = z.get_CLife();
+            if (life != null && (!life.IsAlive || life._LifeOffset != 0 || life._FutureDamage != 0)) return true;
+            CInflamable fire = z.GetComponent<CInflamable>();
+            if (fire != null && fire.IsBurning) return true;
+            CMovable movable = z.GetComponent<CMovable>();
+            if (movable != null && movable.IsJumping) return true;
+            CEntityWatcher watcher = z.GetComponent<CEntityWatcher>();
+            if (watcher != null && watcher._NearestEntityEnemy != null) return true;
+            CBehaviour behaviour = z.GetComponent<CBehaviour>();
+            BData data = behaviour?._Behaviour?.Data;
+            if (data != null && (data.TargetEntityRef.HasValue || data._ReservedTarget.HasValue || data.ActionTarget.EntityRef.HasValue)) return true;
+            return false;
+        }
+
+        // ---------------- own random numbers and IDs per zombie ----------------
+
+        private static int SeedFor(int stream)
+        {
+            unchecked
+            {
+                ulong h = 1469598103934665603UL;
+                void Mix(ulong v) { h ^= v; h *= 1099511628211UL; h ^= h >> 29; }
+                Mix((ulong)_seed);
+                Mix((ulong)_tick);
+                Mix(_ctx.Id);
+                Mix((ulong)stream);
+                return (int)(h ^ (h >> 32));
+            }
+        }
+
+        public static DXRandom GlobalRandom() => _ctx.Global;
+        public static DXRandom SceneRandom() => _ctx.Scene;
+
+        /// <summary>Before every draw (DXRandom.genrand_uint32): a zombie's generator starts fresh for this zombie and tick.</summary>
+        public static void BeforeDraw(DXRandom r)
+        {
+            Ctx c = _ctx;
+            if (c == null) return;
+            if (ReferenceEquals(r, c.Behaviour)) { if (c.SeededBehaviour != c.Epoch) { c.SeededBehaviour = c.Epoch; r.Initialize(SeedFor(1)); } }
+            else if (ReferenceEquals(r, c.Global)) { if (c.SeededGlobal != c.Epoch) { c.SeededGlobal = c.Epoch; r.Initialize(SeedFor(2)); } }
+            else if (ReferenceEquals(r, c.Scene)) { if (c.SeededScene != c.Epoch) { c.SeededScene = c.Epoch; r.Initialize(SeedFor(3)); } }
+        }
+
+        public static bool IsZombieGenerator(DXRandom r)
+        {
+            Ctx c = _ctx;
+            return c != null && (ReferenceEquals(r, c.Behaviour) || ReferenceEquals(r, c.Global) || ReferenceEquals(r, c.Scene));
+        }
+
+        /// <summary>A new entity ID in phase A: from (seed, tick, zombie ID, how many it took).</summary>
+        public static ulong NextId()
+        {
+            Ctx c = _ctx;
+            Interlocked.Increment(ref _ids);
+            unchecked
+            {
+                ulong h = 0x9E3779B97F4A7C15UL ^ (ulong)_seed;
+                foreach (ulong v in new[] { (ulong)_tick, c.Id, ++c.IdCounter })
+                {
+                    h ^= v + 0x9E3779B97F4A7C15UL + (h << 6) + (h >> 2);
+                    h *= 0xBF58476D1CE4E5B9UL;
+                    h ^= h >> 31;
+                }
+                return h == 0 ? 1 : h;
+            }
+        }
+
+        // ---------------- deferring what reaches outside the zombie ----------------
+
+        /// <summary>In phase A: put the call in the zombie's buffer (replayed in phase B, in list order) and skip it now.</summary>
+        public static bool Defer(Action a, string kind)
+        {
+            Ctx c = _ctx;
+            if (c == null) return true;
+            c.Buffer.Add(a);
+            Interlocked.Increment(ref _deferred);
+            lock (DeferredKinds) DeferredKinds[kind] = (DeferredKinds.TryGetValue(kind, out long k) ? k : 0) + 1;
+            return false;
+        }
+
+        /// <summary>Generic: a void method, replayed with the same arguments through reflection (rare calls only).</summary>
+        [HarmonyPatch]
+        private static class DeferVoidPatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                var list = new List<MethodBase>
+                {
+                    AccessTools.Method(typeof(DXGame), nameof(DXGame.InvokeOnStartFrame)),
+                    AccessTools.Method(typeof(DXGame), nameof(DXGame.InvokeOnFinishFrame)),
+                    AccessTools.Method(typeof(DXGame), nameof(DXGame.InvokeOnSafeLogicAndDrawing)),
+                    AccessTools.Method(typeof(DXPhysicWorld), nameof(DXPhysicWorld.Invoke)),
+                    AccessTools.Method(typeof(ZX.Commands.ZXCommand), nameof(ZX.Commands.ZXCommand.PerformAttackEffectOnTarget)),
+                    AccessTools.Method(typeof(ZXLevelState), nameof(ZXLevelState.AddActivity)),
+                    AccessTools.Method(typeof(BData), nameof(BData.ReserveFutureDamage)),
+                    AccessTools.Method(typeof(BData), nameof(BData.RePointFutureDamage)),
+                    AccessTools.Method(typeof(BData), nameof(BData.ConsumeFutureDamage)),
+                    AccessTools.Method(typeof(BData), nameof(BData.SettleFutureDamage)),
+                    AccessTools.PropertySetter(typeof(Unit), nameof(Unit.AttackCommandCenter)),
+                    AccessTools.PropertySetter(typeof(DXEntity), nameof(DXEntity.Position)),
+                    AccessTools.PropertySetter(typeof(DXEntity), nameof(DXEntity.Cell)),
+                };
+                // Effects (they draw random numbers and IDs, and add objects) and sounds.
+                foreach (MethodInfo m in AccessTools.GetDeclaredMethods(typeof(VisualEffects)))
+                    if (m.IsStatic && m.ReturnType == typeof(void) && Plain(m)) list.Add(m);
+                foreach (MethodInfo m in AccessTools.GetDeclaredMethods(typeof(ZX.Systems.SysSoundSystem)))
+                    if (m.IsPublic && m.ReturnType == typeof(void) && Plain(m)) list.Add(m);
+                // Physics bodies: native, not made for many threads.
+                foreach (MethodInfo m in AccessTools.GetDeclaredMethods(typeof(DXPhysicBody)))
+                    if (!m.IsStatic && m.ReturnType == typeof(void) && Plain(m)) list.Add(m);
+                return list.Where(m => m != null).Distinct();
+            }
+
+            private static bool Plain(MethodInfo m) =>
+                !m.IsAbstract && !m.IsGenericMethodDefinition && !m.ContainsGenericParameters && m.GetMethodBody() != null
+                && m.GetParameters().All(p => !p.ParameterType.IsByRef);
+
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(object __instance, object[] __args, MethodBase __originalMethod)
+            {
+                if (_ctx == null) return true;
+                object instance = __instance;
+                object[] args = (object[])__args.Clone();
+                MethodBase method = __originalMethod;
+                return Defer(() => method.Invoke(instance, args), method.DeclaringType.Name + "." + method.Name);
+            }
+        }
+
+        /// <summary>Damage (returns whether it killed): deferred, and "not killed" for now.</summary>
+        [HarmonyPatch(typeof(CLife), nameof(CLife.AddDamage))]
+        private static class AddDamagePatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(CLife __instance, int damage, bool applyArmour, ZXDamageType type, ref bool __result)
+            {
+                if (_ctx == null) return true;
+                __result = false;
+                return Defer(() => __instance.AddDamage(damage, applyArmour, type), "CLife.AddDamage");
+            }
+        }
+
+        // ---------------- one pathfinder per worker ----------------
+
+        private static readonly AccessTools.FieldRef<Dictionary<int, uint[,]>> Grids =
+            AccessTools.StaticFieldRefAccess<Dictionary<int, uint[,]>>(AccessTools.Field(typeof(DXWorldGrid), "Grids"));
+
+        [ThreadStatic] private static Dictionary<int, KeyValuePair<uint[,], Algorithms.PathFinderFast>> _pathFinders;
+
+        /// <summary>The game's synchronous path search always uses the first shared pathfinder: in phase A each worker uses its own.</summary>
+        [HarmonyPatch(typeof(DXWorldGrid), nameof(DXWorldGrid.FindPath),
+            new[] { typeof(int), typeof(System.Drawing.Point), typeof(System.Drawing.Point), typeof(uint), typeof(bool), typeof(int?) })]
+        private static class FindPathPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(int cellSize, System.Drawing.Point p1, System.Drawing.Point p2, uint mask, bool nearPath, int? maxNodes, ref List<System.Drawing.Point> __result)
+            {
+                if (_ctx == null) return true;
+                uint[,] grid = Grids()?[cellSize];
+                if (grid == null) return true;
+                var cache = _pathFinders ?? (_pathFinders = new Dictionary<int, KeyValuePair<uint[,], Algorithms.PathFinderFast>>());
+                if (!cache.TryGetValue(cellSize, out var entry) || !ReferenceEquals(entry.Key, grid))
+                    cache[cellSize] = entry = new KeyValuePair<uint[,], Algorithms.PathFinderFast>(grid, DXWorldGrid.CreatePathFinder(grid));
+                __result = DXWorldGrid.FindPath(cellSize, entry.Value, p1, p2, mask, nearPath); // the game's own call does not pass maxNodes either
+                return false;
+            }
+        }
+
+        private static void LogStats()
+        {
+            double ms(long t) => t * 1000.0 / Stopwatch.Frequency / Math.Max(1, _ticks);
+            string kinds;
+            lock (DeferredKinds) kinds = string.Join(", ", DeferredKinds.OrderByDescending(k => k.Value).Take(12).Select(k => k.Key + " " + k.Value));
+            Log.Info("ParallelZombies at tick " + DeterministicClock.Ticks + ": per tick " + (_quiet / _ticks) + " quiet (parallel) + "
+                     + (_activeCount / _ticks) + " active zombies; phase A " + ms(_phaseATicks).ToString("0.00") + " ms, phase B "
+                     + ms(_phaseBTicks).ToString("0.00") + " ms; deferred " + _deferred + " (" + kinds + "); own IDs " + _ids
+                     + "; faults " + _faults);
+            _quiet = _activeCount = _phaseATicks = _phaseBTicks = _ticks = 0;
+        }
+    }
+}

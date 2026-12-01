@@ -390,7 +390,13 @@ for ($i = 1; $i -le $Runs; $i++) {
             if ($stuck -ge 2) { Send-Nudge }
             if ($stuck -ge 5 -and -not $w.Stalled) {
                 $w.Stalled = $true
+                $w.Dumped = $false
                 Write-Note ("STALL {0}: no progress for {1:N0} s (state {2}, tick {3}, heartbeat age {4:N1} s)" -f $key, $stuck, $state, $tick, ($now - $hb.LastWriteTime).TotalSeconds)
+            }
+            # A game stuck while running (a hang or deadlock in the logic): every thread's stack, once per stall.
+            if ($stuck -ge 45 -and $w.Stalled -and -not $w.Dumped) {
+                $w.Dumped = $true
+                Save-StackDump $key
             }
         }
         if ($script:actionList.Count -gt 0) {

@@ -76,6 +76,11 @@ namespace TABMultiplayer.Determinism
 
         private static bool RunInline => Sequential || _forNesting > 0;
 
+        /// <summary>A worker of our own parallel phase (ParallelZombies): the game's parallel helpers run inline on it.</summary>
+        public static void EnterNested() => _forNesting++;
+
+        public static void LeaveNested() { if (_forNesting > 0) _forNesting--; }
+
         private static void Leave(bool entered)
         {
             if (entered) _forNesting--;

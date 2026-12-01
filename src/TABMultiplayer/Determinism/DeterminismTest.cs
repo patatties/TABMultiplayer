@@ -81,7 +81,9 @@ namespace TABMultiplayer.Determinism
                 Net.Lockstep.AdaptiveDelay = _config.AdaptiveDelay;
                 DeterministicClock.CatchUp = _config.CatchUp;
                 TestBot.Reset(_config.TestBotEveryMs);
-                Profiler.Reset(_config.Profile);
+                Profiler.Reset(_config.Profile, _config.ProfileZombieParts);
+                ParallelZombies.Reset(_config.DeterministicMode && _config.ParallelZombies, SimRandom.Seed,
+                    Instance.Id == 2 && _config.TestParallelWorkersInstance2 > 0 ? _config.TestParallelWorkersInstance2 : _config.ParallelWorkers);
                 TABMultiplayer.Settlements.Settlements.TestSelectAny = Instance.Id == 2 && _config.TestSelectAnyInstance2;
                 GateStructureFix.Reset();
                 DeterministicClock.TestSlowFramesMs = Instance.Id == 2 ? _config.TestSlowFramesInstance2Ms : 0;

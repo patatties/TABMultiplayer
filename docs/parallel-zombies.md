@@ -86,3 +86,30 @@ are after subtracting that, so they are estimates.
 - The game process uses only ~1.15 of 16 cores. The machine is not full: everything runs one after the other.
 - Parallel zombies alone bring the tick from ~95 ms to ~65 ms (about 15 ticks/s).
 - For full speed (33 ms per tick), the clock step must get cheaper (or parallel) and drawing must overlap the logic again.
+## Built (2026-12-01, evening)
+
+- `Determinism/ParallelZombies.cs`:
+  - The logic pass collects the zombies.
+  - **Phase A** (all cores): quiet zombies update. Active ones (an enemy or a target, dying, burning, jumping) wait.
+    A zombie's own random and IDs come from (seed, tick, zombie ID). Reaching outside the zombie is deferred into its
+    buffer: queued frame work, physics invokes, attack hits, damage, future damage, activity, the swarm flag,
+    Position/Cell, effects, sounds and physics-body methods. Each worker has its own pathfinder.
+  - **Phase B** (one by one, list order): active zombies with the game's own code; the buffers of the quiet ones.
+- The clock step (positions, sprites), the recorder's checksum and the physics step's position pass use all cores
+  too. Only the writes where order matters (grid cells, pulled checks) stay one by one in list order.
+- Tests (all identical):
+  - window 2 with 2 to 4 workers, window 1 with 15;
+  - fuzz with combat, latency and a slow window;
+  - restore 6 of 6 pairs;
+  - 512 map at 100% zombies, including a swarm of all ~17,000 zombies.
+- Speed, 512 at 100% (two windows on one PC):
+
+  | | Before | After |
+  |---|---|---|
+  | Ticks/s | ~11 | ~14 |
+  | Zombies per tick | 35 ms | ~6 ms |
+  | Clock step per tick | 14-19 ms | ~11 ms |
+  | Recorder per tick | 15 ms | ~5 ms |
+  | Physics per tick | 16 ms | ~12 ms |
+
+- Left: drawing (~26 ms) still waits for the logic. The next lever is letting drawing overlap the logic again.

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.Threading;
 using DXVision;
 using HarmonyLib;
@@ -140,20 +141,57 @@ namespace TABMultiplayer.Determinism
         internal static void InterpolateAllPositions(DXGame game)
         {
             List<DXEntity> list = EntityList(game);
-            for (int i = 0; i < list.Count; i++)
+            int n = list.Count;
+            if (!ParallelZombies.Enabled || n < 4096)
             {
+                for (int i = 0; i < n; i++) SetInterpolated(list[i]);
+                return;
+            }
+            // Speed (2026-12-01): find the entities whose position changes on all cores (reads only), then set those
+            // one by one in list order, as before. Setting moves an entity between grid cells (shared lists, order
+            // matters); an unchanged value was a no-op anyway.
+            if (_newPos.Length < n) { _newPos = new PointF[n * 2]; _moved = new bool[n * 2]; }
+            PointF[] newPos = _newPos;
+            bool[] moved = _moved;
+            ParallelZombies.For(n, i =>
+            {
+                moved[i] = false;
                 DXEntity e = list[i];
-                if (e == null || e.Disposed || e.GetType() == typeof(DXEntity) || e.PhysicalType != DXBodyType.Dynamic) continue;
+                if (e == null || e.Disposed || e.GetType() == typeof(DXEntity) || e.PhysicalType != DXBodyType.Dynamic) return;
                 DXPhysicBody body = e.Body;
-                if (body == null || body.Handle == IntPtr.Zero) continue;
+                if (body == null || body.Handle == IntPtr.Zero) return;
                 try
                 {
-                    e.Position = body.InterpolatedPosition;
+                    PointF p = body.InterpolatedPosition;
+                    if (p != e.Position) { newPos[i] = p; moved[i] = true; }
                 }
-                catch
-                {
-                    // same as the game's own render update, which ignores failures here
-                }
+                catch { moved[i] = true; newPos[i] = PointF.Empty; } // let the one-by-one pass meet the failure, as before
+            });
+            for (int i = 0; i < n; i++)
+            {
+                if (!moved[i]) continue;
+                if (newPos[i] == PointF.Empty) { SetInterpolated(list[i]); continue; }
+                try { list[i].Position = newPos[i]; }
+                catch { /* same as the game's own render update, which ignores failures here */ }
+            }
+        }
+
+        private static PointF[] _newPos = new PointF[0];
+        private static bool[] _pulled = new bool[0];
+        private static bool[] _moved = new bool[0];
+
+        private static void SetInterpolated(DXEntity e)
+        {
+            if (e == null || e.Disposed || e.GetType() == typeof(DXEntity) || e.PhysicalType != DXBodyType.Dynamic) return;
+            DXPhysicBody body = e.Body;
+            if (body == null || body.Handle == IntPtr.Zero) return;
+            try
+            {
+                e.Position = body.InterpolatedPosition;
+            }
+            catch
+            {
+                // same as the game's own render update, which ignores failures here
             }
         }
 
@@ -225,6 +263,42 @@ namespace TABMultiplayer.Determinism
         {
             int now = game.GameTimeInt;
             List<DXEntity> list = EntityList(game);
+            int n = list.Count;
+            if (ParallelZombies.Enabled && n >= 4096)
+            {
+                // Speed (2026-12-01): every sprite's own animation position on all cores (it only writes the sprite
+                // itself), then the pulled checks (simulation logic) one by one in list order.
+                if (_pulled.Length < n) _pulled = new bool[n * 2];
+                bool[] pulled = _pulled;
+                ParallelZombies.For(n, i =>
+                {
+                    pulled[i] = false;
+                    if (!(list[i] is ZX.Entities.ZXEntity z) || z.Disposed) return;
+                    ZX.Components.CSprite sprite = z.get_CSprite();
+                    if (sprite == null) return;
+                    try { sprite._CurrentFactorFrame = sprite._CurrentAnimation.GetFactorFrame(now - sprite._TimeAnimationStart); }
+                    catch { /* the render update would have hit the same failure */ }
+                    var p = z.get_Params();
+                    pulled[i] = p != null && p.CanBePulled;
+                });
+                SimRandom.EnterLevelLoad(); // simulation scope (the pulled check)
+                _pulledCheckFromClock = true;
+                try
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (!pulled[i]) continue;
+                        try { ((ZX.Entities.ZXEntity)list[i]).get_CSprite().CheckIfIsBeingPulled(); }
+                        catch { /* the render update would have hit the same failure */ }
+                    }
+                }
+                finally
+                {
+                    _pulledCheckFromClock = false;
+                    SimRandom.ExitLevelLoad();
+                }
+                return;
+            }
             SimRandom.EnterLevelLoad(); // simulation scope (the pulled check)
             _pulledCheckFromClock = true;
             try
@@ -341,8 +415,13 @@ namespace TABMultiplayer.Determinism
                     Ticks++;
                     long clockStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     InterpolateAllPositions(__instance);
+                    long clockMid = System.Diagnostics.Stopwatch.GetTimestamp();
                     UpdateSprites(__instance);
-                    if (Profiler.Enabled) Profiler.Add("mod:clock step (positions, sprites)", System.Diagnostics.Stopwatch.GetTimestamp() - clockStart);
+                    if (Profiler.Enabled)
+                    {
+                        Profiler.Add("mod:clock step positions", clockMid - clockStart);
+                        Profiler.Add("mod:clock step sprites", System.Diagnostics.Stopwatch.GetTimestamp() - clockMid);
+                    }
                 }
                 catch (Exception ex)
                 {

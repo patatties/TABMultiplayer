@@ -27,6 +27,7 @@ namespace TABMultiplayer.Determinism
 
         public static void Update(DXEntity entity)
         {
+            if (ParallelZombies.Collect(entity)) return; // updated in the zombie phase right after this pass
             if (DXGame.IsIADeterministic && entity.GetType() == typeof(DXEntity) && UpdateHandlers(entity) == null)
             {
                 entity.LastH = H(entity);
@@ -53,13 +54,29 @@ namespace TABMultiplayer.Determinism
             {
                 MethodInfo isolated = AccessTools.Method(typeof(DXGame), "UpdateEntityIsolated");
                 MethodInfo fast = AccessTools.Method(typeof(FastEntityUpdate), nameof(Update));
-                int n = 0;
-                foreach (CodeInstruction ins in instructions)
+                MethodInfo zombiePhase = AccessTools.Method(typeof(ParallelZombies), nameof(ParallelZombies.RunPhase));
+                FieldInfo onUpdate = AccessTools.Field(typeof(DXGame), "EventOnUpdate");
+                int n = 0, phase = 0;
+                bool hasEntityPass = false;
+                var list = instructions.ToList();
+                foreach (CodeInstruction ins in list) if (ins.Calls(isolated)) hasEntityPass = true;
+                foreach (CodeInstruction ins in list)
                 {
+                    // The zombie phase right after the entity pass, before the end-of-update handlers.
+                    if (hasEntityPass && phase == 0 && onUpdate != null && ins.LoadsField(onUpdate))
+                    {
+                        var call = new CodeInstruction(OpCodes.Call, zombiePhase);
+                        call.labels.AddRange(ins.labels);
+                        ins.labels.Clear();
+                        call.blocks.AddRange(ins.blocks);
+                        ins.blocks.Clear();
+                        yield return call;
+                        phase++;
+                    }
                     if (ins.Calls(isolated)) { ins.opcode = OpCodes.Call; ins.operand = fast; n++; }
                     yield return ins;
                 }
-                Log.Info("FastEntityUpdate: " + n + " call(s) replaced in " + original.Name);
+                Log.Info("FastEntityUpdate: " + n + " call(s) replaced in " + original.Name + (phase > 0 ? ", zombie phase inserted" : ""));
             }
         }
     }

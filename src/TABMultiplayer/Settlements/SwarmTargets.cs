@@ -26,6 +26,12 @@ namespace TABMultiplayer.Settlements
         private static long _cacheTick = -1;
         private static List<CommandCenter> _standing = new List<CommandCenter>();
 
+        /// <summary>Fill the per-tick cache before zombies read it on many threads (ParallelZombies).</summary>
+        internal static void Warm()
+        {
+            if (Settlements.Active) Standing();
+        }
+
         /// <summary>One standing Command Center per settlement, in settlement order (rebuilt once per tick).</summary>
         private static List<CommandCenter> Standing()
         {
