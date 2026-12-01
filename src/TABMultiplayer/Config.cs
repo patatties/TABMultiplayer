@@ -143,6 +143,9 @@ namespace TABMultiplayer
         /// <summary>Test only: new-map size in cells (128..512; 0 = automatic).</summary>
         public int TestMapCells { get; private set; }
 
+        /// <summary>Test only: at this tick every zombie joins a swarm (and how they spread over the settlements is logged).</summary>
+        public int TestSwarmAtTick { get; private set; }
+
         /// <summary>Test only: the equal-start top-up aims at this percentage of settlement 1's resources (default 100).</summary>
         public int TestStartResourcesPercent { get; private set; } = 100;
 
@@ -392,6 +395,7 @@ RestoreSaveOnStart =
                 config.TestDestroySettlement2AtTick = GetInt(values, "TestDestroySettlement2AtTick", 0);
                 config.TestVeteransAtTick = GetInt(values, "TestVeteransAtTick", 0);
                 config.TestMapCells = GetInt(values, "TestMapCells", 0);
+                config.TestSwarmAtTick = GetInt(values, "TestSwarmAtTick", 0);
                 config.TestStartResourcesPercent = GetInt(values, "TestStartResourcesPercent", 100);
                 config.Profile = GetBool(values, "Profile", false);
                 config.TestMayorAutoVote = GetBool(values, "TestMayorAutoVote", false);

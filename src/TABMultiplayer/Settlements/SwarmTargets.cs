@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using DXVision;
+using HarmonyLib;
+using ZX;
+using ZX.Behaviours;
+using ZX.Components;
+using ZX.Entities;
+
+namespace TABMultiplayer.Settlements
+{
+    /// <summary>
+    /// Swarms are spread evenly over all settlements (user, 2026-12-01). Zombies head for "the" Command Center: their
+    /// behaviour nodes read ZXLevelState.DefaultCellInfectedDestiny (the first Command Center's cell) and
+    /// ZXSystem_GameLevel.CurrentCommandCenter. In a settlement game those reads in the zombie behaviour code are
+    /// replaced (transpiler; the getters themselves are too small to patch reliably, the JIT inlines them) by ours: the
+    /// zombie being updated gets a fixed target among the standing settlements, from a hash of its ID, so every
+    /// settlement gets about the same share of every wave. When a settlement falls its zombies go to the others.
+    /// </summary>
+    internal static class SwarmTargets
+    {
+        private static long _cacheTick = -1;
+        private static List<CommandCenter> _standing = new List<CommandCenter>();
+
+        /// <summary>One standing Command Center per settlement, in settlement order (rebuilt once per tick).</summary>
+        private static List<CommandCenter> Standing()
+        {
+            long tick = Determinism.DeterministicClock.Ticks;
+            if (tick == _cacheTick) return _standing;
+            _cacheTick = tick;
+            var bySettlement = new SortedDictionary<int, CommandCenter>();
+            foreach (DXEntity e in DXGame.Current.EntitiesOfType(typeof(CommandCenter)))
+            {
+                if (!(e is CommandCenter cc) || cc.Disposed || cc.Infected) continue;
+                CLife life = cc.get_CLife();
+                if (life == null || !life.IsAlive) continue;
+                int s = Settlements.OwnerOf(cc);
+                if (s <= 0 || Defeat.HasFallen(s)) continue;
+                if (!bySettlement.TryGetValue(s, out CommandCenter have) || cc.ID < have.ID) bySettlement[s] = cc;
+            }
+            _standing = bySettlement.Values.ToList();
+            return _standing;
+        }
+
+        internal static CommandCenter TargetFor(DXEntity zombie)
+        {
+            if (!Settlements.Active || zombie == null || !(zombie is Zombie)) return null;
+            List<CommandCenter> list = Standing();
+            if (list.Count < 2) return list.FirstOrDefault();
+            ulong h = zombie.ID * 0x9E3779B97F4A7C15UL;
+            h ^= h >> 29;
+            return list[(int)(h % (ulong)list.Count)];
+        }
+
+        public static Point Destiny(ZXLevelState state)
+        {
+            CommandCenter cc = TargetFor(Settlements.Updating);
+            return cc != null ? cc.Cell : state.DefaultCellInfectedDestiny;
+        }
+
+        public static CommandCenter CommandCenterOf(ZXSystem_GameLevel level)
+        {
+            CommandCenter cc = TargetFor(Settlements.Updating);
+            return cc ?? level.CurrentCommandCenter;
+        }
+
+        [HarmonyPatch]
+        private static class BehaviourPatch
+        {
+            private static readonly MethodInfo DestinyGetter = AccessTools.PropertyGetter(typeof(ZXLevelState), nameof(ZXLevelState.DefaultCellInfectedDestiny));
+            private static readonly MethodInfo CommandCenterGetter = AccessTools.PropertyGetter(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.CurrentCommandCenter));
+
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                var types = new List<Type> { typeof(ZXBehaviour), typeof(Zombie) };
+                types.AddRange(typeof(ZXBehaviour).GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic));
+                types.AddRange(typeof(Zombie).GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic));
+                foreach (Type t in types)
+                    foreach (MethodInfo m in t.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    {
+                        if (m.IsAbstract || m.GetMethodBody() == null || m.IsGenericMethodDefinition) continue;
+                        List<KeyValuePair<OpCode, object>> code;
+                        try { code = PatchProcessor.ReadMethodBody(m).ToList(); } catch { continue; }
+                        if (code.Any(i => Equals(i.Value, DestinyGetter) || Equals(i.Value, CommandCenterGetter))) yield return m;
+                    }
+            }
+
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original)
+            {
+                MethodInfo destiny = AccessTools.Method(typeof(SwarmTargets), nameof(Destiny));
+                MethodInfo commandCenter = AccessTools.Method(typeof(SwarmTargets), nameof(CommandCenterOf));
+                int n = 0;
+                foreach (CodeInstruction ins in instructions)
+                {
+                    if (ins.Calls(DestinyGetter)) { ins.opcode = OpCodes.Call; ins.operand = destiny; n++; }
+                    else if (ins.Calls(CommandCenterGetter)) { ins.opcode = OpCodes.Call; ins.operand = commandCenter; n++; }
+                    yield return ins;
+                }
+                Log.Info("SwarmTargets: " + n + " target read(s) replaced in " + original.DeclaringType?.Name + "." + original.Name);
+            }
+        }
+    }
+}

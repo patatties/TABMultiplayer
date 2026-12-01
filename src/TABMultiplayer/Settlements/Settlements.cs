@@ -369,6 +369,9 @@ namespace TABMultiplayer.Settlements
             }
         }
 
+        /// <summary>The entity whose own update runs now on this thread (zombie swarm targets).</summary>
+        [ThreadStatic] public static DXEntity Updating;
+
         /// <summary>An entity's own update (production, training, building) works for its settlement.</summary>
         [HarmonyPatch(typeof(DXGame), "UpdateEntityIsolated")]
         private static class UpdateEntityPatch
@@ -378,12 +381,13 @@ namespace TABMultiplayer.Settlements
             {
                 __state = _context;
                 if (!Active) return;
+                Updating = entity;
                 _context = entity is ZXEntity ? OwnerOf(entity) : 0; // no lock for decoration and effects (speed)
                 if (_context > 0) { Economy.Ensure(_context); MayorParams.PointAtOwn(entity); }
             }
 
             [HarmonyFinalizer]
-            private static void Finalizer(int __state) => _context = __state;
+            private static void Finalizer(int __state) { _context = __state; Updating = null; }
         }
 
         /// <summary>Work queued for the next frame start (e.g. a Build order adds its building there) keeps its settlement.</summary>

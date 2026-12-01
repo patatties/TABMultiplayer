@@ -55,6 +55,26 @@ namespace TABMultiplayer.Settlements
         /// <summary>Test (TestDestroySettlement2AtTick): destroy settlement 2's Command Center at that tick (logic thread, every PC).</summary>
         public static void OnTickEnd(long tick)
         {
+            int swarmAt = Determinism.DeterminismTest.CurrentConfig?.TestSwarmAtTick ?? 0;
+            if (Settlements.Active && swarmAt > 0 && (tick == swarmAt || tick == swarmAt + 600 || tick == swarmAt + 1200))
+            {
+                // Test (TestSwarmAtTick): every zombie becomes part of a swarm; how they spread, and later where they are.
+                var targets = new int[Settlements.Count + 1];
+                var near = new int[Settlements.Count + 1];
+                int n = 0;
+                foreach (DXEntity e in DXGame.Current.EntitiesOfType(typeof(Zombie)).OrderBy(x => x.ID).ToList())
+                {
+                    if (!(e is Zombie z) || z.Disposed) continue;
+                    if (tick == swarmAt) z.AttackCommandCenter = true;
+                    n++;
+                    CommandCenter cc = SwarmTargets.TargetFor(z);
+                    if (cc != null) targets[Settlements.OwnerOf(cc)]++;
+                    for (int s = 1; s <= Settlements.Count; s++)
+                        if (s <= Settlements.StartCells.Count && Math.Abs(z.CellX - Settlements.StartCells[s - 1].X) + Math.Abs(z.CellY - Settlements.StartCells[s - 1].Y) <= 40) near[s]++;
+                }
+                Log.Info("Swarm test at tick " + tick + ": " + n + " zombies; targets " + string.Join(" ", Enumerable.Range(1, Settlements.Count).Select(s => "s" + s + "=" + targets[s]))
+                         + "; within 40 cells " + string.Join(" ", Enumerable.Range(1, Settlements.Count).Select(s => "s" + s + "=" + near[s])));
+            }
             int veteransAt = Determinism.DeterminismTest.CurrentConfig?.TestVeteransAtTick ?? 0;
             if (Settlements.Active && veteransAt > 0 && tick == veteransAt)
             {
