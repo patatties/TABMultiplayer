@@ -154,6 +154,20 @@ namespace TABMultiplayer.Determinism
                 h ^= e.ID;
                 h *= 1099511628211UL;
             }
+            // The level's own entities are the map: the same in every later save of one game. A save made during a session
+            // (Save and Exit, a resync, an autosave) then got the seed of the game's start, and the ID generator repeated the
+            // IDs of everything made since (2026-12-01: "Entity ID is taken", effects vs the bots' buildings). The colony's
+            // saved entities and its time differ per save: mix them in (order-free, so a dictionary's order does not matter).
+            ZX.ZXLevelState st = ZX.ZXLevelState.get_Current();
+            if (st?.LevelEntities != null)
+            {
+                ulong sum = 0;
+                foreach (ulong id in st.LevelEntities.Keys) { ulong x = id * 0x9E3779B97F4A7C15UL; sum += x ^ (x >> 31); }
+                h ^= sum + (ulong)st.LevelEntities.Count;
+                h *= 1099511628211UL;
+                h ^= (ulong)st.GameTimeInSeconds;
+                h *= 1099511628211UL;
+            }
             return (int)(h ^ (h >> 32));
         }
 

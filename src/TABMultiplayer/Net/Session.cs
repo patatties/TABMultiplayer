@@ -364,7 +364,8 @@ namespace TABMultiplayer.Net
             try
             {
                 string mp = ZXGame.get_SaveGameFolder();
-                if (!UseMultiplayerSaveFolder || File.Exists(Path.Combine(mp, name + ".zxsav"))) return;
+                // Tests always take the pinned copy (the test scripts restore that one; the multiplayer copy was played on).
+                if (!UseMultiplayerSaveFolder || (!AutoSession.Enabled && File.Exists(Path.Combine(mp, name + ".zxsav")))) return;
                 string parent = Path.GetDirectoryName(mp.TrimEnd('\\', '/'));
                 if (parent == null || !File.Exists(Path.Combine(parent, name + ".zxsav"))) return;
                 foreach (string ext in new[] { ".zxsav", ".zxcheck", Settlements.Settlements.SidecarExtension })
