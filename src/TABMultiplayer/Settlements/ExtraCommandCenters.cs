@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using DXVision;
@@ -86,28 +87,33 @@ namespace TABMultiplayer.Settlements
             float distance = _nCells >= 512 ? 72f : 44f;
             double baseAngle = (uint)_seed % 360u;
             int margin = 24;
+            int[] want = Profile(first.Cell);
+            Log.Info("Settlements: settlement 1's surroundings: " + Describe(want));
 
             for (int s = 2; s <= _settlements; s++)
             {
                 DXEntity cc = EntityTemplates.Buildings.get_CommandCenter().CreateInstance();
                 Size size = cc.CellSize;
+                // Equal start (user, 2026-12-01): of many free spots around the wanted direction, the one whose
+                // surroundings come closest to settlement 1's (trees, grass, stone, iron, gold, oil).
                 Point? spot = null;
+                double bestScore = -1;
                 double slice = 360.0 / (_settlements - 1);
-                for (int attempt = 0; attempt < 24 && spot == null; attempt++)
-                {
-                    // Around the wanted direction first (+-15 degrees per step), then closer or farther away.
-                    int step = (attempt % 8 + 1) / 2 * (attempt % 2 == 0 ? 1 : -1);
-                    float factor = attempt < 8 ? 1f : attempt < 16 ? 0.8f : 1.25f;
-                    double angle = (baseAngle + (s - 2) * slice + step * 15.0) * Math.PI / 180.0;
-                    int tx = first.CellX + (int)Math.Round(Math.Cos(angle) * distance * factor);
-                    int ty = first.CellY + (int)Math.Round(Math.Sin(angle) * distance * factor);
-                    if (tx < margin || ty < margin || tx > _nCells - margin || ty > _nCells - margin) continue;
-                    Rectangle? area = free.GetAreaNearPoint(tx, ty, size.Width + 4, size.Height + 4, 1.0);
-                    if (!area.HasValue) continue;
-                    Point centre = new Point(area.Value.X + area.Value.Width / 2, area.Value.Y + area.Value.Height / 2);
-                    if (Settlements.StartCells.Any(c => Distance(c, centre) < distance * 0.6f)) continue;
-                    spot = centre;
-                }
+                foreach (float factor in new[] { 1f, 0.85f, 1.15f, 0.7f, 1.3f })
+                    for (int step = -6; step <= 6; step++)
+                    {
+                        double angle = (baseAngle + (s - 2) * slice + step * 10.0) * Math.PI / 180.0;
+                        int tx = first.CellX + (int)Math.Round(Math.Cos(angle) * distance * factor);
+                        int ty = first.CellY + (int)Math.Round(Math.Sin(angle) * distance * factor);
+                        if (tx < margin || ty < margin || tx > _nCells - margin || ty > _nCells - margin) continue;
+                        Rectangle? area = free.GetAreaNearPoint(tx, ty, size.Width + 4, size.Height + 4, 1.0);
+                        if (!area.HasValue) continue;
+                        Point centre = new Point(area.Value.X + area.Value.Width / 2, area.Value.Y + area.Value.Height / 2);
+                        if (Settlements.StartCells.Any(c => Distance(c, centre) < distance * 0.6f)) continue;
+                        // Prefer the wanted direction a little: a small penalty per step away from it.
+                        double score = Score(Profile(centre), want) - Math.Abs(step) * 0.01 - Math.Abs(factor - 1f) * 0.05;
+                        if (score > bestScore) { bestScore = score; spot = centre; }
+                    }
                 if (spot == null)
                 {
                     Log.Error("Settlements: no room for settlement " + s + "'s Command Center on this map");
@@ -118,8 +124,128 @@ namespace TABMultiplayer.Settlements
                 free.SetRectangle(cc.CellArea, 0.0);
                 Settlements.SetStart(s, cc.Cell);
                 StartArmy(free, cc);
+                int[] before = Profile(cc.Cell);
+                int boost = 100; // test: TestStartResourcesPercent asks the top-up for more than settlement 1 has
+                try { boost = Math.Max(100, Config.Load(ModEntry.Mod.ModPath).TestStartResourcesPercent); } catch { }
+                TopUp(free, cc.Cell, before, want.Select(v => v * boost / 100).ToArray());
                 ClearCircle(free, cc.Cell, minDistance);
-                Log.Info("Settlements: settlement " + s + "'s Command Center at " + cc.Cell + " (first at " + first.Cell + ", map " + _nCells + ")");
+                Log.Info("Settlements: settlement " + s + "'s Command Center at " + cc.Cell + " (first at " + first.Cell + ", map " + _nCells
+                         + "): " + Describe(before) + " -> " + Describe(Profile(cc.Cell)));
+            }
+        }
+
+        // ---------------- equal start ----------------
+
+        // Resources and how far from the Command Center they count (cells): trees, grass, stone, iron, gold, oil.
+        private static readonly string[] Names = { "trees", "grass", "stone", "iron", "gold", "oil" };
+        private static readonly int[] Radius = { 12, 15, 22, 50, 50, 40 };
+        private static readonly int[] InnerRadius = { 4, 4, 8, 14, 14, 10 }; // top-ups don't go nearer than this
+
+        private static int[] Profile(Point c)
+        {
+            var n = new int[6];
+            DXGridLayerEnum<ZXMapLayerObjectType> objects = _drawer.LayerObjects;
+            DXGridLayerEnum<ZXMapLayerTerrainType> terrain = _drawer.LayerTerrain;
+            int r = Radius.Max();
+            for (int x = Math.Max(0, c.X - r); x < Math.Min(_nCells, c.X + r + 1); x++)
+                for (int y = Math.Max(0, c.Y - r); y < Math.Min(_nCells, c.Y + r + 1); y++)
+                {
+                    int d2 = (x - c.X) * (x - c.X) + (y - c.Y) * (y - c.Y);
+                    ZXMapLayerObjectType o = objects[x, y];
+                    if (o == ZXMapLayerObjectType.Tree && d2 <= Radius[0] * Radius[0]) n[0]++;
+                    else if (o == ZXMapLayerObjectType.MineralStone && d2 <= Radius[2] * Radius[2]) n[2]++;
+                    else if (o == ZXMapLayerObjectType.MineralIron && d2 <= Radius[3] * Radius[3]) n[3]++;
+                    else if (o == ZXMapLayerObjectType.MineralGold && d2 <= Radius[4] * Radius[4]) n[4]++;
+                    if (terrain[x, y] == ZXMapLayerTerrainType.Grass && o == ZXMapLayerObjectType.None && d2 <= Radius[1] * Radius[1]) n[1]++;
+                }
+            foreach (DXEntity e in _drawer.ExtraEntities)
+                if (e is OilSource && Distance(e.Cell, c) <= Radius[5]) n[5]++;
+            return n;
+        }
+
+        private static double Score(int[] have, int[] want)
+        {
+            double score = 0;
+            for (int k = 0; k < have.Length; k++) score += want[k] <= 0 ? 1 : Math.Min(1.0, have[k] / (double)want[k]);
+            return score;
+        }
+
+        private static string Describe(int[] n) => string.Join(" ", Names.Select((name, k) => name + " " + n[k]));
+
+        /// <summary>
+        /// Adds what is still missing (below 80% of settlement 1's) on free cells in the same distance band, in a fixed
+        /// order (rings outwards, the same on every PC): mineral and tree patches, grass, or an oil source.
+        /// </summary>
+        private static void TopUp(DXNoyseLayer free, Point c, int[] have, int[] want)
+        {
+            for (int k = 0; k < 6; k++)
+            {
+                int missing = want[k] - have[k];
+                if (missing <= 0 || have[k] >= want[k] * 0.8) continue;
+                if (k == 5) { for (int i = 0; i < missing; i++) AddOil(free, c); continue; }
+                int added = 0;
+                foreach (Point p in Ring(c, InnerRadius[k], Radius[k]))
+                {
+                    if (added >= missing) break;
+                    // A compact patch: start where a 3x3 block is free, fill it.
+                    if (!BlockFree(free, p, 3)) continue;
+                    for (int dx = 0; dx < 3 && added < missing; dx++)
+                        for (int dy = 0; dy < 3 && added < missing; dy++)
+                        {
+                            int x = p.X + dx, y = p.Y + dy;
+                            if (k == 1) _drawer.LayerTerrain[x, y] = ZXMapLayerTerrainType.Grass;
+                            else
+                            {
+                                _drawer.LayerObjects[x, y] = k == 0 ? ZXMapLayerObjectType.Tree : k == 2 ? ZXMapLayerObjectType.MineralStone
+                                    : k == 3 ? ZXMapLayerObjectType.MineralIron : ZXMapLayerObjectType.MineralGold;
+                                free[x, y] = 0.0;
+                            }
+                            added++;
+                        }
+                }
+                if (added > 0) Log.Info("Settlements:   added " + added + " " + Names[k] + " cells near " + c);
+            }
+        }
+
+        private static void AddOil(DXNoyseLayer free, Point c)
+        {
+            foreach (Point p in Ring(c, InnerRadius[5], Radius[5]))
+            {
+                if (!BlockFree(free, p, 4)) continue; // a 2x2 source with a free border
+                var area = new Rectangle(p.X + 1, p.Y + 1, 2, 2);
+                DXEntity oil = EntityTemplates.Geology.get_OilSource().CreateInstance();
+                oil.CellArea = area;
+                _drawer.ExtraEntities.Add(oil);
+                free.SetRectangle(area, 0.0);
+                Log.Info("Settlements:   added an oil source at " + area.Location);
+                return;
+            }
+        }
+
+        private static bool BlockFree(DXNoyseLayer free, Point p, int size)
+        {
+            if (p.X < 2 || p.Y < 2 || p.X + size >= _nCells - 2 || p.Y + size >= _nCells - 2) return false;
+            for (int x = p.X; x < p.X + size; x++)
+                for (int y = p.Y; y < p.Y + size; y++)
+                {
+                    if (free[x, y] < 1.0 || _drawer.LayerObjects[x, y] != ZXMapLayerObjectType.None) return false;
+                    ZXMapLayerTerrainType t = _drawer.LayerTerrain[x, y];
+                    if (t != ZXMapLayerTerrainType.Earth && t != ZXMapLayerTerrainType.Grass) return false;
+                }
+            return true;
+        }
+
+        /// <summary>Cells from radius <paramref name="from"/> outwards to <paramref name="to"/>, ring by ring, each ring in angle order.</summary>
+        private static IEnumerable<Point> Ring(Point c, int from, int to)
+        {
+            for (int r = from; r <= to; r += 2)
+            {
+                int steps = Math.Max(8, (int)(2 * Math.PI * r / 3));
+                for (int i = 0; i < steps; i++)
+                {
+                    double a = 2 * Math.PI * i / steps;
+                    yield return new Point(c.X + (int)Math.Round(Math.Cos(a) * r), c.Y + (int)Math.Round(Math.Sin(a) * r));
+                }
             }
         }
 

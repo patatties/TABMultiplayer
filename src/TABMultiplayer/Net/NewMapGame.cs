@@ -151,7 +151,7 @@ namespace TABMultiplayer.Net
             int test = 0; // before LoadLevel: read the ini itself (every test window shares it)
             try { test = Config.Load(ModEntry.Mod.ModPath).TestMapCells; } catch { }
             if (test > 0) return test;
-            return Settlements.Settlements.Count >= 3 ? 512 : 256;
+            return Settlements.Settlements.Count >= 2 ? 512 : 256; // a bigger map from 2 settlements on (user, 2026-12-01)
         }
 
         /// <summary>Test only (TestZombieFactor, percent): scales the infected population of a new map. 100 = the lobby's choice.</summary>
