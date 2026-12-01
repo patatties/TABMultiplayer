@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -93,18 +93,52 @@ namespace TABMultiplayer.Settlements
                 int s = Settlements.OwnerOf(e);
                 if (s == 0) continue;
                 seen.Add(e.ID);
-                Color tint = Tints[ColorIndex(s)];
-                Color now = o.ColorHue;
-                bool ours = Applied.TryGetValue(e.ID, out Color before) && now.ToArgb() == before.ToArgb();
-                if (ours || now.ToArgb() == Color.White.ToArgb())
-                {
-                    if (now.ToArgb() != tint.ToArgb()) o.ColorHue = tint;
-                    Applied[e.ID] = tint;
-                }
+                // The accent colour of the sprite becomes the settlement's colour (no filter over the whole sprite).
+                ApplyColour(e, o, s);
+                CSelectable selectable = e.get_CSelectable();
+                if (selectable?._OSelector != null) selectable._OSelector.ColorHue = MapColor(s); // made before the owner was known
                 UpdateChevron(e, o);
             }
             foreach (ulong gone in Applied.Keys.Where(id => !seen.Contains(id)).ToList()) Applied.Remove(gone);
             foreach (ulong gone in Chevrons.Keys.Where(id => !seen.Contains(id)).ToList()) RemoveChevron(gone);
+        }
+
+        // ---------------- unit colours (user, 2026-12-01: a native colour change instead of a filter) ----------------
+
+        // The game's own veteran look replaces one colour of the sprite (CVeteranUnit: Rangers and Soldiers orange,
+        // Snipers red-brown) with a shader. We use the same shader with the settlement colour as the target.
+        private static readonly Dictionary<long, DXShaderEffect_ReplaceColor> Shaders = new Dictionary<long, DXShaderEffect_ReplaceColor>();
+
+        private static DXShaderEffect_ReplaceColor ShaderFor(DXEntity e, int colorIndex)
+        {
+            // Snipers: red-brown (the game's veteran choice); other units: orange; buildings: the red of their banners.
+            int kind = e is Sniper ? 1 : e is Unit ? 0 : 2;
+            long key = kind * 100 + colorIndex;
+            if (!Shaders.TryGetValue(key, out DXShaderEffect_ReplaceColor shader))
+            {
+                Color source = kind == 1 ? Color.FromArgb(128, 57, 33) : kind == 0 ? Color.Orange : Color.FromArgb(150, 35, 30);
+                Shaders[key] = shader = new DXShaderEffect_ReplaceColor(source, MapColors[colorIndex], kind == 2 ? 0.2f : 0.25f);
+            }
+            return shader;
+        }
+
+        private static void ApplyColour(DXEntity e, DXObject o, int s)
+        {
+            DXShaderEffect_ReplaceColor shader = ShaderFor(e, ColorIndex(s));
+            if (!ReferenceEquals(o.ShaderEffect, shader)) o.ShaderEffect = shader;
+        }
+
+        /// <summary>The game resets a sprite's look (also its shader) on state changes: put the colour back at once.</summary>
+        [HarmonyPatch(typeof(DXComponentDefaultVisualState), nameof(DXComponentDefaultVisualState.ApplyStyle))]
+        private static class ApplyStylePatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(DXComponentDefaultVisualState __instance, DXObject o)
+            {
+                if (!Settlements.Active || o == null || !(__instance.Entity is ZXEntity z) || z._Team != ZXTeamType.Player) return;
+                int s = Settlements.OwnerOf(z);
+                if (s > 0) ApplyColour(z, o, s);
+            }
         }
 
         // ---------------- veteran chevron ----------------

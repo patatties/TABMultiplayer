@@ -51,7 +51,7 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 - [ ] Versus in a real game: own fog of war per settlement (now everyone sees everything), area damage (explosions) does not hurt the other settlement yet, and whether starts 150 cells apart feel right.
 - [ ] Alerts ("Our units are being attacked!") come for every settlement's units; make them per settlement (also in phase E).
 - [ ] A fallen settlement's players can only watch; a real spectator mode (free camera over the whole map, see everyone) comes with phase E.
-- [ ] Settlement colours in a real game: is the tint on units and buildings strong enough (or too strong)? Is the veteran chevron the right size? Chat and pings still use the player's own colour? (user's eyes)
+- [ ] Settlement colours (user's eyes): units now change their own accent colour (Rangers' hoods, Soldiers' vests) to the settlement colour, like the game's veteran look; blue comes out pale on Rangers. Buildings: the red banners did not visibly change yet (source colour guessed); find the right accent colour per building, or another way to mark buildings. Is the veteran chevron the right size?
 - [ ] Mayor window in a real game: the vote messages ("X voted for Y (1/2)") and the 60 s limit. Sound of the game's own mayor window is not played.
 - [ ] Sending resources to allies (gifting). User's decision.
 - [ ] Energy grids of two settlements that touch probably power each other's buildings (coverage is one map layer). Check, and filter by owner if needed.
