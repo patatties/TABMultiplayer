@@ -94,6 +94,49 @@ namespace TABMultiplayer.Settlements
             }
         }
 
+        /// <summary>
+        /// Area damage (explosions, flames, grenades): the game picks the entities in the area with a category mask; a
+        /// human's attack only hits zombies (and explosive things). In versus it also hits the other settlements, never
+        /// the own one. The mask is adjusted right before each area query of GetEntitiesInEffectAreaFromActor.
+        /// </summary>
+        public static uint AreaMask(uint mask, ZXEntity actor, ZX.Commands.ZXCommand command)
+        {
+            if (!On || actor == null || actor is Zombie) return mask;
+            if (command?.get_Params()?.FriendlyDamage == true) return mask; // already everyone
+            int s = Settlements.OwnerOf(actor);
+            return s > 0 ? mask | OthersOf(s) : mask;
+        }
+
+        [HarmonyPatch(typeof(ZX.Commands.ZXCommand), nameof(ZX.Commands.ZXCommand.GetEntitiesInEffectAreaFromActor))]
+        private static class AreaDamagePatch
+        {
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                MethodInfo query = AccessTools.Method(typeof(DXWorldGrid), nameof(DXWorldGrid.GetEntitiesInCircle),
+                    new[] { typeof(System.Drawing.PointF), typeof(float), typeof(uint), typeof(List<DXEntity>) });
+                MethodInfo adjust = AccessTools.Method(typeof(VersusRules), nameof(AreaMask));
+                var list = instructions.ToList();
+                int n = 0;
+                for (int i = list.Count - 1; i >= 1; i--)
+                {
+                    // ... position, radius, mask, <list argument> call: the mask is adjusted before the list argument.
+                    if (query == null || !list[i].Calls(query)) continue;
+                    CodeInstruction listArg = list[i - 1];
+                    var inserted = new[]
+                    {
+                        new CodeInstruction(System.Reflection.Emit.OpCodes.Ldarg_1),
+                        new CodeInstruction(System.Reflection.Emit.OpCodes.Ldarg_0),
+                        new CodeInstruction(System.Reflection.Emit.OpCodes.Call, adjust),
+                    };
+                    inserted[0].MoveLabelsFrom(listArg);
+                    list.InsertRange(i - 1, inserted);
+                    n++;
+                }
+                if (n == 0) Log.Error("Versus: no area query found in GetEntitiesInEffectAreaFromActor");
+                else Log.Info("Versus: area damage hits other settlements (" + n + " area queries)");
+                return list;
+            }
+        }
         [HarmonyPatch(typeof(ZXEntity), nameof(ZXEntity.GetEnemyMask))]
         private static class EnemyMaskPatch
         {
