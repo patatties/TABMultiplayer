@@ -140,6 +140,12 @@ namespace TABMultiplayer
         /// <summary>Test only: at this tick every player unit that can be a veteran becomes one (0 = never).</summary>
         public int TestVeteransAtTick { get; private set; }
 
+        /// <summary>Test only: new-map size in cells (128..512; 0 = automatic).</summary>
+        public int TestMapCells { get; private set; }
+
+        /// <summary>Test only: infected population of a new map in percent of the lobby's choice (0 = 100%).</summary>
+        public int TestZombieFactor { get; private set; }
+
         /// <summary>Test only: research done at the start for settlement 2 only, e.g. "TechFarms" (command type names, comma separated).</summary>
         public string TestResearchSettlement2 { get; private set; } = "";
 
@@ -369,6 +375,8 @@ RestoreSaveOnStart =
                 config.TestRich = GetBool(values, "TestRich", false);
                 config.TestDestroySettlement2AtTick = GetInt(values, "TestDestroySettlement2AtTick", 0);
                 config.TestVeteransAtTick = GetInt(values, "TestVeteransAtTick", 0);
+                config.TestMapCells = GetInt(values, "TestMapCells", 0);
+                config.TestZombieFactor = GetInt(values, "TestZombieFactor", 0);
                 if (values.TryGetValue("TestResearchSettlement2", out var trs)) config.TestResearchSettlement2 = trs.Trim();
                 if (values.TryGetValue("AutoSessionSettlements", out var ast)) config.AutoSessionSettlements = ast.Trim();
                 if (values.TryGetValue("TraceEntity", out var te) && ulong.TryParse(te, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong teId))

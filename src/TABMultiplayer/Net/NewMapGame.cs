@@ -113,10 +113,10 @@ namespace TABMultiplayer.Net
                     {
                         Name = s.Name,
                         Seed = s.Seed,
-                        NCells = 256,
+                        NCells = MapCells(),
                         ThemeType = s.Theme,
                         FactorGameDuration = Durations[s.Duration].Factor,
-                        FactorZombiePopulation = InfectedLevels[s.Infected].Factor,
+                        FactorZombiePopulation = InfectedLevels[s.Infected].Factor * ZombieFactor(),
                         DifficultyType = (ZXSurvivalDifficultyType)Math.Min(s.Duration, s.Infected),
                     };
                     ZXGameState.set_Current(new ZXGameState(s.Name));
@@ -140,6 +140,29 @@ namespace TABMultiplayer.Net
                 try { game.CurrentGameSystem.ShowScene(); }
                 catch (Exception ex) { Log.Error("NewMapGame: ShowScene failed", ex); throw; }
             }, LoadingMessages(game), showLoadingScreen: true);
+        }
+
+        /// <summary>
+        /// Map size in cells: the game's survival maps are 256; settlement games (phase C) need room for several starts.
+        /// The generator's maximum is 512 (4x the area). Test setting TestMapCells overrides it.
+        /// </summary>
+        private static int MapCells()
+        {
+            int test = 0; // before LoadLevel: read the ini itself (every test window shares it)
+            try { test = Config.Load(ModEntry.Mod.ModPath).TestMapCells; } catch { }
+            if (test > 0) return test;
+            return Settlements.Settlements.Count >= 3 ? 512 : 256;
+        }
+
+        /// <summary>Test only (TestZombieFactor, percent): scales the infected population of a new map. 100 = the lobby's choice.</summary>
+        private static float ZombieFactor()
+        {
+            int percent = 0;
+            try { percent = Config.Load(ModEntry.Mod.ModPath).TestZombieFactor; } catch { }
+            if (percent > 0) return percent / 100f;
+            // A 512 map has 4x the area and the game fills it with 4x the zombies; the deterministic tick handles every
+            // entity one by one, so that ran at ~9 ticks/s (2 windows, one PC). Half the density: ~16 ticks/s there.
+            return MapCells() >= 512 ? 0.5f : 1f;
         }
 
         /// <summary>The loading screen tips, as the game's own new-game button passes them.</summary>
