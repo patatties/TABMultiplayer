@@ -58,6 +58,7 @@ namespace TABMultiplayer.Settlements
         /// <summary>Test (TestDestroySettlement2AtTick): destroy settlement 2's Command Center at that tick (logic thread, every PC).</summary>
         public static void OnTickEnd(long tick)
         {
+            if (Settlements.Active && tick == 300) OwnCounts.LogCheck();
             int gatherAt = Determinism.DeterminismTest.CurrentConfig?.TestGatherAtTick ?? 0;
             if (Settlements.Active && gatherAt > 0 && tick == gatherAt && Settlements.StartCells.Count > 0)
             {

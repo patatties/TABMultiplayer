@@ -58,7 +58,6 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 - [ ] Mayor window in a real game: the vote messages ("X voted for Y (1/2)") and the 60 s limit. Sound of the game's own mayor window is not played.
 - [ ] Sending resources to allies (gifting). User's decision.
 - [ ] Colonists walking between buildings (SysColonists) walk to any settlement's buildings (looks only).
-- [ ] Wonders (`MaxInstances`) count over all settlements.
 - [ ] Inspect allied units and buildings (click to see their info without commanding them). C2 blocks selecting them completely for now.
 - [ ] Input handled at frame start sees the own settlement, but the network orders of that frame run just before it; check in a real game that build buttons and "not enough resources" messages always match the own stock.
 - [ ] No friendly fire, and no targeting of allies.
