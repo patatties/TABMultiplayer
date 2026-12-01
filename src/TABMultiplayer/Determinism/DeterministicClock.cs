@@ -413,6 +413,7 @@ namespace TABMultiplayer.Determinism
                     _backlogMs -= TickMs;
                     __instance.GameTime = last + TickMs; // exactly one logic tick this frame
                     Ticks++;
+                    _tickWallMs = RealTime.Elapsed.TotalMilliseconds;
                     long clockStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     InterpolateAllPositions(__instance);
                     long clockMid = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -583,6 +584,25 @@ namespace TABMultiplayer.Determinism
         /// SetCamera or after RenderFrame, when the tick has finished. Catch-up frames (no drawing) keep the old order.
         /// </summary>
         public static bool OverlapDrawing = true;
+
+        /// <summary>ini SmoothDrawing (default on): moving units are drawn at a draw time between two ticks.</summary>
+        public static bool SmoothDrawing = true;
+
+        private static double _tickWallMs;
+
+        /// <summary>
+        /// Looks only (2026-12-01: the game looked like 30 FPS at a higher frame rate): the game time to draw moving things
+        /// at. GameTime moves in whole ticks (33 ms), so without this units moved 30 times a second whatever the frame
+        /// rate. Here: the last tick's GameTime plus the real time since that tick (x game speed), at most one tick ahead.
+        /// Only RenderPosition uses it, for the display-only position; the simulation never reads it.
+        /// </summary>
+        public static double DrawTime(DXGame game)
+        {
+            double t = game.GameTime;
+            if (!SmoothDrawing || !Active || game.Paused) return t;
+            double ahead = (RealTime.Elapsed.TotalMilliseconds - _tickWallMs) * Math.Max(0.0, game.GameSpeed);
+            return t + Math.Max(0.0, Math.Min(TickMs, ahead));
+        }
 
         /// <summary>True while the logic tick runs next to the drawing (the economy must not be switched for the UI).</summary>
         public static volatile bool LogicOverlapping;

@@ -83,6 +83,7 @@ namespace TABMultiplayer.Determinism
                 TestBot.Reset(_config.TestBotEveryMs);
                 Profiler.Reset(_config.Profile, _config.ProfileZombieParts);
                 DeterministicClock.OverlapDrawing = _config.OverlapDrawing;
+                DeterministicClock.SmoothDrawing = _config.SmoothDrawing;
                 DeterministicClock.CatchUpBehindTicks = _config.CatchUpBehindTicks;
                 ParallelZombies.Reset(_config.DeterministicMode && _config.ParallelZombies, SimRandom.Seed,
                     Instance.Id == 2 && _config.TestParallelWorkersInstance2 > 0 ? _config.TestParallelWorkersInstance2 : _config.ParallelWorkers);

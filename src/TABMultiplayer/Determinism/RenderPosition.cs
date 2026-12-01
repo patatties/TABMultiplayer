@@ -67,10 +67,28 @@ namespace TABMultiplayer.Determinism
                 return;
             }
             if (TestNoDisplayPosition) return;
+            // Smooth drawing: the same interpolation as DXPhysicBody.InterpolatedPosition, at the draw time between two
+            // ticks instead of the tick's GameTime (display only, see DeterministicClock.DrawTime).
+            DXPhysicBody body = entity.Body;
+            if (DeterministicClock.SmoothDrawing && body != null)
+            {
+                try { position = DisplayPosition(body, DeterministicClock.DrawTime(DXGame.Current)); }
+                catch { /* keep the game's own value */ }
+            }
             ref PointF field = ref PositionField(entity);
             if (field == position) return;
             Saved.Enqueue(new KeyValuePair<DXEntity, PointF>(entity, field));
             field = position; // display only: no cell change
+        }
+
+        private static PointF DisplayPosition(DXPhysicBody b, double time)
+        {
+            if (DXPhysicWorld.TimeBodyPosition == DXPhysicWorld.TimeLastBodyPosition) return b.PositionComputed;
+            if (b.LastPositionComputed == b.PositionComputed) return b.PositionComputed;
+            float f = (float)((time - 83.33333333333333 - DXPhysicWorld.TimeLastBodyPosition) * DXPhysicWorld.FactorTimeForInterpolation);
+            if (f <= 0f) return b.LastPositionComputed;
+            if (f >= 1.5f) f = 1.5f;
+            return DXHelper_Interpolator.Interpolate(b.LastPositionComputed, b.PositionComputed, f);
         }
 
         /// <summary>Put the simulation positions back. Main thread, the render's parallel loop has finished.</summary>

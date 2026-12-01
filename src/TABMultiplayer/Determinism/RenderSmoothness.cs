@@ -30,7 +30,7 @@ namespace TABMultiplayer.Determinism
         {
             public PointF Last;
             public float Dx, Dy;   // last non-zero step
-            public bool HasLast, HasStep;
+            public bool HasLast, HasStep, WasMoving;
         }
 
         private static readonly ConcurrentDictionary<ulong, Track> Tracks = new ConcurrentDictionary<ulong, Track>();
@@ -38,6 +38,9 @@ namespace TABMultiplayer.Determinism
         private static readonly float[] Thresholds = { 0.0001f, 0.002f, 0.005f, 0.01f, 0.02f };
         private static readonly long[] ThSteps = new long[5], ThReversals = new long[5];
         private static long _steps, _reversals;
+        // Smooth drawing: frames in which a unit that moved in the previous frame stands still (positions that only
+        // change with the 30-per-second ticks show as ~50% at 60 frames per second).
+        private static long _moving, _stalls;
         private static long _totalSteps, _totalReversals;
         private static readonly Stopwatch Timer = Stopwatch.StartNew();
 
@@ -64,6 +67,9 @@ namespace TABMultiplayer.Determinism
             float dx = drawn.X - t.Last.X, dy = drawn.Y - t.Last.Y;
             t.Last = drawn;
             float len = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (len >= MinStep && len <= 2f) { Interlocked.Increment(ref _moving); t.WasMoving = true; }
+            else if (len < Thresholds[0] && t.WasMoving) { Interlocked.Increment(ref _stalls); t.WasMoving = false; }
+            else t.WasMoving = false;
             if (len < Thresholds[0]) return;
             if (len > 2f) { t.HasStep = false; return; } // teleport / respawn / was off screen: not a walking step
             if (t.HasStep)
@@ -108,6 +114,8 @@ namespace TABMultiplayer.Determinism
                 cal.Append(string.Format(CultureInfo.InvariantCulture, " {0}={1:F1}%/{2}", Thresholds[i], s == 0 ? 0 : 100.0 * r / s, s));
             }
             line += cal;
+            long moving = Interlocked.Exchange(ref _moving, 0), stalls = Interlocked.Exchange(ref _stalls, 0);
+            if (moving + stalls > 0) line += string.Format(CultureInfo.InvariantCulture, " | stalls {0:F1}% of {1} moving frames", 100.0 * stalls / (moving + stalls), moving + stalls);
             if (steps >= MinSamples && pct > MaxReversalPercent) Log.Error(line + " -> JITTER (limit " + MaxReversalPercent + "%)");
             else Log.Info(line);
         }
