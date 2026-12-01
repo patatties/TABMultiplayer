@@ -124,6 +124,7 @@ namespace TABMultiplayer.Settlements
         {
             if (++_frame % 6 != 0) return;
             TestSend();
+            TestViewAlly();
             ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
             DXObject gui = level?._OGUI;
             int own = Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
@@ -196,7 +197,21 @@ namespace TABMultiplayer.Settlements
             _shownFor = "";
         }
 
-        private static bool _testSent;
+        private static bool _testSent, _testViewed;
+
+        /// <summary>Test (TestViewAllyAtTick, main thread): player 2 selects settlement 1's Command Center (view only).</summary>
+        private static void TestViewAlly()
+        {
+            int at = Determinism.DeterminismTest.CurrentConfig?.TestViewAllyAtTick ?? 0;
+            if (at <= 0 || _testViewed || Determinism.DeterministicClock.Ticks < at || Net.Lockstep.LocalPlayer != 2 || !Settlements.Active) return;
+            _testViewed = true;
+            CommandCenter cc = DXGame.Current.EntitiesOfType(typeof(CommandCenter)).OfType<CommandCenter>().FirstOrDefault(c => Settlements.OwnerOf(c) == 1);
+            if (cc == null) return;
+            CSelectable.UnSelectAll();
+            cc.get_CSelectable().Selected = true;
+            ZXSystem_GameLevel.get_Current()?.CenterCameraAtCell(cc.Cell, 24);
+            Log.Info("Gifts: test selects settlement 1's Command Center: selected = " + cc.get_CSelectable().Selected);
+        }
 
         /// <summary>Test (TestGiftAtTick, main thread): player 1 sends 100 gold and 100 wood to settlement 2 (no market needed).</summary>
         private static void TestSend()

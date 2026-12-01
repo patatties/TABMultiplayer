@@ -191,6 +191,9 @@ namespace TABMultiplayer
         /// <summary>Test only: the Tab player overview is always shown (and logged).</summary>
         public bool TestPlayerOverview { get; private set; }
 
+        /// <summary>Test only: at this tick player 2 selects settlement 1's Command Center (view only).</summary>
+        public int TestViewAllyAtTick { get; private set; }
+
         /// <summary>Diagnostics: log where each tick's time goes, every 300 ticks (Profiler).</summary>
         public bool Profile { get; private set; }
 
@@ -453,6 +456,7 @@ RestoreSaveOnStart =
                 config.TestColorAllSettlement = GetInt(values, "TestColorAllSettlement", 0);
                 config.TestGiftAtTick = GetInt(values, "TestGiftAtTick", 0);
                 config.TestPlayerOverview = GetBool(values, "TestPlayerOverview", false);
+                config.TestViewAllyAtTick = GetInt(values, "TestViewAllyAtTick", 0);
                 config.Profile = GetBool(values, "Profile", false);
                 config.TestMayorAutoVote = GetBool(values, "TestMayorAutoVote", false);
                 config.TestMayorAtTick = GetInt(values, "TestMayorAtTick", 0);

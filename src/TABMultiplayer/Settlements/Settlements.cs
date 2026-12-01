@@ -357,7 +357,29 @@ namespace TABMultiplayer.Settlements
             {
                 if (!value || !Active || ApplyingOrder || TestSelectAny) return;
                 int own = SettlementOfPlayer(Net.Lockstep.LocalPlayer);
-                if (own != 0 && (OwnerOf(__instance.Entity) != own || Defeat.HasFallen(own))) value = false;
+                if (own == 0 || (OwnerOf(__instance.Entity) == own && !Defeat.HasFallen(own))) return;
+                // Someone else's unit or building (an ally's, an enemy's, a zombie; or anything for a spectator): view
+                // only, so only on its own (2026-12-01). Orders never reach it: MayCommand refuses them on every PC.
+                int others = CSelectable.AllSelected.Count - (CSelectable.AllSelected.Contains(__instance) ? 1 : 0);
+                if (others > 0) { value = false; return; }
+                ViewOnly = __instance.Entity as ZXEntity;
+            }
+        }
+
+        /// <summary>The selection is someone else's entity (view only): the command panel shows no orders.</summary>
+        public static ZXEntity ViewOnly;
+
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.UpdateCommands))]
+        private static class ViewOnlyCommandsPatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(ZXSystem_GameLevel __instance)
+            {
+                ZXEntity v = ViewOnly;
+                if (v == null) return;
+                if (!Active || v.Disposed || v.get_CSelectable()?.Selected != true) { ViewOnly = null; return; }
+                try { __instance._CommandsControl?.Clear(); }
+                catch (Exception ex) { Log.Error("Settlements: hiding the orders of a view-only selection failed", ex); }
             }
         }
 

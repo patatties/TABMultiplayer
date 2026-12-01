@@ -12,6 +12,7 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| Claude | Change | **View-only selection:** another settlement's unit or building (ally, enemy, zombie; anything for a spectator) can be clicked on its own to see its info; orders never reach it (MayCommand refuses them on every PC) and the command panel is cleared for it. Checked on a screenshot (an ally's Command Center); identical with bots. | to-do (phase C). |
 | Claude | Change | **Spectator view for fallen settlements:** the whole map, every zombie and every settlement's units visible (display only, VersusFog); the free camera already worked. Tested: after settlement 2 fell, its window shows the full map; identical. | to-do (phase C/E). |
 | Claude | Change | **Player overview** (UI/PlayerOverview.cs): hold Tab for name, settlement and colour, ping, status (playing / fallen / left), colonists and army per player. Checked on a screenshot. | to-do (phase C). |
 | Claude | Change | **Sending resources to allies** (Settlements/Gifts.cs, lockstep order kind Gift): co-op only, the sender needs a finished market; panel with buttons per resource and ally when the own market is selected (100, Shift 500), 10% lost; the game's own AddGold/AddWood... on both sides (storage rules). Tested: 100 gold 100->0 / 100->190, wood limited to the 20 in stock (18 arrived), the same tick on both PCs, identical. | User's decision. |
