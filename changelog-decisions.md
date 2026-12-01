@@ -12,6 +12,10 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| user | Decision | **Energy grids are never shared between settlements**, in co-op and in versus; only "One settlement" has one grid. | |
+| Claude | Change | **Energy grid per settlement** (`Settlements/EnergyGrids.cs`): one energy map per settlement, swapped together with the economy; the world energy pass runs per settlement (only its own Command Center feeds its own buildings, chained over its own buildings). Overlay, minimap and building placement show the own grid. Tested: co-op on 512 with bots, restore of a co-op save, one settlement: all identical; each grid is 0 at the other Command Center. | User's decision above. |
+| user | Decision | Unit colours: blue and green were still hard to tell apart. Claude tried full-saturation colours and a brightness/saturation boost; the user asked to **go back to the earlier colours and pick this up later**. | |
+| Claude | Change | Finding for later: the game's replace-colour shader only changes the **hue** (it keeps a pixel's saturation and brightness), so blue looks much darker than green at the same brightness. Test helper `TestGatherAtTick` (all units to settlement 1, camera fixed there) for colour screenshots. | |
 | user | Decision | **Phase C is essential** and starts now. | |
 | user | Decision | **Settlements:** each player can have an own settlement (own economy, army, Command Center and research), or several players run one settlement together; then everything in it is shared, as in today's shared colony. | |
 | user | Decision | **Research** follows the settlement: own settlement, own research; shared settlement, shared research. In a shared settlement the players **vote for a new mayor**. | |

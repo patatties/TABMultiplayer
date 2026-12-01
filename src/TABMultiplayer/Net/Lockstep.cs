@@ -886,6 +886,7 @@ namespace TABMultiplayer.Net
             if (tick % (HashInterval * 10) == 0 && Settlements.Settlements.Active)
             {
                 Log.Info("Economy at tick " + tick + ": " + Settlements.Economy.Describe());
+                Log.Info("Energy at tick " + tick + ": " + Settlements.EnergyGrids.Describe());
                 Settlements.Economy.LogResearchCheck();
             }
             var detail = new HashDetail();

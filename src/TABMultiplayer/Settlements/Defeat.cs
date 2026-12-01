@@ -58,6 +58,20 @@ namespace TABMultiplayer.Settlements
         /// <summary>Test (TestDestroySettlement2AtTick): destroy settlement 2's Command Center at that tick (logic thread, every PC).</summary>
         public static void OnTickEnd(long tick)
         {
+            int gatherAt = Determinism.DeterminismTest.CurrentConfig?.TestGatherAtTick ?? 0;
+            if (Settlements.Active && gatherAt > 0 && tick == gatherAt && Settlements.StartCells.Count > 0)
+            {
+                // Test (TestGatherAtTick): every settlement's units walk to settlement 1's start, side by side (colour shots).
+                var travel = ZXCommand.Get<ZX.Commands.Travel>();
+                Point to = Settlements.StartCells[0];
+                foreach (DXEntity e in DXGame.Current.EntitiesOfType(typeof(Unit)).OrderBy(x => x.ID).ToList())
+                {
+                    if (!(e is Unit u) || u.Disposed) continue;
+                    int s = Settlements.OwnerOf(u);
+                    if (s > 0) travel?.Execute(u, new ZXCommandTarget(new PointF(to.X + 2f + s * 3f, to.Y + 6f)));
+                }
+                Log.Info("Settlements: test gathers every settlement's units at settlement 1 at tick " + tick);
+            }
             int clashAt = Determinism.DeterminismTest.CurrentConfig?.TestVersusClashAtTick ?? 0;
             if (Settlements.Active && clashAt > 0 && tick == clashAt && Settlements.StartCells.Count > 0)
             {

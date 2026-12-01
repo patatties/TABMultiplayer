@@ -74,6 +74,7 @@ namespace TABMultiplayer.Settlements
             StartCells.Clear();
             _loadedSidecar = null;
             Economy.Reset();
+            EnergyGrids.Reset();
             Defeat.Reset();
             Colors.Reset();
             Mayors.Reset();

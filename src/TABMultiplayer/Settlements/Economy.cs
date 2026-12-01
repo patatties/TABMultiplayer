@@ -170,6 +170,7 @@ namespace TABMultiplayer.Settlements
         /// <summary>Load settlement <paramref name="s"/>'s values into the live object (no-op when it is loaded).</summary>
         public static void Ensure(int s)
         {
+            if (s > 0) EnergyGrids.Use(s); // the energy map goes with the economy
             if (s <= 0 || _stores == null || s >= _stores.Length) return;
             lock (Gate)
             {

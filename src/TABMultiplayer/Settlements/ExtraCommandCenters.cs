@@ -86,6 +86,7 @@ namespace TABMultiplayer.Settlements
             try { minDistance = ZXMapTheme.get_AllThemes()[_theme].MinDistanceForWeakInfected; } catch { }
             // Co-op: close together; versus: far apart.
             float distance = Settlements.Versus ? (_nCells >= 512 ? 150f : 85f) : (_nCells >= 512 ? 72f : 44f);
+            try { int test = Config.Load(ModEntry.Mod.ModPath).TestStartDistance; if (test > 0) distance = test; } catch { }
             double baseAngle = (uint)_seed % 360u;
             int margin = 24;
             int[] want = Profile(first.Cell);

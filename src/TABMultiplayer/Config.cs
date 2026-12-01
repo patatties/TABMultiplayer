@@ -152,6 +152,12 @@ namespace TABMultiplayer
         /// <summary>Test only: the equal-start top-up aims at this percentage of settlement 1's resources (default 100).</summary>
         public int TestStartResourcesPercent { get; private set; } = 100;
 
+        /// <summary>Test only: distance in cells between the starts of new-map settlements (0 = automatic).</summary>
+        public int TestStartDistance { get; private set; }
+
+        /// <summary>Test only: at this tick every settlement's units walk to settlement 1's start (0 = never).</summary>
+        public int TestGatherAtTick { get; private set; }
+
         /// <summary>Diagnostics: log where each tick's time goes, every 300 ticks (Profiler).</summary>
         public bool Profile { get; private set; }
 
@@ -401,6 +407,8 @@ RestoreSaveOnStart =
                 config.TestSwarmAtTick = GetInt(values, "TestSwarmAtTick", 0);
                 config.TestVersusClashAtTick = GetInt(values, "TestVersusClashAtTick", 0);
                 config.TestStartResourcesPercent = GetInt(values, "TestStartResourcesPercent", 100);
+                config.TestStartDistance = GetInt(values, "TestStartDistance", 0);
+                config.TestGatherAtTick = GetInt(values, "TestGatherAtTick", 0);
                 config.Profile = GetBool(values, "Profile", false);
                 config.TestMayorAutoVote = GetBool(values, "TestMayorAutoVote", false);
                 config.TestMayorAtTick = GetInt(values, "TestMayorAtTick", 0);

@@ -77,7 +77,17 @@ namespace TABMultiplayer.Settlements
             private static void Prefix()
             {
                 if (!Settlements.Active || !Determinism.DeterminismTest.LevelReady || ++_frame % 10 != 0) return;
-                try { Update(); }
+                try
+                {
+                    Update();
+                    // Test (TestGatherAtTick): the camera stays on the gathering point (colour screenshots).
+                    int gather = Determinism.DeterminismTest.CurrentConfig?.TestGatherAtTick ?? 0;
+                    if (gather > 0 && Determinism.DeterministicClock.Ticks > gather && Settlements.StartCells.Count > 0)
+                    {
+                        Point c = Settlements.StartCells[0];
+                        ZXSystem_GameLevel.get_Current()?.CenterCameraAtCell(new Point(c.X + 5, c.Y + 6), 18);
+                    }
+                }
                 catch (Exception ex) { Log.Error("Settlements: colours failed", ex); }
             }
         }
