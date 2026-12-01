@@ -87,8 +87,9 @@ namespace TABMultiplayer.UI
             bool versus = Session.Kind == Session.GameMode.Versus;
             if (Session.Mode == "newmap")
             {
-                cells = n >= 2 ? 512 : 256;
-                List<Point> targets = Settlements.ExtraCommandCenters.TargetsFor(n, cells, versus, 0, cells >= 512 ? 72f : 44f, out _);
+                int size = Session.MapSettings?.Size ?? -1;
+                cells = size >= 0 && size < NewMapGame.Sizes.Length ? NewMapGame.Sizes[size].Cells : n >= 2 ? 512 : 256;
+                List<Point> targets = Settlements.ExtraCommandCenters.TargetsFor(n, cells, versus, 0, cells >= 512 ? 72f : cells >= 384 ? 60f : 44f, out _);
                 for (int s = 1; s <= n; s++) starts.Add((targets[s - 1], ColorOf(s), s));
                 caption = "Map " + cells + "x" + cells + ": " + (n >= 2 ? (versus ? "corner starts" : "starts around the middle") + "\n(the map's seed turns them)" : "start in the middle");
                 return;

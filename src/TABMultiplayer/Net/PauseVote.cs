@@ -194,7 +194,19 @@ namespace TABMultiplayer.Net
                 ClearRequest();
             }
             CheckTestTrigger();
+            // The game pauses itself when a menu or window opens (Esc menu, mayor window...): DXGame.Paused = true. The
+            // JIT inlines that small setter into those callers, so the setter patch does not always see it, and that
+            // player's clock stopped while everyone else waited for them (user, 2026-12-01: Esc stopped the game for
+            // both). In a session only the vote pauses: put any other change back, every frame.
+            DXGame game = DXGame.Current;
+            if (Enforced && game != null && game.Paused != Paused)
+            {
+                if (_unpauseLogs++ < 5) Log.Info("PauseVote: the game paused itself (a menu or window); in multiplayer it keeps running");
+                SetPausedDirect(game, Paused);
+            }
         }
+
+        private static int _unpauseLogs;
 
         private static readonly Stopwatch TriggerPoll = Stopwatch.StartNew();
 

@@ -61,6 +61,9 @@ namespace TABMultiplayer.Settlements
         {
             if (Settlements.Active && tick == 300) OwnCounts.LogCheck();
             ResourceBoost.OnTickEnd(tick);
+            if (Settlements.Active && tick == 2) LogArmies();
+            int pickAt = Determinism.DeterminismTest.CurrentConfig?.TestPickupAtTick ?? 0;
+            if (Settlements.Active && pickAt > 0 && tick == pickAt) TestPickup();
             int desyncAt = Determinism.DeterminismTest.CurrentConfig?.TestDesyncAtTick ?? 0;
             if (desyncAt > 0 && tick == desyncAt && Instance.Id == 2 && !_testDesynced)
             {
@@ -156,6 +159,40 @@ namespace TABMultiplayer.Settlements
                 Log.Info("Settlements: test destroys settlement 2's Command Center #" + e.ID + " at tick " + tick);
                 e.GetComponent<CLife>()?.AddDamage(10000000, false, default(ZXDamageType));
             }
+        }
+
+        /// <summary>Test (TestPickupAtTick): a unit of the last settlement takes the first gold item on the map; who gets the gold?</summary>
+        private static void TestPickup()
+        {
+            DXEntity item = DXGame.Current.EntitiesOfType(typeof(PickableGold)).OrderBy(e => e.ID).FirstOrDefault(e => !e.Disposed);
+            Human unit = DXGame.Current.EntitiesOfType(typeof(Human)).OrderBy(e => e.ID).OfType<Human>().FirstOrDefault(h => Settlements.OwnerOf(h) == Settlements.Count);
+            if (item == null || unit == null) { Log.Info("Test pickup: no gold item or unit"); return; }
+            string Gold()
+            {
+                int before = Economy.Loaded;
+                var parts = new List<string>();
+                try { for (int s = 1; s <= Settlements.Count; s++) { Economy.Ensure(s); parts.Add("s" + s + "=" + ZXLevelState.get_Current().Gold); } }
+                finally { Economy.Ensure(before); }
+                return string.Join(" ", parts);
+            }
+            string was = Gold();
+            ((PickableItem)item).TakeBy(unit);
+            Log.Info("Test pickup: settlement " + Settlements.Count + "'s " + unit.GetType().Name + " took " + item.GetType().Name + "; gold " + was + " -> " + Gold());
+        }
+
+        /// <summary>At the start: how far each settlement's units are from its own Command Center (the start army belongs next to it).</summary>
+        private static void LogArmies()
+        {
+            var parts = new List<string>();
+            for (int s = 1; s <= Settlements.Count; s++)
+            {
+                DXEntity cc = DXGame.Current.EntitiesOfType(typeof(CommandCenter)).FirstOrDefault(e => Settlements.OwnerOf(e) == s);
+                if (cc == null) continue;
+                var d = DXGame.Current.EntitiesOfType(typeof(Unit)).Where(e => Settlements.OwnerOf(e) == s)
+                    .Select(e => (int)Math.Sqrt((e.CellX - cc.CellX) * (e.CellX - cc.CellX) + (e.CellY - cc.CellY) * (e.CellY - cc.CellY))).OrderBy(x => x).ToList();
+                parts.Add("s" + s + ": " + d.Count + " unit(s) at " + string.Join(",", d) + " cells");
+            }
+            Log.Info("Settlements: start armies from their Command Center: " + string.Join("; ", parts));
         }
 
         /// <summary>Test (TestWaveAtTick, logic thread, every PC): the first wave that has not come yet comes now.</summary>

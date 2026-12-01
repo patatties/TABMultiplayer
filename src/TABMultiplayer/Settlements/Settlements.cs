@@ -177,6 +177,12 @@ namespace TABMultiplayer.Settlements
             if (!Active) return;
             Economy.CheckLevel();
             if (!_cameraDone) CameraToOwnStart();
+            if (_cameraCheckAt != null && _cameraCheckAt.Elapsed.TotalSeconds > 8)
+            {
+                _cameraCheckAt = null;
+                ZXSystem_GameLevel lv = ZXSystem_GameLevel.get_Current();
+                if (lv != null) Log.Info("Settlements: camera diag 8 s later: " + lv.Scene.CameraArea + ", opening zoom " + ZXSystem_GameLevel._ShowNewGameAnimation);
+            }
             List<DXEntity> pending;
             lock (Gate)
             {
@@ -197,6 +203,7 @@ namespace TABMultiplayer.Settlements
         }
 
         private static bool _cameraDone;
+        private static System.Diagnostics.Stopwatch _cameraCheckAt;
 
         /// <summary>The game starts every camera at the first Command Center; a player of another settlement starts at its own (view only).</summary>
         private static void CameraToOwnStart()
@@ -206,8 +213,28 @@ namespace TABMultiplayer.Settlements
             {
                 int own = SettlementOfPlayer(Net.Lockstep.LocalPlayer);
                 if (own < 1 || own > StartCells.Count) return; // also settlement 1: its start need not be the game's
-                ZXSystem_GameLevel.get_Current()?.CenterCameraAtCell(StartCells[own - 1], 30);
-                Log.Info("Settlements: camera to settlement " + own + "'s start " + StartCells[own - 1]);
+                ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
+                if (level == null) return;
+                RectangleF before = level.Scene.CameraArea;
+                // The own Command Center as it is drawn (its scene object), else its start cell.
+                DXEntity cc = DXGame.Current.EntitiesOfType(typeof(CommandCenter)).FirstOrDefault(e => !e.Disposed && OwnerOf(e) == own);
+                PointF? drawn = cc?.SceneObject != null ? (PointF?)cc.SceneObject.Center : null;
+                if (drawn.HasValue) level.Scene.SetCameraCenter(drawn.Value, 30);
+                else level.CenterCameraAtCell(StartCells[own - 1], 30);
+                Log.Info("Settlements: camera diag: cell " + StartCells[own - 1] + " scene point " + DXWorldGrid.ScenePointFromWorldCell(StartCells[own - 1])
+                         + ", Command Center drawn at " + (drawn.HasValue ? drawn.Value.ToString() : "-") + " (cell " + cc?.Cell + ")"
+                         + ", camera before " + before + ", after " + level.Scene.CameraArea + ", opening zoom " + ZXSystem_GameLevel._ShowNewGameAnimation
+                         + " end " + level._NewGameAnimationFinalArea + ", playable " + DXLevel.Current?.PlayableArea);
+                _cameraCheckAt = System.Diagnostics.Stopwatch.StartNew();
+                // A new map opens with the game's 6 s zoom-in: it keeps setting the camera towards the area it took at its
+                // first frame (the game's own start) and ended there (user, 2026-12-01: both players saw the same base).
+                // Its end area goes to our start too.
+                if (ZXSystem_GameLevel._ShowNewGameAnimation && !level._NewGameAnimationFinalArea.IsEmpty)
+                {
+                    RectangleF ours = level.Scene.CameraArea, end = level._NewGameAnimationFinalArea;
+                    level._NewGameAnimationFinalArea = new RectangleF(ours.X + ours.Width / 2f - end.Width / 2f, ours.Y + ours.Height / 2f - end.Height / 2f, end.Width, end.Height);
+                }
+                Log.Info("Settlements: camera to settlement " + own + "'s start " + StartCells[own - 1] + (ZXSystem_GameLevel._ShowNewGameAnimation ? " (also the opening zoom's end)" : ""));
             }
             catch (Exception ex) { Log.Error("Settlements: camera to the own start failed", ex); }
         }

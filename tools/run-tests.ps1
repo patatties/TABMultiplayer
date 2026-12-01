@@ -104,6 +104,10 @@ public struct RECT { public int L, T, R, B; }
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "chattest$suffix.trigger") "/t team hello from instance $($a.Instance)"
             }
+            "EscTest" { # file trigger read by the mod (UI/SaveButton.cs): the Esc menu stays open for 10 s; ticks must go on
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "esctest$suffix.trigger") ""
+            }
             "SaveTest" { # file trigger read by the mod (UI/SaveButton.cs): host opens the Esc menu and presses Save
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "savetest$suffix.trigger") ""

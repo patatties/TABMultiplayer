@@ -30,11 +30,12 @@ namespace TABMultiplayer.Net
             public int Infected = 2;  // index into Infected
             public int Seed;
             public string Name = "";
+            public int Size = 1;      // index into Sizes (Normal, Big, Giant); -1 = the old rule (tests: 512 from 2 settlements)
 
             /// <summary>theme,duration,infected[,seed,name]</summary>
             public string Serialize(bool withSeedAndName) =>
                 string.Join(",", new[] { ((int)Theme).ToString(CultureInfo.InvariantCulture), Duration.ToString(CultureInfo.InvariantCulture), Infected.ToString(CultureInfo.InvariantCulture) }
-                    .Concat(withSeedAndName ? new[] { Seed.ToString(CultureInfo.InvariantCulture), Name.Replace(",", " ") } : new string[0]));
+                    .Concat(new[] { withSeedAndName ? Seed.ToString(CultureInfo.InvariantCulture) : "0", withSeedAndName ? Name.Replace(",", " ") : "", Size.ToString(CultureInfo.InvariantCulture) }));
 
             public static Settings Parse(string s)
             {
@@ -47,11 +48,12 @@ namespace TABMultiplayer.Net
                     Infected = Math.Max(0, Math.Min(InfectedLevels.Length - 1, I(2, 2))),
                     Seed = I(3, 0),
                     Name = f.Length > 4 ? f[4] : "",
+                    Size = Math.Max(-1, Math.Min(Sizes.Length - 1, I(5, -1))),
                 };
             }
 
             public string Describe() =>
-                ThemeName(Theme) + ", " + Durations[Duration].Label + ", infected " + InfectedLevels[Infected].Label;
+                ThemeName(Theme) + ", " + SizeLabel(Size) + ", " + Durations[Duration].Label + ", infected " + InfectedLevels[Infected].Label;
         }
 
         // The game's own choices (NewSurvivalGame): game duration factor and infected population factor.
@@ -106,14 +108,14 @@ namespace TABMultiplayer.Net
                 SimRandom.Reset(true, seed: s.Seed);
                 DXLevel level;
                 SimRandom.EnterLevelLoad();
-                Settlements.ExtraCommandCenters.Begin(Settlements.Settlements.Count, s.Seed, s.Theme);
+                Settlements.ExtraCommandCenters.Begin(Settlements.Settlements.Count, s.Seed, s.Theme, MapCells(s));
                 try
                 {
                     var p = new ZXRandomLevelParams
                     {
                         Name = s.Name,
                         Seed = s.Seed,
-                        NCells = MapCells(),
+                        NCells = MapCells(s),
                         ThemeType = s.Theme,
                         FactorGameDuration = Durations[s.Duration].Factor,
                         FactorZombiePopulation = InfectedLevels[s.Infected].Factor * ZombieFactor(),
@@ -146,12 +148,17 @@ namespace TABMultiplayer.Net
         /// Map size in cells: the game's survival maps are 256; settlement games (phase C) need room for several starts.
         /// The generator's maximum is 512 (4x the area). Test setting TestMapCells overrides it.
         /// </summary>
-        private static int MapCells()
+        public static readonly (int Cells, string Label)[] Sizes = { (256, "Normal"), (384, "Big"), (512, "Giant") };
+
+        public static string SizeLabel(int size) => size >= 0 && size < Sizes.Length ? Sizes[size].Label + " (" + Sizes[size].Cells + ")" : "auto";
+
+        public static int MapCells(Settings s)
         {
             int test = 0; // before LoadLevel: read the ini itself (every test window shares it)
             try { test = Config.Load(ModEntry.Mod.ModPath).TestMapCells; } catch { }
             if (test > 0) return test;
-            return Settlements.Settlements.Count >= 2 ? 512 : 256; // a bigger map from 2 settlements on (user, 2026-12-01)
+            if (s != null && s.Size >= 0 && s.Size < Sizes.Length) return Sizes[s.Size].Cells; // the host's choice (user, 2026-12-01)
+            return Settlements.Settlements.Count >= 2 ? 512 : 256; // no choice (tests): a bigger map from 2 settlements on
         }
 
         /// <summary>Test only (TestZombieFactor, percent): scales the infected population of a new map. 100 = the lobby's choice.</summary>
@@ -160,9 +167,9 @@ namespace TABMultiplayer.Net
             int percent = 0;
             try { percent = Config.Load(ModEntry.Mod.ModPath).TestZombieFactor; } catch { }
             if (percent > 0) return percent / 100f;
-            // A 512 map has 4x the area and the game fills it with 4x the zombies; the deterministic tick handles every
-            // entity one by one, so that ran at ~9 ticks/s (2 windows, one PC). Half the density: ~16 ticks/s there.
-            return MapCells() >= 512 ? 0.5f : 1f;
+            // The density the host chose, on every map size (user, 2026-12-01: too few zombies on 512). It was halved on 512
+            // while the zombies ran on one core; with parallel zombies and flow fields a full 512 map keeps up.
+            return 1f;
         }
 
         /// <summary>The loading screen tips, as the game's own new-game button passes them.</summary>

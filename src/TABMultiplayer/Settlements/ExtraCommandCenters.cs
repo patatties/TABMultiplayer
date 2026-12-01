@@ -28,9 +28,15 @@ namespace TABMultiplayer.Settlements
         private static ZXMapDrawer _drawer;
         private static int _nCells;
         private static bool _placed, _inside;
+        private static int _playable; // the playable size (384 = a 512 grid with 75% playable; 0 = the whole grid)
+        private static int P => _playable > 0 && _playable < _nCells ? _playable : _nCells;
 
-        public static void Begin(int settlements, int seed, ZXMapThemeType theme)
+        /// <summary>Inside the playable map (the screen rectangle: |dx|+|dy| from the middle within half the playable size).</summary>
+        private static bool OnMap(int x, int y, int margin) => Math.Abs(x - _nCells / 2) + Math.Abs(y - _nCells / 2) <= P / 2 - margin;
+
+        public static void Begin(int settlements, int seed, ZXMapThemeType theme, int playableCells = 0)
         {
+            _playable = playableCells;
             _generating = settlements > 1;
             _settlements = settlements;
             _seed = seed;
@@ -96,7 +102,7 @@ namespace TABMultiplayer.Settlements
             int minDistance = 28;
             try { minDistance = ZXMapTheme.get_AllThemes()[_theme].MinDistanceForWeakInfected; } catch { }
             // Co-op: neighbours this far apart; versus: corners.
-            float distance = _nCells >= 512 ? 72f : 44f;
+            float distance = P >= 512 ? 72f : P >= 384 ? 60f : 44f;
             try { int test = Config.Load(ModEntry.Mod.ModPath).TestStartDistance; if (test > 0) distance = test; } catch { }
             int[] want = Profile(first.Cell); // the game keeps its own start rich in trees and resources
             Log.Info("Settlements: the game's start " + first.Cell + ": " + Describe(want));
@@ -121,7 +127,7 @@ namespace TABMultiplayer.Settlements
                     {
                         double a = 2 * Math.PI * i / steps;
                         int tx = target.X + (int)Math.Round(Math.Cos(a) * r), ty = target.Y + (int)Math.Round(Math.Sin(a) * r);
-                        if (tx < margin || ty < margin || tx > _nCells - margin || ty > _nCells - margin) continue;
+                        if (tx < 2 || ty < 2 || tx > _nCells - 2 || ty > _nCells - 2 || !OnMap(tx, ty, margin)) continue;
                         Rectangle? area = free.GetAreaNearPoint(tx, ty, size.Width + 4, size.Height + 4, 1.0);
                         if (!area.HasValue) continue;
                         Point centre = new Point(area.Value.X + area.Value.Width / 2, area.Value.Y + area.Value.Height / 2);
@@ -148,7 +154,9 @@ namespace TABMultiplayer.Settlements
                 int boost = 100; // test: TestStartResourcesPercent asks the top-up for more than the game's start has
                 try { boost = Math.Max(100, Config.Load(ModEntry.Mod.ModPath).TestStartResourcesPercent); } catch { }
                 TopUp(free, cc.Cell, before, want.Select(v => v * boost / 100).ToArray());
-                ClearCircle(free, cc.Cell, minDistance);
+                // Settlement 1: the game clears its own (moved) Command Center's surroundings itself, and places its army
+                // after this hook on the nearest free cell: a cleared circle here sent that army ~28 cells away.
+                if (s > 1) ClearCircle(free, cc.Cell, minDistance);
                 Log.Info("Settlements: settlement " + s + "'s Command Center at " + cc.Cell + " (target " + target + ", game's start " + gameStart
                          + ", map " + _nCells + "): " + Describe(before) + " -> " + Describe(Profile(cc.Cell)));
             }
@@ -158,7 +166,9 @@ namespace TABMultiplayer.Settlements
         /// <summary>Where each settlement should start: versus in the corners, co-op on a circle around the middle.</summary>
         private static List<Point> Targets(float distance, out float spacing)
         {
-            List<Point> result = TargetsFor(_settlements, _nCells, Settlements.Versus, _seed, distance, out spacing);
+            List<Point> result = TargetsFor(_settlements, P, Settlements.Versus, _seed, distance, out spacing);
+            int shift = (_nCells - P) / 2; // the playable part is the middle of the grid
+            for (int i = 0; i < result.Count; i++) result[i] = new Point(result[i].X + shift, result[i].Y + shift);
             Log.Info("Settlements: start targets (" + (Settlements.Versus ? "versus, corners" : "co-op, around the middle") + "): " + string.Join(" ", result.Take(_settlements)));
             return result;
         }
@@ -363,6 +373,7 @@ namespace TABMultiplayer.Settlements
                         if (e is DoomBuilding && starts.Any(c => Math.Max(Math.Abs(c.X - e.CellX), Math.Abs(c.Y - e.CellY)) < DoomDistance)) { doom++; return true; }
                         return false;
                     });
+                    DowngradeNearStarts(starts);
                     // Giants and mutants (user, 2026-12-01): spread evenly over the players. The game placed its count
                     // (from the difficulty) around settlement 1's start only; every settlement now gets that many, in
                     // its own part of the map (nearer its own start than any other), at the game's distance from every start.
@@ -391,6 +402,45 @@ namespace TABMultiplayer.Settlements
         }
 
         /// <summary>
+        /// The game picks each cell's infected kind by its distance from ITS start only (settlement 1): medium ones from
+        /// 44 cells, strong from 62, powerful from 75 (theme values). Near another start that left tough kinds right next
+        /// to the base (user, 2026-12-01: "business men" at once, few normal ones). Here every cell gets at most what the
+        /// game allows at its distance from the NEAREST start, stepping down the way the game's own roll falls through
+        /// (powerful -> strong -> medium -> weak); none within the weak-free distance. Level-load scope: the same everywhere.
+        /// </summary>
+        private static void DowngradeNearStarts(List<Point> starts)
+        {
+            ZXMapTheme theme;
+            try { theme = ZXMapTheme.get_AllThemes()[_theme]; } catch { return; }
+            int dW = theme.MinDistanceForWeakInfected, dM = theme.MinDistanceForMediumInfected,
+                dS = theme.MinDistanceForStrongInfected, dP = theme.MinDistanceForPowerfulInfected;
+            DXGridLayerEnum<ZXMapLayerZombies> layer = _drawer.LayerZombies;
+            int down = 0, removed = 0;
+            for (int x = 0; x < _nCells; x++)
+                for (int y = 0; y < _nCells; y++)
+                {
+                    ZXMapLayerZombies z = layer[x, y];
+                    if (z == ZXMapLayerZombies.None) continue;
+                    long best = long.MaxValue;
+                    foreach (Point c in starts) { long dx = x - c.X, dy = y - c.Y; best = Math.Min(best, dx * dx + dy * dy); }
+                    double d = Math.Sqrt(best);
+                    ZXMapLayerZombies was = z;
+                    if (d < dW) z = ZXMapLayerZombies.None;
+                    else
+                    {
+                        if (z == ZXMapLayerZombies.Powerful1 && d < dP) z = ZXMapLayerZombies.Strong2;
+                        if (z == ZXMapLayerZombies.Powerful2 && d < dP) z = ZXMapLayerZombies.Strong3;
+                        if (z >= ZXMapLayerZombies.Strong1 && z <= ZXMapLayerZombies.Strong3 && d < dS) z = z - (ZXMapLayerZombies.Strong1 - ZXMapLayerZombies.Medium1);
+                        if (z >= ZXMapLayerZombies.Medium1 && z <= ZXMapLayerZombies.Medium3 && d < dM) z = z - (ZXMapLayerZombies.Medium1 - ZXMapLayerZombies.Weak1);
+                    }
+                    if (z == was) continue;
+                    layer[x, y] = z;
+                    if (z == ZXMapLayerZombies.None) removed++; else down++;
+                }
+            Log.Info("Settlements: infected near the starts: " + down + " cell(s) made weaker, " + removed + " cleared (theme distances " + dW + "/" + dM + "/" + dS + "/" + dP + " from the nearest start)");
+        }
+
+        /// <summary>
         /// Puts <paramref name="count"/> new zombies of one kind in settlement <paramref name="own"/>'s part of the map: on open
         /// ground, nearer its own start than any other, at least <paramref name="minDistance"/> from every start (the game's
         /// rule for its own start) and <paramref name="spacing"/> apart (also the game's). Like the game: roaming, on the minimap.
@@ -405,7 +455,7 @@ namespace TABMultiplayer.Settlements
                 {
                     var cell = new Point(rand.Next(10, _nCells - 10), rand.Next(10, _nCells - 10));
                     ZXMapLayerTerrainType t = _drawer.LayerTerrain[cell.X, cell.Y];
-                    if ((t != ZXMapLayerTerrainType.Earth && t != ZXMapLayerTerrainType.Grass) || _drawer.LayerObjects[cell.X, cell.Y] != ZXMapLayerObjectType.None) continue;
+                    if ((t != ZXMapLayerTerrainType.Earth && t != ZXMapLayerTerrainType.Grass) || _drawer.LayerObjects[cell.X, cell.Y] != ZXMapLayerObjectType.None || !OnMap(cell.X, cell.Y, 12)) continue;
                     float mine = Distance(cell, starts[own]);
                     if (mine < minDistance || starts.Where((c, i) => i != own).Any(c => Distance(cell, c) < Math.Max(minDistance, mine))) continue;
                     if (placed.Any(p => Distance(p, cell) < spacing)) continue;

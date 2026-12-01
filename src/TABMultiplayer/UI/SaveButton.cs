@@ -115,6 +115,9 @@ namespace TABMultiplayer.UI
         /// run-tests.ps1 -Actions "..:1:SaveTest": the file savetest[.iN].trigger opens the Esc menu and presses our
         /// button a moment later, the same way a player does.
         /// </summary>
+        private static int _escStep;
+        private static long _escTick;
+
         [HarmonyPatch(typeof(DXGame), "SetCamera")]
         private static class FramePatch
         {
@@ -134,6 +137,26 @@ namespace TABMultiplayer.UI
                         Log.Info("SaveTest: pressing '" + _button.Text + "'");
                         _button.Activate();
                         _diagMessage = 3;
+                        return;
+                    }
+                    // EscTest: the game menu stays open for 10 s; the game must keep running (multiplayer).
+                    if (_escStep > 0 && ++_escStep >= 21)
+                    {
+                        _escStep = 0;
+                        Log.Info("EscTest: " + (Determinism.DeterministicClock.Ticks - _escTick) + " ticks ran in 10 s with the game menu open (modal "
+                                 + DXModalScreen.IsInModal + ", paused " + DXGame.Current.Paused + ")");
+                        DXObject open = DXModalScreen.CurrentModalObject;
+                        if (open != null) DXModalScreen.RemoveModal(open);
+                        return;
+                    }
+                    string esc = Path.Combine(ModEntry.Mod.ModPath, "esctest" + Instance.FileSuffix + ".trigger");
+                    if (File.Exists(esc) && Determinism.DeterminismTest.LevelReady)
+                    {
+                        File.Delete(esc);
+                        _escTick = Determinism.DeterministicClock.Ticks;
+                        Log.Info("EscTest: opening the game menu at tick " + _escTick);
+                        ZXSystem_GameLevel.get_Current()?.ShowGameMenu();
+                        _escStep = 1;
                         return;
                     }
                     string path = Path.Combine(ModEntry.Mod.ModPath, "savetest" + Instance.FileSuffix + ".trigger");
