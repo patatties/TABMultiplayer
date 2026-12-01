@@ -12,6 +12,7 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| user | Decision | **Slow big maps are not acceptable** (a game 3x slower is not workable). Of the options (less mod overhead, drawing overlapping logic, zombies in parallel, far zombies updated less often) the user prefers **zombies in parallel, deterministic**, to use the PCs' cores. | |
 | user | Decision | **Start positions:** versus in the corners of the map; co-op spread evenly around the middle; one settlement keeps the game's start in the middle. | |
 | Claude | Change | Start layout in ExtraCommandCenters: settlement 1's Command Center is moved too (its army follows). The map is isometric, so the screen corners are the middles of the cell square's sides (0.33 x map size from the centre). Co-op: neighbours 72 cells apart (44 on 256) on a circle around the middle. Each spot still matches the game's own start and is topped up. Every player's camera starts at the own Command Center. Tested: co-op 2, versus 2 and 3 players, all identical. | User's decision above. |
 | user | Decision | **Energy grids are never shared between settlements**, in co-op and in versus; only "One settlement" has one grid. | |
