@@ -158,9 +158,18 @@ namespace TABMultiplayer.Settlements
         /// <summary>Where each settlement should start: versus in the corners, co-op on a circle around the middle.</summary>
         private static List<Point> Targets(float distance, out float spacing)
         {
+            List<Point> result = TargetsFor(_settlements, _nCells, Settlements.Versus, _seed, distance, out spacing);
+            Log.Info("Settlements: start targets (" + (Settlements.Versus ? "versus, corners" : "co-op, around the middle") + "): " + string.Join(" ", result.Take(_settlements)));
+            return result;
+        }
+
+        /// <summary>The start targets of n settlements on an N-cell map (also the lobby's map preview).</summary>
+        internal static List<Point> TargetsFor(int n, int N, bool versus, int seed, float distance, out float spacing)
+        {
             var result = new List<Point>();
-            int n = _settlements, N = _nCells;
-            if (Settlements.Versus)
+            int _seed = seed;
+            if (n <= 1) { spacing = N; result.Add(new Point(N / 2, N / 2)); return result; }
+            if (versus)
             {
                 // The map is isometric: the corners on screen (and on the minimap) are the middles of the cell
                 // square's sides. Settlement 1 and 2 get opposite corners, 3 and 4 the other two.
@@ -184,7 +193,6 @@ namespace TABMultiplayer.Settlements
                 spacing = (float)(2 * radius * Math.Sin(Math.PI / n));
             }
             while (result.Count < n) result.Add(new Point(N / 2, N / 2));
-            Log.Info("Settlements: start targets (" + (Settlements.Versus ? "versus, corners" : "co-op, around the middle") + "): " + string.Join(" ", result.Take(n)));
             return result;
         }
         // ---------------- equal start ----------------

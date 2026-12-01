@@ -36,7 +36,7 @@ Last updated: 2026-12-01 (phase C decisions).
 
 ## Lobby (phase B, remaining)
 
-- [ ] A map preview in the lobby.
+- [ ] Lobby map preview (built 2026-12-01): a schematic of the map with a coloured dot per settlement start. A picture of the real terrain would need the map generated in the menu (seconds, and the generator's seeded state); later, if wanted.
 
 ## Every player their own colony (phase C)
 

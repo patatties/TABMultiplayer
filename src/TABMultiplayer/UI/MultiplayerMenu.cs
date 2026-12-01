@@ -445,7 +445,7 @@ namespace TABMultiplayer.UI
             _durationButton = Button(c, wNew + wTheme + gap * 2f, mapY, wDur, "", () => ChangeMap(m => m.Duration = (m.Duration + 1) % NewMapGame.Durations.Length));
             _infectedButton = Button(c, wNew + wTheme + wDur + gap * 3f, mapY, wInf, "", () => ChangeMap(m => m.Infected = (m.Infected + 1) % NewMapGame.InfectedLevels.Length));
             float listTop = mapY + U * 28f, listH = panel.Height - listTop - U * 45f;
-            _saves = List(c, 0, listTop, half, listH, ("Or continue a save game", 100f));
+            _saves = List(c, 0, listTop, half * 0.58f, listH, ("Or continue a save game", 100f));
             _saves.SelectedItemChanged += _ =>
             {
                 int i = _saves.SelectedIndex;
@@ -458,6 +458,8 @@ namespace TABMultiplayer.UI
             _chatField.Submitted += f => { Session.Chat(f.Value); f.SetValue(""); };
             Button(c, w - U * 75f, chatY, U * 75f, "Send", () => { Session.Chat(_chatField.Value); _chatField.SetValue(""); });
             float bottom = panel.Height - U * 32f;
+            // Map preview: the host has the save list there (narrower now), so it goes right of it; clients get the space.
+            MapPreview.Create(c, new RectangleF(half * 0.6f, listTop, half * 0.4f, listH), new RectangleF(0, mapY + U * 26f, half, bottom - U * 6f - (mapY + U * 26f)));
             // Bottom row as fractions of the page width: Ready/Start | Leave | Invite Steam friends | status
             _readyStartButton = Button(c, 0, bottom, w * 0.21f, "", ReadyOrStart);
             _leaveButton = Button(c, w * 0.23f, bottom, w * 0.14f, "Leave", () => Session.Leave("left the lobby"));
@@ -546,7 +548,9 @@ namespace TABMultiplayer.UI
         }
 
         // Blue, Green, Yellow, Purple (Session.ColorNames); never red, that is the zombies.
-        private static readonly Color[] SlotColors = { Color.FromArgb(90, 150, 255), Color.FromArgb(110, 220, 110), Color.FromArgb(240, 220, 80), Color.FromArgb(190, 120, 255) };
+        internal static Color SlotColor(int color) => SlotColors[Math.Max(0, color) % SlotColors.Length];
+
+        private static readonly Color[] SlotColors ={ Color.FromArgb(90, 150, 255), Color.FromArgb(110, 220, 110), Color.FromArgb(240, 220, 80), Color.FromArgb(190, 120, 255) };
 
         // ================= test hook =================
 
@@ -701,6 +705,7 @@ namespace TABMultiplayer.UI
                     _chatLines[i].Text = inLobby && index >= 0 ? chat[index] : "";
                 }
                 _chatField.Object.Visible = inLobby;
+                MapPreview.Update(inLobby, Session.IsHost);
                 _readyStartButton.Visible = inLobby;
                 _leaveButton.Visible = inLobby;
                 if (inLobby)
