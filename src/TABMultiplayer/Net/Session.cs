@@ -542,6 +542,23 @@ namespace TABMultiplayer.Net
 
         private static void HostChat(int player, string text)
         {
+            // Team channel (phase E): "/t text" in a versus game goes to the own settlement's players only.
+            if (text.StartsWith("/t ", StringComparison.OrdinalIgnoreCase) && Settlements.Settlements.Versus && Current == Phase.InGame)
+            {
+                string msg = text.Substring(3).Trim();
+                if (msg.Length == 0) return;
+                int team = Settlements.Settlements.SettlementOfPlayer(player);
+                string teamLine = "[team] " + Slots[player - 1].Name + ": " + msg;
+                foreach (Slot s in Slots)
+                {
+                    if (!s.Taken || Settlements.Settlements.SettlementOfPlayer(s.Player) != team) continue;
+                    if (s.Player == 1) { AddChat(teamLine); continue; }
+                    Send(s.Player, "S.CHAT|0|" + teamLine);
+                }
+                Log.Info("Session: team chat of player " + player + " to settlement " + team);
+                Notify();
+                return;
+            }
             string line = Slots[player - 1].Name + ": " + text;
             AddChat(line);
             Broadcast("S.CHAT|" + player + "|" + text);

@@ -12,6 +12,7 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| Claude | Change | **Team chat in versus:** a line starting with `/t` goes to the own settlement's players only (the host routes it). Tested with 3 players (settlements 1,1,2): players 1 and 2 got it, player 3 not. | to-do (phase E). |
 | Claude | Change | **Checked: no friendly fire in co-op.** Settlement 2's units sent into settlement 1: after 1500 ticks every unit of both still alives (s1=5, s2=5); co-op settlements share the team and have no enemy bits for each other (only versus has). | to-do (phase C). |
 | Claude | Change | **Colonists stay in their own settlement:** they walk between the own settlement's buildings (round-robin per settlement, reset every game) and to the own Command Center; behaviour reads of "the" Command Center give a settlement's own entities their own one. Identical in co-op with bots and in a one-settlement save. | to-do (phase C). |
 | Claude | Change | **View-only selection:** another settlement's unit or building (ally, enemy, zombie; anything for a spectator) can be clicked on its own to see its info; orders never reach it (MayCommand refuses them on every PC) and the command panel is cleared for it. Checked on a screenshot (an ally's Command Center); identical with bots. | to-do (phase C). |

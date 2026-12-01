@@ -68,7 +68,6 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 
 ## Extras (phase E)
 
-- [ ] Chat: team channel (now one channel for all players; teams only matter in versus).
 
 - [ ] Replays: save the recorded input as a replay file.
 - [ ] Host migration when the host leaves (complex, later).

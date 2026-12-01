@@ -44,7 +44,8 @@ invite your Steam friends and start. End with **Save and Exit**; to continue tog
 - **Versus**: like co-op, but the settlements start in the corners and fight each other as well; the last one standing wins.
 
 In the game:
-- **Enter** opens the chat line, Enter sends it, Esc closes it.
+- **Enter** opens the chat line, Enter sends it, Esc closes it. In versus, start a line with **/t** to send it to your own settlement only.
+- Hold **Tab** for the player overview (settlement, ping, status, colonists, army).
 - **Alt + click** on the map pings that spot for everyone.
 - **Space** asks the others to pause. The game pauses once everyone has agreed.
 - The host's Esc menu has **Save (keep playing)**.

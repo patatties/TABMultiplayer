@@ -233,7 +233,15 @@ namespace TABMultiplayer.UI
             TriggerPoll.Restart();
             string path = Path.Combine(ModEntry.Mod.ModPath, "chattest" + Instance.FileSuffix + ".trigger");
             if (!File.Exists(path)) return;
+            string content = File.ReadAllText(path).Trim();
             File.Delete(path);
+            if (content.Length > 0)
+            {
+                // A line in the trigger (e.g. the team channel "/t ..."): sent as it is.
+                Session.Chat(content);
+                Log.Info("ChatTest: sent '" + content + "'");
+                return;
+            }
             ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
             level.OnKeyDown(DXKeys.Enter);
             level.OnKeyUp(DXKeys.Enter);

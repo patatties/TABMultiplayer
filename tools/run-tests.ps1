@@ -100,6 +100,10 @@ public struct RECT { public int L, T, R, B; }
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "chattest$suffix.trigger") ""
             }
+            "TeamChatTest" { # like ChatTest, but sends "/t team hello" (versus team channel) without typing
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "chattest$suffix.trigger") "/t team hello from instance $($a.Instance)"
+            }
             "SaveTest" { # file trigger read by the mod (UI/SaveButton.cs): host opens the Esc menu and presses Save
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "savetest$suffix.trigger") ""
