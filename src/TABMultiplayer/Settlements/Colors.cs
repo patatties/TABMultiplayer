@@ -76,12 +76,15 @@ namespace TABMultiplayer.Settlements
             [HarmonyPrefix]
             private static void Prefix()
             {
-                if (!Settlements.Active || !Determinism.DeterminismTest.LevelReady || ++_frame % 10 != 0) return;
+                if (!(Settlements.Active || TestAll > 0) || !Determinism.DeterminismTest.LevelReady || ++_frame % 10 != 0) return;
                 try
                 {
                     Update();
                     // Test (TestGatherAtTick): the camera stays on the gathering point (colour screenshots).
                     int gather = Determinism.DeterminismTest.CurrentConfig?.TestGatherAtTick ?? 0;
+                    // Test (TestColorAllSettlement): the camera on the Command Center (colour screenshots of a normal save).
+                    if (TestAll > 0 && Determinism.DeterministicClock.Ticks > 60 && ZXSystem_GameLevel.get_Current()?.CurrentCommandCenter is CommandCenter cc)
+                        ZXSystem_GameLevel.get_Current().CenterCameraAtCell(new Point(cc.CellX + 2, cc.CellY + 2), 24);
                     if (gather > 0 && Determinism.DeterministicClock.Ticks > gather && Settlements.StartCells.Count > 0)
                     {
                         Point c = Settlements.StartCells[0];
@@ -92,6 +95,9 @@ namespace TABMultiplayer.Settlements
             }
         }
 
+        /// <summary>Test only (ini TestColorAllSettlement): every player entity of a normal game in that settlement's colour.</summary>
+        private static int TestAll => Determinism.DeterminismTest.CurrentConfig?.TestColorAllSettlement ?? 0;
+
         private static void Update()
         {
             var seen = new HashSet<ulong>();
@@ -101,6 +107,7 @@ namespace TABMultiplayer.Settlements
                 DXObject o = e.SceneObject;
                 if (o == null) continue;
                 int s = Settlements.OwnerOf(e);
+                if (s == 0 && TestAll > 0) s = TestAll;
                 if (s == 0) continue;
                 seen.Add(e.ID);
                 // The accent colour of the sprite becomes the settlement's colour (no filter over the whole sprite).
@@ -120,6 +127,10 @@ namespace TABMultiplayer.Settlements
         // Snipers red-brown) with a shader. We use the same shader with the settlement colour as the target.
         private static readonly Dictionary<long, DXShaderEffect_ReplaceColor> Shaders = new Dictionary<long, DXShaderEffect_ReplaceColor>();
 
+        // Hue distance (0..1 of the colour wheel) that still counts as green: 0.08 = about 30 degrees, so yellow-green and
+        // blue-green parts change, olive, brown and grey do not.
+        private static float BuildingFactor => (Determinism.DeterminismTest.CurrentConfig?.TestBuildingColorPercent ?? 0) > 0 ? Determinism.DeterminismTest.CurrentConfig.TestBuildingColorPercent / 100f : 0.08f;
+
         private static DXShaderEffect_ReplaceColor ShaderFor(DXEntity e, int colorIndex)
         {
             // Snipers: red-brown (the game's veteran choice); other units: orange; buildings: the red of their banners.
@@ -127,8 +138,9 @@ namespace TABMultiplayer.Settlements
             long key = kind * 100 + colorIndex;
             if (!Shaders.TryGetValue(key, out DXShaderEffect_ReplaceColor shader))
             {
-                Color source = kind == 1 ? Color.FromArgb(128, 57, 33) : kind == 0 ? Color.Orange : Color.FromArgb(150, 35, 30);
-                Shaders[key] = shader = new DXShaderEffect_ReplaceColor(source, MapColors[colorIndex], kind == 2 ? 0.2f : 0.25f);
+                // Buildings (user, 2026-12-01): their green parts take the settlement colour, the rest keeps its own colours.
+                Color source = kind == 1 ? Color.FromArgb(128, 57, 33) : kind == 0 ? Color.Orange : Color.FromArgb(40, 160, 40);
+                Shaders[key] = shader = new DXShaderEffect_ReplaceColor(source, MapColors[colorIndex], kind == 2 ? BuildingFactor : 0.25f);
             }
             return shader;
         }
