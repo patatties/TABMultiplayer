@@ -83,10 +83,32 @@ namespace TABMultiplayer.Settlements
             return Standing().FirstOrDefault(c => Settlements.OwnerOf(c) == s);
         }
 
+        /// <summary>
+        /// Waves scale with the settlements (phase D): a swarm heading for the Command Center is spread over the standing
+        /// settlements (TargetFor), so it grows by their number: every settlement meets a full wave. Simulation, the same
+        /// on every PC (the level event runs in the logic tick).
+        /// </summary>
+        [HarmonyPatch(typeof(ZX.Components.CUnitGenerator), nameof(ZX.Components.CUnitGenerator.AddGenerationRequest))]
+        private static class WaveScalePatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(ZX.Components.CUnitGenerator.GenerationRequest request)
+            {
+                if (!Settlements.Active || request == null || !request.AttackCommandCenter || request.Count <= 0) return;
+                int n = Standing().Count;
+                if (n < 2) return;
+                int before = request.Count;
+                request.Count = before * n;
+                if (_waveLogs++ < 10) Log.Info("SwarmTargets: wave group " + before + " x " + n + " settlements = " + request.Count + " at tick " + Determinism.DeterministicClock.Ticks);
+            }
+        }
+
+        private static int _waveLogs;
+
         private static readonly Dictionary<int, int> NextWork = new Dictionary<int, int>();
 
         /// <summary>New session game (every PC): the colonists' round-robin starts again.</summary>
-        public static void Reset() { NextWork.Clear(); _cacheTick = -1; }
+        public static void Reset() { NextWork.Clear(); _cacheTick = -1; _waveLogs = 0; }
 
         /// <summary>Colonists walk between the own settlement's buildings (looks; the same on every PC).</summary>
         [HarmonyPatch(typeof(ZX.Systems.SysColonists), nameof(ZX.Systems.SysColonists.GetNextWorkingBuilding))]

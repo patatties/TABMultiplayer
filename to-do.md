@@ -61,7 +61,7 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 
 ## Maps and modes (phase D)
 
-- [ ] Co-op: spawns at the edges, waves scale with the number of players.
+- [ ] **Waves: path searches are slow in multiplayer** (found 2026-12-01). Multiplayer mode searches every zombie's path at once (synchronous A*, needed for lockstep), ~28 ms each on a 256 map; a big wave asks ~20 per tick: ~580 ms of work per tick spread over the cores, the logic took ~140 ms per tick in the final swarm (two windows on one PC). Was there before (one by one it was worse). Idea: a flow field per Command Center (one distance map, every zombie walks downhill), or deterministic delayed path results.
 - [ ] Versus: spawns in the middle? Doom villages and giants are placed by the game relative to its own centre start only: check they are not too close to a corner base.
 - [ ] Win conditions and an end screen with statistics per player.
 - [ ] Maps from the game's editor (later).

@@ -59,6 +59,8 @@ namespace TABMultiplayer.Settlements
         public static void OnTickEnd(long tick)
         {
             if (Settlements.Active && tick == 300) OwnCounts.LogCheck();
+            int waveAt = Determinism.DeterminismTest.CurrentConfig?.TestWaveAtTick ?? 0;
+            if (waveAt > 0 && tick == waveAt) TestWaveNow();
             int gatherAt = Determinism.DeterminismTest.CurrentConfig?.TestGatherAtTick ?? 0;
             if (Settlements.Active && gatherAt > 0 && tick == gatherAt && Settlements.StartCells.Count > 0)
             {
@@ -134,6 +136,23 @@ namespace TABMultiplayer.Settlements
             }
         }
 
+        /// <summary>Test (TestWaveAtTick, logic thread, every PC): the first wave that has not come yet comes now.</summary>
+        private static void TestWaveNow()
+        {
+            ZXLevelState st = ZXLevelState.get_Current();
+            // The earliest wave that has not come yet.
+            foreach (ZX.GameSystems.ZXLevelEvent ev in st.LevelEvents.Where(e => e != null && !string.IsNullOrEmpty(e._Generators) && e.NTimesTriggered == 0).OrderBy(e => e._StartTimeH))
+            {
+                int now = (int)st.ColonyHours;
+                ev._StartTimeH = now;
+                ev._StartNotifyTimeH = now;
+                ev._TimeToNotifyInAdvanceH = 0;
+                ev._GameTimeRandomOffsetH = 0;
+                Log.Info("Settlements: test brings the wave '" + ev + "' forward to hour " + now);
+                return;
+            }
+            Log.Info("Settlements: test found no wave to bring forward");
+        }
         [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.EndGame))]
         private static class EndGamePatch
         {

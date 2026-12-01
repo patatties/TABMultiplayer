@@ -47,7 +47,7 @@ namespace TABMultiplayer.Determinism
             AccessTools.MethodDelegate<Action<DXEntity>>(AccessTools.Method(typeof(DXGame), "UpdateEntityIsolated"));
 
         // statistics (logged every 300 ticks)
-        private static long _quiet, _activeCount, _deferred, _ids, _phaseATicks, _phaseBTicks, _ticks, _faults;
+        private static long _quiet, _activeCount, _deferred, _ids, _phaseATicks, _phaseBTicks, _ticks, _faults, _paths, _pathsFailed, _pathTicks;
         private static readonly Dictionary<string, long> DeferredKinds = new Dictionary<string, long>();
 
         private sealed class Ctx
@@ -366,7 +366,11 @@ namespace TABMultiplayer.Determinism
                 var cache = _pathFinders ?? (_pathFinders = new Dictionary<int, KeyValuePair<uint[,], Algorithms.PathFinderFast>>());
                 if (!cache.TryGetValue(cellSize, out var entry) || !ReferenceEquals(entry.Key, grid))
                     cache[cellSize] = entry = new KeyValuePair<uint[,], Algorithms.PathFinderFast>(grid, DXWorldGrid.CreatePathFinder(grid));
+                long t0 = Stopwatch.GetTimestamp();
                 __result = DXWorldGrid.FindPath(cellSize, entry.Value, p1, p2, mask, nearPath); // the game's own call does not pass maxNodes either
+                Interlocked.Add(ref _pathTicks, Stopwatch.GetTimestamp() - t0);
+                Interlocked.Increment(ref _paths);
+                if (__result == null) Interlocked.Increment(ref _pathsFailed);
                 return false;
             }
         }
@@ -378,9 +382,10 @@ namespace TABMultiplayer.Determinism
             lock (DeferredKinds) kinds = string.Join(", ", DeferredKinds.OrderByDescending(k => k.Value).Take(12).Select(k => k.Key + " " + k.Value));
             Log.Info("ParallelZombies at tick " + DeterministicClock.Ticks + ": per tick " + (_quiet / _ticks) + " quiet (parallel) + "
                      + (_activeCount / _ticks) + " active zombies; phase A " + ms(_phaseATicks).ToString("0.00") + " ms, phase B "
-                     + ms(_phaseBTicks).ToString("0.00") + " ms; deferred " + _deferred + " (" + kinds + "); own IDs " + _ids
+                     + ms(_phaseBTicks).ToString("0.00") + " ms; deferred " + _deferred + " (" + kinds + "); paths " + (_paths / Math.Max(1, _ticks))
+                     + "/tick (" + _pathsFailed + " failed, " + ms(_pathTicks).ToString("0.0") + " ms/tick summed over workers); own IDs " + _ids
                      + "; faults " + _faults);
-            _quiet = _activeCount = _phaseATicks = _phaseBTicks = _ticks = 0;
+            _quiet = _activeCount = _phaseATicks = _phaseBTicks = _ticks = _paths = _pathsFailed = _pathTicks = 0;
         }
     }
 }
