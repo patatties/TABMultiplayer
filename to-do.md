@@ -51,7 +51,6 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 - [ ] **Big maps at full zombie density: check in a real game** (one window per PC). Built 2026-12-01: zombies on all cores (deterministic), parallel clock step, recorder checksum and physics positions, drawing next to the logic. Measured with one window, map 512: 100% zombies 28 ticks/s at ~10 frames/s, default density 30 ticks/s at ~58 frames/s. Left at 100%: a drawn frame costs ~50 ms (clock step ~8, logic ~14, physics ~9, drawing ~12). Research and numbers: [docs/parallel-zombies.md](docs/parallel-zombies.md).
 - [ ] Equal start in a real game: do the topped-up resource patches (3x3 blocks of stone, iron, gold, trees) look acceptable? Gold near the first Command Center is often scarce on its own (the game keeps minerals away from it).
 - [ ] Versus in a real game: own fog of war per settlement (now everyone sees everything), area damage (explosions) does not hurt the other settlement yet, and whether the corner starts feel right.
-- [ ] Alerts ("Our units are being attacked!") come for every settlement's units; make them per settlement (also in phase E).
 - [ ] A fallen settlement's players can only watch; a real spectator mode (free camera over the whole map, see everyone) comes with phase E.
 - [ ] **Unit colours, later (user, 2026-12-01):** blue and green troops are still hard to tell apart. The game's shader only changes the hue and keeps brightness, so blue comes out dark; a brightness boost made blue look pale/ghostly. Ideas: other hues, a coloured ring or banner, boost only the replaced pixels. Screenshot helper: `TestGatherAtTick=150;TestStartDistance=30`.
 - [ ] Energy grids per settlement in a real game: the overlay while placing a building shows only the own grid; check it looks right.
@@ -78,7 +77,6 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 
 - [ ] Chat: team channel (now one channel for all players; teams only matter in versus).
 
-- [ ] "Under attack" alerts per player (needs phase C: own colonies).
 - [ ] Replays: save the recorded input as a replay file.
 - [ ] Spectator mode, also for eliminated players.
 - [ ] Host migration when the host leaves (complex, later).
