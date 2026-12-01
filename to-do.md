@@ -4,7 +4,7 @@ Everything that is still to be done or fixed, most urgent first. Done items move
 [changelog-decisions.md](changelog-decisions.md) and are removed from this list. The full plan is in
 [docs/multiplayer-design.md](docs/multiplayer-design.md).
 
-Last updated: 2026-11-30 (save without exiting; phase A started).
+Last updated: 2026-12-01 (phase C decisions).
 
 ## Now
 
@@ -38,16 +38,19 @@ Last updated: 2026-11-30 (save without exiting; phase A started).
 
 ## Every player their own colony (phase C)
 
-- [ ] **Decisions needed from the user before phase C starts** (Claude, 2026-12-01):
-  - Is phase C worth it now, or should the shared colony stay the main mode for the friend games?
-  - Economy per player: fully separate (own wood, workers, energy, research) or a shared pool with separate armies only?
-  - Research: per player or shared?
-  - Start: does every player get their own Command Center (the map generator makes one), or do they share one with separate armies?
-  - Saves: our owner table must be saved next to the save file (a sidecar file); OK?
-- [ ] Ownership layer: an owner per entity (our own table by entity ID).
-- [ ] An economy per player, plus sending resources to allies (gifting). User's decision.
+User's decisions (2026-12-01): a player has an own settlement or shares one with others; own settlement = own Command Center, economy, army and research; shared settlement = everything shared.
+
+- [ ] **Research the engine first:** where the colony's global state lives (resources, workers, energy, food, research, mayors, Command Center, population, victory/defeat) and how to give each settlement its own copy deterministically.
+- [ ] Lobby: choose a settlement per slot (own, or join another player's settlement).
+- [ ] Ownership layer: an owner settlement per entity (our own table by entity ID), saved in a sidecar file next to the save (user OK).
+- [ ] An economy per settlement (resources, workers, energy, food), plus sending resources to allies (gifting). User's decision.
+- [ ] Research per settlement.
+- [ ] A Command Center per settlement: the map generator places one per settlement.
+- [ ] **Much bigger maps** for several settlements (user). Check how far the map generator and the engine can go.
+- [ ] Mayor choice per settlement; in a shared settlement the players vote.
+- [ ] **Veteran chevron** floating above veteran units, as in C&C Generals; veterans keep the owner's colour (user).
 - [ ] Select and command only your own units; allied units can be inspected.
-- [ ] Colours per player: units, buildings, minimap, selection circles.
+- [ ] Colours per settlement, **never red** (zombies): units, buildings, minimap, selection circles. Every player keeps an own colour for chat and pings.
 - [ ] No friendly fire, and no targeting of allies.
 - [ ] Player overview (Tab): name, colour, ping, status, population, army.
 - [ ] A disconnected player's colony stays without orders. User's decision.

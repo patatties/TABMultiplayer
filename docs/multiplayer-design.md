@@ -56,7 +56,7 @@ Engine facts that shape the plan:
 
 ## Players in the game
 
-- Fixed colours: Red, Blue, Green, Yellow. The colour is used for:
+- **(user)** Every player has an own colour, never red (red is the zombies): Blue, Green, Yellow, Purple. A settlement shared by several players uses the colour of its lowest slot. The colour is used for:
   - a tint on units and buildings;
   - minimap dots;
   - selection circles;
@@ -64,7 +64,9 @@ Engine facts that shape the plan:
 - **Player overview** (a panel, maybe on Tab):
   - name, colour, ping, status (OK / lagging / gone);
   - population, army, colony status.
-- Each player starts with their own Command Center. Losing it means elimination; the player then becomes a spectator.
+- **(user)** Settlements: a player has an own settlement (own Command Center, economy, army, research) or shares one with other players (everything shared; the mayor is chosen by vote). Several settlements need much bigger maps.
+- **(user)** Veteran units keep their colour and get a chevron floating above them, as in C&C Generals.
+- Each settlement starts with its own Command Center. Losing it means elimination; the player then becomes a spectator.
 - You can select and command only your own units. Allied units are visible and can be inspected.
 - **(user)** Economy per player in co-op, plus sending resources to allies (gifting).
 - **(default)** Shared vision in co-op. Versus also starts with shared vision; separate fog of war comes later because it is much more work.

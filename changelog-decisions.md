@@ -8,6 +8,20 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-01
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Decision | **Phase C is essential** and starts now. | |
+| user | Decision | **Settlements:** each player can have an own settlement (own economy, army, Command Center and research), or several players run one settlement together; then everything in it is shared, as in today's shared colony. | |
+| user | Decision | **Research** follows the settlement: own settlement, own research; shared settlement, shared research. In a shared settlement the players **vote for a new mayor**. | |
+| user | Decision | An own settlement means an **own Command Center**. | |
+| user | Decision | The owner table may be saved in a **sidecar file** next to the save. | |
+| user | Decision | **Every player has an own colour, never red** (red is the zombies). | |
+| user | Decision | **Veteran units keep their colour** and get a **chevron floating with them**, as in C&C Generals. | Claude reads "original colour" as the owner's colour (veterancy does not replace it); the user can correct this. |
+| user | Decision | Several settlements on one map need **much bigger maps**. | |
+| Claude | Decision | Colour per settlement: a shared settlement uses the colour of its lowest lobby slot; each player keeps an own colour for chat and pings. Lobby colours: Blue, Green, Yellow, Purple. | The user's wish for an own colour per player; one settlement needs one colour on the map. The user can overrule this. |
+
 ## 2026-11-30
 
 | Who | Kind | What | Why |
