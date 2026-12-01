@@ -86,13 +86,36 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        /// <summary>
+        /// The end of a game is presentation: the game pauses and then shows its window after a delay (a lost game's
+        /// red fade, 1 s). Game time stands still then, so scheduled on game time the window never came; keep the
+        /// game's own (real-time) timer there.
+        /// </summary>
+        [ThreadStatic] private static int _ending;
+
+        [HarmonyPatch]
+        private static class EndingPatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                yield return AccessTools.Method(typeof(ZX.ZXSystem_GameLevel), nameof(ZX.ZXSystem_GameLevel.EndGameSurvival));
+                yield return AccessTools.Method(typeof(ZX.ZXSystem_GameLevel), nameof(ZX.ZXSystem_GameLevel.EndGameCampaign));
+            }
+
+            [HarmonyPrefix]
+            private static void Prefix() => _ending++;
+
+            [HarmonyFinalizer]
+            private static void Finalizer() => _ending--;
+        }
+
         [HarmonyPatch(typeof(DXHelper_Task), nameof(DXHelper_Task.ExecuteWithDelay), new[] { typeof(int), typeof(Action) })]
         private static class DelayPatch
         {
             [HarmonyPrefix]
             private static bool Prefix(int delayMs, Action action)
             {
-                if (!SimRandom.InSimulation) return true;
+                if (!SimRandom.InSimulation || _ending > 0) return true;
                 Schedule(null, delayMs, action);
                 return false;
             }
@@ -104,7 +127,7 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static bool Prefix(string id, int delayMs, Action action)
             {
-                if (!SimRandom.InSimulation) return true;
+                if (!SimRandom.InSimulation || _ending > 0) return true;
                 Schedule(id, delayMs, action);
                 return false;
             }

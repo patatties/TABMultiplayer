@@ -175,6 +175,7 @@ namespace TABMultiplayer.Settlements
                     foreach (int s in newlyFallen)
                     {
                         Fallen.Add(s);
+                        Stats.OnFallen(s);
                         Log.Info("Settlements: settlement " + s + Members(s) + " has fallen at tick " + Determinism.DeterministicClock.Ticks
                                  + "; standing: " + string.Join(",", standing.OrderBy(x => x)));
                         string text = s == own

@@ -87,6 +87,7 @@ namespace TABMultiplayer.Settlements
                 ZXLevelState rt = ZXLevelState.get_Current();
                 int toBefore = Stock(rt, resource);
                 Add(rt, resource, arrives);
+                Stats.OnGift(from, amount);
                 Log.Info("Gifts: settlement " + from + " sent " + amount + " " + Names[resource] + " to settlement " + to + " (" + arrives + " arrived) at tick " + Determinism.DeterministicClock.Ticks
                          + "; sender " + fromBefore + " -> " + fromAfter + ", receiver " + toBefore + " -> " + Stock(rt, resource));
                 int own = Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
