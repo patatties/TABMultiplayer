@@ -12,6 +12,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| user | Decision | **Sending resources to allies:** allowed when you own a market; buttons in the market's menu per resource (100 per click, Shift 500), **10% is lost** on the way. | |
+| user | Decision | **Fog of war:** shared in co-op, own per settlement in versus. | |
+| user | Decision | **Building colours:** many vanilla buildings have green parts; change those to the settlement colour and leave the other colours as they are. | |
+| user | Decision | **A disconnected player's colony** stays: in a shared settlement the others play on; an own settlement stays standing and defends itself without orders; after reconnecting it is theirs again. | |
+| user | Decision | Claude may **release** at the end when all release tests are identical. | |
+| user | Decision | **Skip** host migration and DLL signing for now. Work through the rest of the to-do list. | |
 | Claude | Change | **Building limits per settlement** (Settlements/OwnCounts.cs): wonders (MaxInstances), the colonists needed for one more building of a type, and research offers count the buildings of the settlement whose economy is loaded (own in the UI, the ordering player's for an order). Checked in the log: each settlement counts 1 Command Center (whole map 2). | to-do (phase C). |
 | Claude | Change | **Versus: area damage hits the other settlements** (VersusRules.AreaMask): the area query of explosions, flames and grenades also takes the other settlements' category bits, never the own settlement's. Not seen in a game yet (no area-damage units on a test map). | to-do (versus). |
 | Claude | Change | **Alerts per settlement** (Settlements/Alerts.cs): units/buildings attacked, buildings infected, unit trained / building completed and research complete (message, sound, minimap marker) only for the own settlement. Presentation only (it already depended on the camera). | to-do (phase C/E). |
