@@ -203,6 +203,9 @@ namespace TABMultiplayer
         /// <summary>Test only: at this tick the host types /resync (once per session).</summary>
         public int TestResyncAtTick { get; private set; }
 
+        /// <summary>Test only: at this tick instance 2 loses its connection to the host and joins again 3 s later.</summary>
+        public int TestRejoinAtTick { get; private set; }
+
         /// <summary>Diagnostics: log where each tick's time goes, every 300 ticks (Profiler).</summary>
         public bool Profile { get; private set; }
 
@@ -469,6 +472,7 @@ RestoreSaveOnStart =
                 config.TestWaveAtTick = GetInt(values, "TestWaveAtTick", 0);
                 config.TestDesyncAtTick = GetInt(values, "TestDesyncAtTick", 0);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
+                config.TestRejoinAtTick = GetInt(values, "TestRejoinAtTick", 0);
                 config.Profile = GetBool(values, "Profile", false);
                 config.TestMayorAutoVote = GetBool(values, "TestMayorAutoVote", false);
                 config.TestMayorAtTick = GetInt(values, "TestMayorAtTick", 0);

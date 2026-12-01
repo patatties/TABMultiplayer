@@ -32,7 +32,7 @@ Last updated: 2026-12-01 (phase C decisions).
 ## Playability over the internet (phase A)
 
 - [ ] **/resync in a real game** (built 2026-12-01): after an OUT OF SYNC message the host types /resync; everyone reloads the host's save. Check over Steam (bigger saves, slower links).
-- [ ] **Reconnect** after a disconnect: the host sends a snapshot plus input. Needs phase C, so the colony is theirs again.
+- [ ] **Reconnect in a real game** (built 2026-12-01): a player who lost the connection joins again (Steam: Join game in the friends list; the host re-opens the Steam lobby for it); 3 s later everyone reloads the host's save with them in it. Check over Steam: does "Join game" show up while the host is in a game?
 
 ## Lobby (phase B, remaining)
 
@@ -57,7 +57,7 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 - [ ] Mayor window in a real game: the vote messages ("X voted for Y (1/2)") and the 60 s limit. Sound of the game's own mayor window is not played.
 - [ ] Sending resources in a real game: with the own market selected, a panel above the command bar shows buttons per resource and ally (100, Shift 500; 10% is lost). Built and tested through lockstep (2026-12-01); the panel itself was not seen yet (test maps have no market): position, size, readability.
 - [ ] Input handled at frame start sees the own settlement, but the network orders of that frame run just before it; check in a real game that build buttons and "not enough resources" messages always match the own stock.
-- [ ] A disconnected player's colony stays without orders. User's decision.
+- [ ] A disconnected player's colony stays without orders until they reconnect. User's decision.
 
 ## Maps and modes (phase D)
 

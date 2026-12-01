@@ -291,6 +291,16 @@ namespace TABMultiplayer.Net
             Log.Info("SteamNet: game started, Steam lobby closed to new players");
         }
 
+        /// <summary>Host: a player lost the connection during the game; let them join the Steam lobby again (reconnect).</summary>
+        public static void OpenForRejoin()
+        {
+            if (!Ready || !LobbyIsOurs || Lobby == CSteamID.Nil) return;
+            UpdateLobbyData();
+            SteamMatchmaking.SetLobbyJoinable(Lobby, true);
+            SteamFriends.SetRichPresence("connect", "+connect_lobby " + Lobby.m_SteamID.ToString(CultureInfo.InvariantCulture));
+            Log.Info("SteamNet: a player left the game; the Steam lobby is open again for them to rejoin");
+        }
+
         /// <summary>Open Steam's dialog to invite friends to the current Steam lobby.</summary>
         public static void Invite()
         {

@@ -25,6 +25,9 @@ namespace TABMultiplayer.Net
 
         public static bool Enabled => _role.Length > 0;
 
+        /// <summary>Test (TestRejoinAtTick): join the host again, as a player who lost the connection would.</summary>
+        public static void RejoinForTest() => Session.Join("Instance " + Instance.Id, _address, _port);
+
         public static void Configure(Config config)
         {
             string mode = (config.AutoSession ?? "").Trim().ToLowerInvariant();

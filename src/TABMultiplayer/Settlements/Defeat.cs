@@ -23,7 +23,7 @@ namespace TABMultiplayer.Settlements
         private static readonly HashSet<int> Fallen = new HashSet<int>();
 
         private static bool _versusOver;
-        private static bool _testDesynced, _testResynced; // once per process: the reloaded game starts at an earlier tick
+        private static bool _testDesynced, _testResynced, _testRejoined; // once per process: the reloaded game starts at an earlier tick
 
         public static void Reset() { Fallen.Clear(); _versusOver = false; }
 
@@ -73,6 +73,12 @@ namespace TABMultiplayer.Settlements
                 _testResynced = true;
                 Log.Info("Test: the host types /resync at tick " + tick);
                 Net.Session.Post(() => Net.Session.Chat("/resync"));
+            }
+            int rejoinAt = Determinism.DeterminismTest.CurrentConfig?.TestRejoinAtTick ?? 0;
+            if (rejoinAt > 0 && tick == rejoinAt && Instance.Id == 2 && !_testRejoined)
+            {
+                _testRejoined = true;
+                Net.Session.Post(Net.Session.TestDropLink);
             }
             int waveAt = Determinism.DeterminismTest.CurrentConfig?.TestWaveAtTick ?? 0;
             if (waveAt > 0 && tick == waveAt) TestWaveNow();

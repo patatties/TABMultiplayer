@@ -230,6 +230,19 @@ namespace TABMultiplayer.Net
             if (protocol != ProtocolVersion.ToString(CultureInfo.InvariantCulture)) refuse = "Different lobby protocol (" + protocol + ", the host has " + ProtocolVersion + ").";
             else if (_passwordHash.Length > 0 && (p.Length < 5 || p[4] != _passwordHash)) refuse = "Wrong or missing password.";
             else if (build != BuildInfo.Id) refuse = "Different build of TAB Multiplayer. Host: " + BuildInfo.Id + " (" + BuildInfo.BuiltUtc + " UTC), you: " + build + ". Install the same zip as the host.";
+            else if (Current == Phase.InGame && IsRejoin(name, out Slot back))
+            {
+                // Reconnect: a player of this game whose link was lost comes back under the same name. The game is
+                // reloaded for everyone a moment later (a resync with them in it), so they get their colony back.
+                setPlayer(back.Player);
+                lock (LinksGate) Links[back.Player] = link;
+                Send(back.Player, "S.WELCOME|" + back.Player);
+                BroadcastLobby();
+                InGameNote(name + " is back: everyone reloads the game in " + RejoinReloadSec + " s so they can play again.");
+                Log.Info("Session: RECONNECT of player " + back.Player + " ('" + name + "') at tick " + Determinism.DeterministicClock.Ticks);
+                RejoinReload.Restart();
+                return;
+            }
             else if (Current != Phase.Lobby) refuse = "This game has already started.";
             else if (slot == null) refuse = "The lobby is full.";
             if (refuse != null)
@@ -378,18 +391,20 @@ namespace TABMultiplayer.Net
         /// never automatic: the host types /resync. The desync stays loud: it is on screen and in the log, and its
         /// diagnostics files are written as usual, so it can still be fixed at the cause.
         /// </summary>
-        public static void Resync()
+        public static void Resync(string reason = "resync")
         {
+            List<int> missing;
+            lock (LinksGate) missing = _gamePlayers.Where(n => n != 1 && !Links.ContainsKey(n)).ToList();
             string why = !IsHost ? "Only the host can reload the game for everyone."
                 : Current != Phase.InGame || !Lockstep.Active ? "There is no session game running."
-                : Lockstep.Status().Any(s => s.Gone) ? "A player has left this game; a resync needs everyone still in it."
+                : missing.Count > 0 ? "Player " + string.Join(", ", missing) + " is not connected; a reload needs everyone of this game (they can join again first)."
                 : string.IsNullOrEmpty(ZXGameState.get_Current()?.Name) ? "This game has no name to save under."
                 : null;
             if (why != null) { InGameNote(why); return; }
             string name = ZXGameState.get_Current().Name;
             long tick = Determinism.DeterministicClock.Ticks;
-            Log.Info("Session: RESYNC requested by the host at tick " + tick + " (desyncs so far: " + Lockstep.Desyncs + "); saving as '" + name + "'");
-            SystemChat("The host reloads the game for everyone (resync at tick " + tick + ").");
+            Log.Info("Session: RESYNC (" + reason + ") by the host at tick " + tick + " (desyncs so far: " + Lockstep.Desyncs + "); saving as '" + name + "'");
+            SystemChat("The host reloads the game for everyone (" + reason + " at tick " + tick + ").");
             Resyncing = true;
             DXGame.Current.InvokeOnFinishFrame(() =>
             {
@@ -403,7 +418,7 @@ namespace TABMultiplayer.Net
                     while (GameBuffer.TryDequeue(out _)) { }
                     Mode = "save";
                     SaveName = name;
-                    _afterLoadNote = "Reloaded from the host's game (resync at tick " + tick + ").";
+                    _afterLoadNote = "Reloaded from the host's game (" + reason + " at tick " + tick + ").";
                     if (!SendSaveAndStart(players, _gameSettlements)) InGameNote("Resync failed: the save was not found.");
                 }
                 catch (Exception ex)
@@ -412,6 +427,56 @@ namespace TABMultiplayer.Net
                     InGameNote("Resync failed: " + ex.Message);
                 }
             });
+        }
+
+        // ---------------- reconnect ----------------
+
+        private const int RejoinReloadSec = 3;
+        private static readonly Stopwatch RejoinReload = new Stopwatch();
+
+        /// <summary>Host: a player of the running game, without a link now, under this name?</summary>
+        private static bool IsRejoin(string name, out Slot slot)
+        {
+            slot = null;
+            foreach (int n in _gamePlayers)
+            {
+                if (n == 1) continue;
+                Slot s = Slots[n - 1];
+                bool linked;
+                lock (LinksGate) linked = Links.ContainsKey(n);
+                if (!linked && s.Taken && string.Equals(s.Name, name, StringComparison.Ordinal)) { slot = s; return true; }
+            }
+            return false;
+        }
+
+        /// <summary>Host: a player's link was lost during the game. They may come back (reconnect).</summary>
+        private static void OnGamePlayerLost(int player)
+        {
+            string name = player >= 1 && player <= MaxPlayers ? Slots[player - 1].Name : "player " + player;
+            InGameNote(name + " lost the connection. Their colony stays and defends itself. They can join again (Steam: Join game; LAN/IP: join the host as before); the game then reloads with them.");
+            SteamNet.OpenForRejoin();
+        }
+
+        private static readonly Stopwatch TestRejoin = new Stopwatch();
+
+        /// <summary>Test (TestRejoinAtTick, a client): the connection to the host breaks; 3 s later we join again.</summary>
+        public static void TestDropLink()
+        {
+            ILink link;
+            lock (LinksGate) Links.TryGetValue(1, out link);
+            Log.Info("Session: test breaks the connection to the host at tick " + Determinism.DeterministicClock.Ticks);
+            try { link?.Close(); } catch { }
+            TestRejoin.Restart();
+        }
+
+        /// <summary>Host, every frame: reload the game once a player is back.</summary>
+        private static void RejoinFrame()
+        {
+            if (TestRejoin.IsRunning && TestRejoin.Elapsed.TotalSeconds > 3) { TestRejoin.Reset(); AutoSession.RejoinForTest(); }
+            if (!RejoinReload.IsRunning || RejoinReload.Elapsed.TotalSeconds < RejoinReloadSec) return;
+            RejoinReload.Reset();
+            if (!IsHost || Current != Phase.InGame) return;
+            Resync("reconnect");
         }
 
         /// <summary>Lockstep found a desync (main thread): say it on screen, not only in the log.</summary>
@@ -781,6 +846,7 @@ namespace TABMultiplayer.Net
                 // A closed link takes no more messages (LogShipper would only log send errors after the host left).
                 lock (LinksGate) Links.Remove(who);
                 Lockstep.LinkLost(who, reason); // in the game: Lockstep decides (the game goes on)
+                if (IsHost) Queue(gen, () => OnGamePlayerLost(who));
                 return;
             }
             Queue(gen, () =>
@@ -886,7 +952,8 @@ namespace TABMultiplayer.Net
                 case "S.START": // S.START|gameId|save|players
                 {
                     var players = p[3].Split(',').Select(s => ParseInt(s, 0)).Where(n => n > 0).ToList();
-                    if (!IsHost && Current == Phase.InGame)
+                    if (!IsHost && Determinism.DeterminismTest.LevelReady) Resyncing = true; // a game is on screen: it gets replaced
+                    if (!IsHost && (Current == Phase.InGame || Lockstep.Active)) // a resync, or our reconnect (we played on alone)
                     {
                         // Resync: the host reloads the game for everyone. Leave this game's lockstep (keep the link), drop
                         // what it still had, and tell the host where the old game's messages end.
@@ -895,9 +962,9 @@ namespace TABMultiplayer.Net
                         _lockstepAttached = false;
                         Lockstep.Detach();
                         while (GameBuffer.TryDequeue(out _)) { }
-                        Send(1, "S.GAMEON|" + p[1]);
                         _afterLoadNote = "Reloaded from the host's game (resync).";
                     }
+                    if (!IsHost) Send(1, "S.GAMEON|" + p[1]); // the host takes our game messages from here on
                     BeginGame(ParseInt(p[1], 1), p[2], players, p.Length > 4 ? p[4] : "");
                     break;
                 }
@@ -980,7 +1047,7 @@ namespace TABMultiplayer.Net
             [HarmonyPrefix]
             private static void Prefix(DXGame __instance)
             {
-                try { CountdownFrame(); Frame(__instance); }
+                try { CountdownFrame(); RejoinFrame(); Frame(__instance); }
                 catch (Exception ex) { Log.Error("Session: frame failed", ex); }
             }
         }
