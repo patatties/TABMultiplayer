@@ -70,8 +70,44 @@ namespace TABMultiplayer.Settlements
 
         public static CommandCenter CommandCenterOf(ZXSystem_GameLevel level)
         {
-            CommandCenter cc = TargetFor(Settlements.Updating);
+            CommandCenter cc = TargetFor(Settlements.Updating) ?? OwnCommandCenter(Settlements.Updating);
             return cc ?? level.CurrentCommandCenter;
+        }
+
+        /// <summary>A settlement's own entity (colonists going home, units returning): its own standing Command Center.</summary>
+        internal static CommandCenter OwnCommandCenter(DXEntity e)
+        {
+            if (!Settlements.Active || e == null || e is Zombie) return null;
+            int s = Settlements.OwnerOf(e);
+            if (s <= 0) return null;
+            return Standing().FirstOrDefault(c => Settlements.OwnerOf(c) == s);
+        }
+
+        private static readonly Dictionary<int, int> NextWork = new Dictionary<int, int>();
+
+        /// <summary>New session game (every PC): the colonists' round-robin starts again.</summary>
+        public static void Reset() { NextWork.Clear(); _cacheTick = -1; }
+
+        /// <summary>Colonists walk between the own settlement's buildings (looks; the same on every PC).</summary>
+        [HarmonyPatch(typeof(ZX.Systems.SysColonists), nameof(ZX.Systems.SysColonists.GetNextWorkingBuilding))]
+        private static class ColonistWorkPatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(ZX.Systems.SysColonists __instance, ref Building __result)
+            {
+                DXEntity who = Settlements.Updating;
+                if (!Settlements.Active || who == null) return;
+                int s = Settlements.OwnerOf(who);
+                if (s <= 0 || (__result != null && Settlements.OwnerOf(__result) == s)) return;
+                List<Building> own;
+                __instance._LockWorkingBuildings.Enter();
+                try { own = __instance._WorkingBuildings.Where(b => b != null && !b.Disposed && Settlements.OwnerOf(b) == s).ToList(); }
+                finally { __instance._LockWorkingBuildings.Exit(); }
+                if (own.Count == 0) { __result = OwnCommandCenter(who) ?? __result; return; }
+                int i = (NextWork.TryGetValue(s, out int n) ? n : -1) + 1;
+                NextWork[s] = i % own.Count;
+                __result = own[i % own.Count];
+            }
         }
 
         [HarmonyPatch]

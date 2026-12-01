@@ -76,6 +76,7 @@ namespace TABMultiplayer.Settlements
             Economy.Reset();
             EnergyGrids.Reset();
             VersusFog.Reset();
+            SwarmTargets.Reset();
             Defeat.Reset();
             Colors.Reset();
             Mayors.Reset();
