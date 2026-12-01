@@ -90,6 +90,8 @@ namespace TABMultiplayer.Net
         private static DateTime _gameStart;
         private static readonly Dictionary<string, string[]> IncomingFiles = new Dictionary<string, string[]>();
         private static List<int> _gamePlayers = new List<int>();
+        /// <summary>The players of the running session game (the same list on every PC).</summary>
+        public static IReadOnlyList<int> GamePlayers => _gamePlayers;
         private static bool _pendingLevel;
         private static bool _unpausePending;
         private static readonly Stopwatch LevelVisible = new Stopwatch();

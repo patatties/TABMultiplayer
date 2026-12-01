@@ -143,6 +143,12 @@ namespace TABMultiplayer
         /// <summary>Test only: new-map size in cells (128..512; 0 = automatic).</summary>
         public int TestMapCells { get; private set; }
 
+        /// <summary>Test only: mayor choices are voted at once (odd players the first candidate, even players the second).</summary>
+        public bool TestMayorAutoVote { get; private set; }
+
+        /// <summary>Test only: at this tick every settlement (or the colony) starts choosing a mayor (0 = never).</summary>
+        public int TestMayorAtTick { get; private set; }
+
         /// <summary>Test only: infected population of a new map in percent of the lobby's choice (0 = 100%).</summary>
         public int TestZombieFactor { get; private set; }
 
@@ -376,6 +382,8 @@ RestoreSaveOnStart =
                 config.TestDestroySettlement2AtTick = GetInt(values, "TestDestroySettlement2AtTick", 0);
                 config.TestVeteransAtTick = GetInt(values, "TestVeteransAtTick", 0);
                 config.TestMapCells = GetInt(values, "TestMapCells", 0);
+                config.TestMayorAutoVote = GetBool(values, "TestMayorAutoVote", false);
+                config.TestMayorAtTick = GetInt(values, "TestMayorAtTick", 0);
                 config.TestZombieFactor = GetInt(values, "TestZombieFactor", 0);
                 if (values.TryGetValue("TestResearchSettlement2", out var trs)) config.TestResearchSettlement2 = trs.Trim();
                 if (values.TryGetValue("AutoSessionSettlements", out var ast)) config.AutoSessionSettlements = ast.Trim();

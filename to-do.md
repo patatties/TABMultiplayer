@@ -48,7 +48,8 @@ Settlements are switched on with the ini `Settlements = true` (host) until phase
 - [ ] Alerts ("Our units are being attacked!") come for every settlement's units; make them per settlement (also in phase E).
 - [ ] A fallen settlement's players can only watch; a real spectator mode (free camera over the whole map, see everyone) comes with phase E.
 - [ ] Settlement colours in a real game: is the tint on units and buildings strong enough (or too strong)? Is the veteran chevron the right size? Chat and pings still use the player's own colour? (user's eyes)
-- [ ] **C8:** mayor choice per settlement; in a shared settlement the players vote. Mayor bonuses change shared unit params (hardest part).
+- [ ] **Mayor stat bonuses per settlement:** a mayor's bonuses to unit and building stats (`ZXDefaultParams.ApplyMods`) change the game's shared parameters, so in a settlement game they count for every settlement. Needs a params copy per settlement and entities pointing at their own copy. (Resources, research and free buildings from a mayor are already per settlement.)
+- [ ] Mayor window in a real game: the vote messages ("X voted for Y (1/2)") and the 60 s limit. Sound of the game's own mayor window is not played.
 - [ ] **Speed of big maps:** a 512 map (3–4 settlements) runs at ~16 ticks/s with two game windows on one PC (30 is full speed; 256 maps: ~29). Profile the deterministic tick (entities one by one: zombies, fog, pathfinding on the bigger grid) and test on two real PCs. Consider a lobby choice for the map size.
 - [ ] Sending resources to allies (gifting). User's decision.
 - [ ] Energy grids of two settlements that touch probably power each other's buildings (coverage is one map layer). Check, and filter by owner if needed.

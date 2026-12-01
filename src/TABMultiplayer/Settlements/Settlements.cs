@@ -73,6 +73,7 @@ namespace TABMultiplayer.Settlements
             Economy.Reset();
             Defeat.Reset();
             Colors.Reset();
+            Mayors.Reset();
             _cameraDone = false;
             _assignLogs = 0;
             Count = 0;
@@ -240,6 +241,7 @@ namespace TABMultiplayer.Settlements
                     SetStart(int.Parse(f[1], CultureInfo.InvariantCulture), new Point(int.Parse(f[2], CultureInfo.InvariantCulture), int.Parse(f[3], CultureInfo.InvariantCulture)));
                 else if (f[0] == "econ") Economy.ReadSidecarLine(f);
                 else if (f[0] == "research") Economy.ReadResearchLine(f);
+                else if (f[0] == "mayor" || f[0] == "mayorimg" || f[0] == "bonus") Economy.ReadMayorLine(f);
                 else if (f[0] == "fallen" && f.Length == 2) Defeat.MarkFallen(int.Parse(f[1], CultureInfo.InvariantCulture));
                 else if (f[0] == "own" && f.Length == 3)
                 {

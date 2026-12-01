@@ -203,6 +203,7 @@ namespace TABMultiplayer.Determinism
             {
                 SimScheduler.RunDue();
                 TABMultiplayer.Settlements.Defeat.OnTickEnd(DeterministicClock.Ticks);
+                TABMultiplayer.Settlements.Mayors.OnTickEnd(DeterministicClock.Ticks);
                 if (Net.Lockstep.Active) Net.Lockstep.OnTickEnd(DeterministicClock.Ticks);
             }
             catch (Exception ex)

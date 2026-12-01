@@ -775,10 +775,12 @@ namespace TABMultiplayer.Net
                 // Phase C: what an order makes (a building, a queued unit) belongs to that player's settlement.
                 int previous = Settlements.Settlements.Swap(Settlements.Settlements.SettlementOfPlayer(item.Player));
                 Settlements.Settlements.ApplyingOrder = true;
+                InputCapture.OrderPlayer = item.Player;
                 try { InputCapture.ApplyNetworkEvent(item.Event, item.Player == LocalPlayer); }
                 finally
                 {
                     Settlements.Settlements.ApplyingOrder = false;
+                    InputCapture.OrderPlayer = 0;
                     Settlements.Settlements.Swap(previous);
                 }
             }

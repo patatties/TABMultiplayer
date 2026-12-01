@@ -46,6 +46,8 @@ namespace TABMultiplayer.Settlements
             "_WoodProduction", "_GoldProduction", "_IronProduction", "_StoneProduction", "_OilProduction", "_MaxColonists",
             // Phase C step 5: research (and every other "only once" command) of the level, per settlement.
             "_OnlyOneExecutedCommandsFinished",
+            // Phase C step 8: mayors (chosen ones, a choice in progress, portraits used, free buildings they gave).
+            "_MayorStates", "_ChoosingMayor", "_IDImagesUsedByMayors", "_BonusEntityTemplates",
         };
 
         private static FieldInfo[] _fields;
@@ -59,6 +61,9 @@ namespace TABMultiplayer.Settlements
         private static Dictionary<int, Dictionary<string, string>> _fromSidecar;
 
         public static bool Ready => _stores != null && _live != null;
+
+        /// <summary>The settlement whose values are in the live object now (restore it with Ensure after a temporary switch).</summary>
+        public static int Loaded { get { lock (Gate) return _loaded; } }
 
         private static void Build()
         {
@@ -87,6 +92,7 @@ namespace TABMultiplayer.Settlements
                 _ui = false;
                 _fromSidecar = null;
                 _researchFromSidecar = null;
+                _mayorsFromSidecar = null;
             }
         }
 
@@ -109,6 +115,13 @@ namespace TABMultiplayer.Settlements
                     _copy(_stores[s], live);
                     // Own research book: settlement 1 keeps the level's own dictionary, the others start from a copy of it.
                     if (s > 1) _stores[s]._OnlyOneExecutedCommandsFinished = new Dictionary<int, int>(live._OnlyOneExecutedCommandsFinished ?? new Dictionary<int, int>());
+                    if (s > 1)
+                    {
+                        _stores[s]._MayorStates = new List<ZXLevelState.MayorState>(live._MayorStates ?? new List<ZXLevelState.MayorState>());
+                        _stores[s]._IDImagesUsedByMayors = new List<ulong>(live._IDImagesUsedByMayors ?? new List<ulong>());
+                        _stores[s]._BonusEntityTemplates = new Dictionary<ulong, int>(live._BonusEntityTemplates ?? new Dictionary<ulong, int>());
+                    }
+                    if (_mayorsFromSidecar != null) ApplyMayors(_stores[s], s);
                     if (_fromSidecar != null && _fromSidecar.TryGetValue(s, out var values)) Apply(_stores[s], values);
                     if (_researchFromSidecar != null)
                     {
@@ -207,6 +220,8 @@ namespace TABMultiplayer.Settlements
                 ZXLevelState st = Current(s);
                 yield return st._Wood; yield return st._Stone; yield return st._Iron; yield return st._Oil; yield return st._Gold;
                 yield return st._Colonists; yield return st._FoodReserved; yield return st._WorkersReserved; yield return st._EnergyReserved;
+                yield return st._MayorStates?.Count ?? 0;
+                yield return st._ChoosingMayor ? 1 : 0;
                 Dictionary<int, int> book = st._OnlyOneExecutedCommandsFinished;
                 if (book == null) continue;
                 yield return book.Count;
@@ -270,6 +285,12 @@ namespace TABMultiplayer.Settlements
                 ZXLevelState st = Current(s);
                 foreach (var kv in (st._OnlyOneExecutedCommandsFinished ?? new Dictionary<int, int>()).OrderBy(k => k.Key))
                     sb.Append("research ").Append(s).Append(' ').Append(kv.Key.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(kv.Value.ToString(CultureInfo.InvariantCulture)).AppendLine();
+                foreach (ZXLevelState.MayorState m in st._MayorStates ?? new List<ZXLevelState.MayorState>())
+                    sb.Append("mayor ").Append(s).Append(' ').Append((m.ID ?? "").Replace(' ', '~')).Append(' ').Append(m.Day.ToString(CultureInfo.InvariantCulture)).AppendLine();
+                foreach (ulong id in st._IDImagesUsedByMayors ?? new List<ulong>())
+                    sb.Append("mayorimg ").Append(s).Append(' ').Append(id.ToString(CultureInfo.InvariantCulture)).Append(" 0").AppendLine();
+                foreach (var kv in (st._BonusEntityTemplates ?? new Dictionary<ulong, int>()).OrderBy(k => k.Key))
+                    sb.Append("bonus ").Append(s).Append(' ').Append(kv.Key.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(kv.Value.ToString(CultureInfo.InvariantCulture)).AppendLine();
                 foreach (FieldInfo f in _fields.Where(x => x.FieldType.IsPrimitive))
                     sb.Append("econ ").Append(s).Append(' ').Append(f.Name).Append(' ')
                       .Append(Convert.ToString(f.GetValue(st), CultureInfo.InvariantCulture)).AppendLine();
@@ -288,6 +309,44 @@ namespace TABMultiplayer.Settlements
         }
 
         private static Dictionary<int, Dictionary<int, int>> _researchFromSidecar;
+
+        /// <summary>"mayor s id day", "mayorimg s imageId 0", "bonus s templateId count" lines, per settlement.</summary>
+        private static Dictionary<int, List<string[]>> _mayorsFromSidecar;
+
+        public static void ReadMayorLine(string[] f)
+        {
+            if (f.Length != 4 || !int.TryParse(f[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int s)) return;
+            lock (Gate)
+            {
+                if (_mayorsFromSidecar == null) _mayorsFromSidecar = new Dictionary<int, List<string[]>>();
+                if (!_mayorsFromSidecar.TryGetValue(s, out var lines)) _mayorsFromSidecar[s] = lines = new List<string[]>();
+                lines.Add(f);
+            }
+        }
+
+        /// <summary>A settlement game's save lists every settlement's mayors, portraits used and free buildings.</summary>
+        private static void ApplyMayors(ZXLevelState target, int s)
+        {
+            var mayors = new List<ZXLevelState.MayorState>();
+            var images = new List<ulong>();
+            var bonus = new Dictionary<ulong, int>();
+            if (_mayorsFromSidecar.TryGetValue(s, out var lines))
+            {
+                foreach (string[] f in lines)
+                {
+                    try
+                    {
+                        if (f[0] == "mayor") mayors.Add(new ZXLevelState.MayorState { ID = f[2].Replace('~', ' '), Day = int.Parse(f[3], CultureInfo.InvariantCulture) });
+                        else if (f[0] == "mayorimg") images.Add(ulong.Parse(f[2], CultureInfo.InvariantCulture));
+                        else if (f[0] == "bonus") bonus[ulong.Parse(f[2], CultureInfo.InvariantCulture)] = int.Parse(f[3], CultureInfo.InvariantCulture);
+                    }
+                    catch (Exception ex) { Log.Error("Economy: bad sidecar line " + string.Join(" ", f), ex); }
+                }
+            }
+            target._MayorStates = mayors;
+            target._IDImagesUsedByMayors = images;
+            target._BonusEntityTemplates = bonus;
+        }
 
         /// <summary>"research settlement commandId count"</summary>
         public static void ReadResearchLine(string[] f)

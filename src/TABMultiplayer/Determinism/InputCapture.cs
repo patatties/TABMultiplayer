@@ -33,7 +33,10 @@ namespace TABMultiplayer.Determinism
     /// </summary>
     internal static class InputCapture
     {
-        internal enum Kind { RightClick, SelectedTarget, CancelCurrent, RepairAll, MiniMapTravel, CancelQueue }
+        internal enum Kind { RightClick, SelectedTarget, CancelCurrent, RepairAll, MiniMapTravel, CancelQueue, MayorVote }
+
+        /// <summary>The player whose order lockstep is applying (0 = none).</summary>
+        public static int OrderPlayer;
 
         internal sealed class InputEvent
         {
@@ -562,7 +565,7 @@ namespace TABMultiplayer.Determinism
 
             level._MouseWorldPosition = e.Mouse;
             level._MouseEntity = e.MouseEntity == 0 ? null : game.GetEntityByID(e.MouseEntity);
-            level._CurrentCommand = ResolveCommand(e.CommandId);
+            level._CurrentCommand = e.Kind == Kind.MayorVote ? null : ResolveCommand(e.CommandId);
             level._WasCurrentCommandActivated = e.WasActivated;
             var target = new ZXCommandTarget(e.TargetPosition)
             {
@@ -599,6 +602,9 @@ namespace TABMultiplayer.Determinism
                         });
                         try { MiniMapTravel(e.TargetPosition); }
                         finally { Leave(entered); }
+                        break;
+                    case Kind.MayorVote: // Slot = mayor level, CommandId = candidate (0 or 1); no game command
+                        TABMultiplayer.Settlements.Mayors.ApplyVote(OrderPlayer, e.Slot, e.CommandId);
                         break;
                     case Kind.CancelQueue:
                         bool enteredCancel = Enter(Kind.CancelQueue, () =>
