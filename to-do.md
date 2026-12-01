@@ -61,7 +61,6 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 - [ ] Inspect allied units and buildings (click to see their info without commanding them). C2 blocks selecting them completely for now.
 - [ ] Input handled at frame start sees the own settlement, but the network orders of that frame run just before it; check in a real game that build buttons and "not enough resources" messages always match the own stock.
 - [ ] No friendly fire, and no targeting of allies.
-- [ ] Player overview (Tab): name, colour, ping, status, population, army.
 - [ ] A disconnected player's colony stays without orders. User's decision.
 
 ## Maps and modes (phase D)

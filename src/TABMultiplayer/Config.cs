@@ -188,6 +188,9 @@ namespace TABMultiplayer
         /// <summary>Test only: at this tick player 1 sends 100 gold and 100 wood to settlement 2 (no market needed).</summary>
         public int TestGiftAtTick { get; private set; }
 
+        /// <summary>Test only: the Tab player overview is always shown (and logged).</summary>
+        public bool TestPlayerOverview { get; private set; }
+
         /// <summary>Diagnostics: log where each tick's time goes, every 300 ticks (Profiler).</summary>
         public bool Profile { get; private set; }
 
@@ -449,6 +452,7 @@ RestoreSaveOnStart =
                 config.TestBuildingColorPercent = GetInt(values, "TestBuildingColorPercent", 0);
                 config.TestColorAllSettlement = GetInt(values, "TestColorAllSettlement", 0);
                 config.TestGiftAtTick = GetInt(values, "TestGiftAtTick", 0);
+                config.TestPlayerOverview = GetBool(values, "TestPlayerOverview", false);
                 config.Profile = GetBool(values, "Profile", false);
                 config.TestMayorAutoVote = GetBool(values, "TestMayorAutoVote", false);
                 config.TestMayorAtTick = GetInt(values, "TestMayorAtTick", 0);
