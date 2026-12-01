@@ -185,6 +185,9 @@ namespace TABMultiplayer
         /// <summary>Test only: colour every player entity of a normal game as this settlement (0 = off).</summary>
         public int TestColorAllSettlement { get; private set; }
 
+        /// <summary>Test only: at this tick player 1 sends 100 gold and 100 wood to settlement 2 (no market needed).</summary>
+        public int TestGiftAtTick { get; private set; }
+
         /// <summary>Diagnostics: log where each tick's time goes, every 300 ticks (Profiler).</summary>
         public bool Profile { get; private set; }
 
@@ -445,6 +448,7 @@ RestoreSaveOnStart =
                 config.TestGatherAtTick = GetInt(values, "TestGatherAtTick", 0);
                 config.TestBuildingColorPercent = GetInt(values, "TestBuildingColorPercent", 0);
                 config.TestColorAllSettlement = GetInt(values, "TestColorAllSettlement", 0);
+                config.TestGiftAtTick = GetInt(values, "TestGiftAtTick", 0);
                 config.Profile = GetBool(values, "Profile", false);
                 config.TestMayorAutoVote = GetBool(values, "TestMayorAutoVote", false);
                 config.TestMayorAtTick = GetInt(values, "TestMayorAtTick", 0);
