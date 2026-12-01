@@ -64,3 +64,25 @@ The result is the same on every PC, but not the same as the old sequential order
 - Splitting hits and deaths into "decide" and "apply". The easiest way: phase B runs the game's own method for the rare events.
 - Making the mod's SimRandom thread-aware.
 - Zombies that are disabled until watched already do little. Overhead per entity may be as big a lever as parallelism.
+
+## Measurement (2026-12-01, map 512, 100% zombies, ~17,000 zombies, ~95,000 entities)
+
+Profile=true with timing per zombie update method. The timing itself costs about 0.25 µs per call; the numbers below
+are after subtracting that, so they are estimates.
+
+| Part | ms per tick |
+|---|---|
+| Zombies in total (without fine timing) | ~35 |
+| - behaviour (`CBehaviour.OnUpdate`) | ~16 |
+| - movement (`CMovable.OnUpdate`) | ~7 |
+| - `CInvisibleWhenNotWatched` | ~3 |
+| - `CLife`, `CInflamable` | ~1.5 |
+| - rest: update loop, events, patches around each entity | ~8 |
+| Our clock step (positions, sprites of every entity) | ~14 |
+| Physics | ~7 |
+| Drawing (waits for the logic, does not overlap it) | ~32-50 |
+| Recorder (tests only, off in real games) | ~14 |
+
+- The game process uses only ~1.15 of 16 cores. The machine is not full: everything runs one after the other.
+- Parallel zombies alone bring the tick from ~95 ms to ~65 ms (about 15 ticks/s).
+- For full speed (33 ms per tick), the clock step must get cheaper (or parallel) and drawing must overlap the logic again.
