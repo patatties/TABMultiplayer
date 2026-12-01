@@ -48,7 +48,7 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 
 - [ ] **Big maps at full zombie density** still run at ~11 ticks/s (two windows, one PC): ~22,000 zombies updated one by one (~35 ms), physics ~7 ms, our clock step ~14 ms and recorder ~14 ms (test setting DumpEvery 30), and drawing waits for the logic (~32 ms). Next levers: let drawing overlap the logic tick again (the game's own design), cheaper recorder in real games, measure on one window per PC.
 - [ ] Equal start in a real game: do the topped-up resource patches (3x3 blocks of stone, iron, gold, trees) look acceptable? Gold near the first Command Center is often scarce on its own (the game keeps minerals away from it).
-- [ ] Versus: settlements can attack each other (hostility by settlement, not only zombie vs. human); the last settlement standing wins.
+- [ ] Versus in a real game: own fog of war per settlement (now everyone sees everything), area damage (explosions) does not hurt the other settlement yet, and whether starts 150 cells apart feel right.
 - [ ] Alerts ("Our units are being attacked!") come for every settlement's units; make them per settlement (also in phase E).
 - [ ] A fallen settlement's players can only watch; a real spectator mode (free camera over the whole map, see everyone) comes with phase E.
 - [ ] Settlement colours in a real game: is the tint on units and buildings strong enough (or too strong)? Is the veteran chevron the right size? Chat and pings still use the player's own colour? (user's eyes)

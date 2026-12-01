@@ -78,6 +78,7 @@ namespace TABMultiplayer.Settlements
             Colors.Reset();
             Mayors.Reset();
             MayorParams.Reset();
+            VersusRules.Reset();
             _cameraDone = false;
             _assignLogs = 0;
             Count = 0;
@@ -143,6 +144,7 @@ namespace TABMultiplayer.Settlements
                     Owner[entity.ID] = _context;
                     LogAssignment(entity, _context, "made for it");
                     MayorParams.PointAtOwn(entity);
+                    VersusRules.Enqueue(entity);
                 }
                 else Pending.Add(entity);
             }
@@ -169,7 +171,7 @@ namespace TABMultiplayer.Settlements
             List<DXEntity> pending;
             lock (Gate)
             {
-                if (Pending.Count == 0) return;
+                if (Pending.Count == 0) { VersusRules.Process(); return; }
                 pending = Pending.OrderBy(e => e.ID).ToList();
                 Pending.Clear();
             }
@@ -180,8 +182,9 @@ namespace TABMultiplayer.Settlements
                 if (s == 0) continue;
                 bool added = false;
                 lock (Gate) if (!Owner.ContainsKey(e.ID)) { Owner[e.ID] = s; added = true; }
-                if (added) { LogAssignment(e, s, "nearest start"); MayorParams.PointAtOwn(e); }
+                if (added) { LogAssignment(e, s, "nearest start"); MayorParams.PointAtOwn(e); VersusRules.Enqueue(e); }
             }
+            VersusRules.Process();
         }
 
         private static bool _cameraDone;

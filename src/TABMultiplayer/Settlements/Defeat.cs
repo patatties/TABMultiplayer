@@ -5,6 +5,7 @@ using System.Linq;
 using DXVision;
 using HarmonyLib;
 using ZX;
+using ZX.Commands;
 using ZX.Components;
 using ZX.Entities;
 
@@ -21,7 +22,9 @@ namespace TABMultiplayer.Settlements
     {
         private static readonly HashSet<int> Fallen = new HashSet<int>();
 
-        public static void Reset() => Fallen.Clear();
+        private static bool _versusOver;
+
+        public static void Reset() { Fallen.Clear(); _versusOver = false; }
 
         public static bool HasFallen(int settlement) => settlement > 0 && Fallen.Contains(settlement);
 
@@ -55,6 +58,28 @@ namespace TABMultiplayer.Settlements
         /// <summary>Test (TestDestroySettlement2AtTick): destroy settlement 2's Command Center at that tick (logic thread, every PC).</summary>
         public static void OnTickEnd(long tick)
         {
+            int clashAt = Determinism.DeterminismTest.CurrentConfig?.TestVersusClashAtTick ?? 0;
+            if (Settlements.Active && clashAt > 0 && tick == clashAt && Settlements.StartCells.Count > 0)
+            {
+                // Test (TestVersusClashAtTick): settlement 2's units travel to settlement 1's start (versus: they fight).
+                var travel = ZXCommand.Get<ZX.Commands.Travel>();
+                Point to = Settlements.StartCells[0];
+                int n = 0;
+                foreach (DXEntity e in DXGame.Current.EntitiesOfType(typeof(Unit)).OrderBy(x => x.ID).ToList())
+                {
+                    if (!(e is Unit u) || u.Disposed || Settlements.OwnerOf(u) != 2) continue;
+                    travel?.Execute(u, new ZXCommandTarget(new PointF(to.X + 3.5f, to.Y + 3.5f)));
+                    n++;
+                }
+                Log.Info("Settlements: test sends " + n + " unit(s) of settlement 2 to settlement 1 at tick " + tick);
+            }
+            if (Settlements.Active && clashAt > 0 && tick % 300 == 0 && tick > clashAt)
+            {
+                var alive = new int[Settlements.Count + 1];
+                foreach (DXEntity e in DXGame.Current.EntitiesOfType(typeof(Unit)))
+                    if (e is Unit u && !u.Disposed && u.get_CLife()?.IsAlive == true) alive[Settlements.OwnerOf(u)]++;
+                Log.Info("Settlements: units alive at tick " + tick + ": " + string.Join(" ", Enumerable.Range(1, Settlements.Count).Select(s => "s" + s + "=" + alive[s])));
+            }
             int swarmAt = Determinism.DeterminismTest.CurrentConfig?.TestSwarmAtTick ?? 0;
             if (Settlements.Active && swarmAt > 0 && (tick == swarmAt || tick == swarmAt + 600 || tick == swarmAt + 1200))
             {
@@ -100,7 +125,7 @@ namespace TABMultiplayer.Settlements
             [HarmonyPrefix]
             private static bool Prefix(bool won)
             {
-                if (won || !Settlements.Active) return true;
+                if (won || !Settlements.Active || _versusOver) return true;
                 try
                 {
                     HashSet<int> standing = Standing();
@@ -123,6 +148,18 @@ namespace TABMultiplayer.Settlements
                             : "Settlement " + s + Members(s) + " has fallen.";
                         try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, Color.OrangeRed, 12000); }
                         catch (Exception ex) { Log.Error("Settlements: could not show the fall message", ex); }
+                    }
+                    if (Settlements.Versus && standing.Count == 1)
+                    {
+                        // Versus: the last settlement standing wins. Everyone's game ends at this frame start: the
+                        // winner's players see the victory, everyone else the defeat.
+                        int winner = standing.First();
+                        _versusOver = true;
+                        Log.Info("Settlements: settlement " + winner + Members(winner) + " wins the versus game at tick " + Determinism.DeterministicClock.Ticks);
+                        try { ZXSystem_GameLevel.get_Current()?.ShowMessage("Settlement " + winner + Members(winner) + " wins!", Color.Gold, 12000); }
+                        catch { }
+                        bool weWon = own == winner;
+                        DXGame.Current.InvokeOnStartFrame(() => ZXSystem_GameLevel.get_Current()?.EndGame(weWon));
                     }
                     return false;
                 }
