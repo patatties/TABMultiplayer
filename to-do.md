@@ -44,19 +44,24 @@ Research and plan: [docs/phase-c-settlements.md](docs/phase-c-settlements.md) (s
 
 Settlements are switched on with the ini `Settlements = true` (host) until phase C is playable; friends still play one shared colony.
 
-- [ ] Swarms all head for the first standing Command Center (the game's own choice). Spread them over the settlements, deterministically (phase D, with waves scaling to the number of players).
+User's wishes (2026-12-01, afternoon), most urgent first:
+
+- [ ] **Why big maps are slow** (user's question): measure where a tick's time goes (logic, physics, drawing, our own per-tick work) on 256 vs 512, and whether the CPU is really maxed out. Then make 512 maps run at full speed.
+- [ ] **Game mode in the host screen:** One settlement (today's shared colony), Co-op (several settlements together) or Versus (several settlements against each other). The game logic follows the mode; it replaces the ini switch `Settlements`.
+- [ ] **Mayor bonuses never count for all settlements:** a mayor's unit and building stat bonuses (`ZXDefaultParams.ApplyMods`) only for the own settlement (a params copy per settlement, entities point at their own copy).
+- [ ] **Bigger map from 2 settlements on.**
+- [ ] **Swarms spread evenly over all settlements** (deterministic).
+- [ ] **An equal economic start for every settlement:** resources (stone, iron, oil, gold, trees, grass) must be within reach of every settlement, not only the first.
+- [ ] Versus: settlements can attack each other (hostility by settlement, not only zombie vs. human); the last settlement standing wins.
 - [ ] Alerts ("Our units are being attacked!") come for every settlement's units; make them per settlement (also in phase E).
 - [ ] A fallen settlement's players can only watch; a real spectator mode (free camera over the whole map, see everyone) comes with phase E.
 - [ ] Settlement colours in a real game: is the tint on units and buildings strong enough (or too strong)? Is the veteran chevron the right size? Chat and pings still use the player's own colour? (user's eyes)
-- [ ] **Mayor stat bonuses per settlement:** a mayor's bonuses to unit and building stats (`ZXDefaultParams.ApplyMods`) change the game's shared parameters, so in a settlement game they count for every settlement. Needs a params copy per settlement and entities pointing at their own copy. (Resources, research and free buildings from a mayor are already per settlement.)
 - [ ] Mayor window in a real game: the vote messages ("X voted for Y (1/2)") and the 60 s limit. Sound of the game's own mayor window is not played.
-- [ ] **Speed of big maps:** a 512 map (3–4 settlements) runs at ~16 ticks/s with two game windows on one PC (30 is full speed; 256 maps: ~29). Profile the deterministic tick (entities one by one: zombies, fog, pathfinding on the bigger grid) and test on two real PCs. Consider a lobby choice for the map size.
 - [ ] Sending resources to allies (gifting). User's decision.
 - [ ] Energy grids of two settlements that touch probably power each other's buildings (coverage is one map layer). Check, and filter by owner if needed.
 - [ ] Colonists walking between buildings (SysColonists) walk to any settlement's buildings (looks only).
 - [ ] Wonders (`MaxInstances`) count over all settlements.
 - [ ] Inspect allied units and buildings (click to see their info without commanding them). C2 blocks selecting them completely for now.
-- [ ] Extra settlements get only what the generator puts near the first Command Center's surroundings by chance (no guaranteed stone/iron nearby). Balance the starts (phase D).
 - [ ] Lobby: the settlement button cycles 1–4 even with 2 players ("No. 3"); it is renumbered at the start. Maybe cycle only to the number of players.
 - [ ] Input handled at frame start sees the own settlement, but the network orders of that frame run just before it; check in a real game that build buttons and "not enough resources" messages always match the own stock.
 - [ ] No friendly fire, and no targeting of allies.
