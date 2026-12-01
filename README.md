@@ -36,6 +36,13 @@ Installing by hand instead: [docs/install.md](docs/install.md).
 invite your Steam friends and start. End with **Save and Exit**; to continue together, the host picks that
 "Co-op <date> <time>" save next time. Step by step: [docs/steam-test.md](docs/steam-test.md).
 
+**Game mode** (the host's **Mode** button in the lobby):
+- **One settlement** (default): everyone commands the same colony.
+- **Co-op**: every player has an own settlement (own Command Center, resources, research, mayors and army) on a
+  bigger map; players with the same **Settlement** number share one. Zombie swarms are spread over all settlements.
+  A settlement whose Command Center falls is out; the others play on. In a shared settlement the players vote on the mayor.
+- **Versus**: like co-op, but the settlements fight each other as well; the last one standing wins.
+
 In the game:
 - **Enter** opens the chat line, Enter sends it, Esc closes it.
 - **Alt + click** on the map pings that spot for everyone.
