@@ -62,80 +62,131 @@ namespace TABMultiplayer.Settlements
         private static class FirstCellNearPointPatch
         {
             [HarmonyPrefix]
-            private static void Prefix(DXNoyseLayer __instance)
+            private static void Prefix(DXNoyseLayer __instance, ref int cx, ref int cy)
             {
                 if (!_generating || _placed || _inside || _drawer == null) return;
                 _placed = true;
                 _inside = true;
-                try { Place(__instance); }
+                try
+                {
+                    // This call places settlement 1's army: its point was taken before we moved the Command Center.
+                    Point? army = Place(__instance);
+                    if (army.HasValue) { cx = army.Value.X; cy = army.Value.Y; }
+                }
                 catch (Exception ex) { Log.Error("Settlements: placing the extra Command Centers failed", ex); }
                 finally { _inside = false; }
             }
         }
 
-        private static void Place(DXNoyseLayer free)
+        /// <summary>
+        /// Start layout (user, 2026-12-01): one settlement keeps the game's Command Center in the middle; co-op spreads
+        /// the settlements evenly around the middle of the map (settlement 1 moves away from it too); versus puts them in
+        /// the corners (two players: opposite corners). Every start is the free spot near its target whose surroundings
+        /// come closest to the game's own start (trees, grass, stone, iron, gold, oil), topped up where still short.
+        /// Returns the moved first Command Center's army point, or null when it stayed.
+        /// </summary>
+        private static Point? Place(DXNoyseLayer free)
         {
             DXEntity first = _drawer.ExtraEntities.FirstOrDefault(e => e is CommandCenter);
             if (first == null)
             {
                 Log.Error("Settlements: the generator's Command Center was not found; no extra settlements");
-                return;
+                return null;
             }
-            Settlements.SetStart(1, first.Cell);
             int minDistance = 28;
             try { minDistance = ZXMapTheme.get_AllThemes()[_theme].MinDistanceForWeakInfected; } catch { }
-            // Co-op: close together; versus: far apart.
-            float distance = Settlements.Versus ? (_nCells >= 512 ? 150f : 85f) : (_nCells >= 512 ? 72f : 44f);
+            // Co-op: neighbours this far apart; versus: corners.
+            float distance = _nCells >= 512 ? 72f : 44f;
             try { int test = Config.Load(ModEntry.Mod.ModPath).TestStartDistance; if (test > 0) distance = test; } catch { }
-            double baseAngle = (uint)_seed % 360u;
-            int margin = 24;
-            int[] want = Profile(first.Cell);
-            Log.Info("Settlements: settlement 1's surroundings: " + Describe(want));
+            int[] want = Profile(first.Cell); // the game keeps its own start rich in trees and resources
+            Log.Info("Settlements: the game's start " + first.Cell + ": " + Describe(want));
 
-            for (int s = 2; s <= _settlements; s++)
+            List<Point> targets = Targets(distance, out float spacing);
+            int margin = 24;
+            Point gameStart = first.Cell;
+            Point? armyPoint = null;
+            for (int s = 1; s <= _settlements; s++)
             {
-                DXEntity cc = EntityTemplates.Buildings.get_CommandCenter().CreateInstance();
+                DXEntity cc = s == 1 ? first : EntityTemplates.Buildings.get_CommandCenter().CreateInstance();
                 Size size = cc.CellSize;
-                // Equal start (user, 2026-12-01): of many free spots around the wanted direction, the one whose
-                // surroundings come closest to settlement 1's (trees, grass, stone, iron, gold, oil).
+                if (s == 1) free.SetRectangle(first.CellArea, 1.0); // the game's spot is free again while we look
+                Point target = targets[s - 1];
                 Point? spot = null;
-                double bestScore = -1;
-                double slice = 360.0 / (_settlements - 1);
-                foreach (float factor in new[] { 1f, 0.85f, 1.15f, 0.7f, 1.3f })
-                    for (int step = -6; step <= 6; step++)
+                double bestScore = double.MinValue;
+                float searchRadius = Math.Max(16f, spacing * 0.3f);
+                for (int r = 0; r <= searchRadius; r += 4)
+                {
+                    int steps = r == 0 ? 1 : Math.Max(8, (int)(2 * Math.PI * r / 6));
+                    for (int i = 0; i < steps; i++)
                     {
-                        double angle = (baseAngle + (s - 2) * slice + step * 10.0) * Math.PI / 180.0;
-                        int tx = first.CellX + (int)Math.Round(Math.Cos(angle) * distance * factor);
-                        int ty = first.CellY + (int)Math.Round(Math.Sin(angle) * distance * factor);
+                        double a = 2 * Math.PI * i / steps;
+                        int tx = target.X + (int)Math.Round(Math.Cos(a) * r), ty = target.Y + (int)Math.Round(Math.Sin(a) * r);
                         if (tx < margin || ty < margin || tx > _nCells - margin || ty > _nCells - margin) continue;
                         Rectangle? area = free.GetAreaNearPoint(tx, ty, size.Width + 4, size.Height + 4, 1.0);
                         if (!area.HasValue) continue;
                         Point centre = new Point(area.Value.X + area.Value.Width / 2, area.Value.Y + area.Value.Height / 2);
-                        if (Settlements.StartCells.Any(c => Distance(c, centre) < distance * 0.6f)) continue;
-                        // Prefer the wanted direction a little: a small penalty per step away from it.
-                        double score = Score(Profile(centre), want) - Math.Abs(step) * 0.01 - Math.Abs(factor - 1f) * 0.05;
+                        if (Settlements.StartCells.Take(s - 1).Any(c => Distance(c, centre) < spacing * 0.6f)) continue;
+                        // Close to the target, and surroundings like the game's own start.
+                        double score = Score(Profile(centre), want) - Distance(centre, target) * 0.08; // the place matters most: the top-up adds what is short
                         if (score > bestScore) { bestScore = score; spot = centre; }
                     }
+                }
                 if (spot == null)
                 {
+                    if (s == 1) { free.SetRectangle(first.CellArea, 0.0); Settlements.SetStart(1, first.Cell); Log.Error("Settlements: settlement 1 stays at the game's start"); continue; }
                     Log.Error("Settlements: no room for settlement " + s + "'s Command Center on this map");
                     continue;
                 }
                 cc.Cell = spot.Value;
-                _drawer.ExtraEntities.Add(cc);
+                if (s > 1) _drawer.ExtraEntities.Add(cc);
                 free.SetRectangle(cc.CellArea, 0.0);
                 Settlements.SetStart(s, cc.Cell);
-                StartArmy(free, cc);
+                // The game puts settlement 1's own army next to its Command Center itself (right after this hook).
+                if (s == 1) armyPoint = new Point(cc.CellArea.Right, cc.CellArea.Bottom);
+                else StartArmy(free, cc);
                 int[] before = Profile(cc.Cell);
-                int boost = 100; // test: TestStartResourcesPercent asks the top-up for more than settlement 1 has
+                int boost = 100; // test: TestStartResourcesPercent asks the top-up for more than the game's start has
                 try { boost = Math.Max(100, Config.Load(ModEntry.Mod.ModPath).TestStartResourcesPercent); } catch { }
                 TopUp(free, cc.Cell, before, want.Select(v => v * boost / 100).ToArray());
                 ClearCircle(free, cc.Cell, minDistance);
-                Log.Info("Settlements: settlement " + s + "'s Command Center at " + cc.Cell + " (first at " + first.Cell + ", map " + _nCells
-                         + "): " + Describe(before) + " -> " + Describe(Profile(cc.Cell)));
+                Log.Info("Settlements: settlement " + s + "'s Command Center at " + cc.Cell + " (target " + target + ", game's start " + gameStart
+                         + ", map " + _nCells + "): " + Describe(before) + " -> " + Describe(Profile(cc.Cell)));
             }
+            return armyPoint;
         }
 
+        /// <summary>Where each settlement should start: versus in the corners, co-op on a circle around the middle.</summary>
+        private static List<Point> Targets(float distance, out float spacing)
+        {
+            var result = new List<Point>();
+            int n = _settlements, N = _nCells;
+            if (Settlements.Versus)
+            {
+                // The map is isometric: the corners on screen (and on the minimap) are the middles of the cell
+                // square's sides. Settlement 1 and 2 get opposite corners, 3 and 4 the other two.
+                int d = (int)(N * 0.33f), h = N / 2;
+                var ring = new[] { new Point(h, h - d), new Point(h + d, h), new Point(h, h + d), new Point(h - d, h) };
+                int k = (int)((uint)_seed % 4u);
+                foreach (int step in new[] { 0, 2, 1, 3 }) result.Add(ring[(k + step) % 4]);
+                spacing = (float)(d * Math.Sqrt(2));
+            }
+            else
+            {
+                // Neighbours 'distance' apart on a circle around the middle.
+                double radius = distance / (2 * Math.Sin(Math.PI / n));
+                radius = Math.Min(radius, N / 2 - 40);
+                double baseAngle = (uint)_seed % 360u;
+                for (int s = 0; s < n; s++)
+                {
+                    double a = (baseAngle + s * 360.0 / n) * Math.PI / 180.0;
+                    result.Add(new Point(N / 2 + (int)Math.Round(Math.Cos(a) * radius), N / 2 + (int)Math.Round(Math.Sin(a) * radius)));
+                }
+                spacing = (float)(2 * radius * Math.Sin(Math.PI / n));
+            }
+            while (result.Count < n) result.Add(new Point(N / 2, N / 2));
+            Log.Info("Settlements: start targets (" + (Settlements.Versus ? "versus, corners" : "co-op, around the middle") + "): " + string.Join(" ", result.Take(n)));
+            return result;
+        }
         // ---------------- equal start ----------------
 
         // Resources and how far from the Command Center they count (cells): trees, grass, stone, iron, gold, oil.

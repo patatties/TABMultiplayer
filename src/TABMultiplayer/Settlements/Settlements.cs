@@ -197,7 +197,7 @@ namespace TABMultiplayer.Settlements
             try
             {
                 int own = SettlementOfPlayer(Net.Lockstep.LocalPlayer);
-                if (own < 2 || own > StartCells.Count) return;
+                if (own < 1 || own > StartCells.Count) return; // also settlement 1: its start need not be the game's
                 ZXSystem_GameLevel.get_Current()?.CenterCameraAtCell(StartCells[own - 1], 30);
                 Log.Info("Settlements: camera to settlement " + own + "'s start " + StartCells[own - 1]);
             }

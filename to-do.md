@@ -50,7 +50,7 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 
 - [ ] **Big maps at full zombie density** still run at ~11 ticks/s (two windows, one PC): ~22,000 zombies updated one by one (~35 ms), physics ~7 ms, our clock step ~14 ms and recorder ~14 ms (test setting DumpEvery 30), and drawing waits for the logic (~32 ms). Next levers: let drawing overlap the logic tick again (the game's own design), cheaper recorder in real games, measure on one window per PC.
 - [ ] Equal start in a real game: do the topped-up resource patches (3x3 blocks of stone, iron, gold, trees) look acceptable? Gold near the first Command Center is often scarce on its own (the game keeps minerals away from it).
-- [ ] Versus in a real game: own fog of war per settlement (now everyone sees everything), area damage (explosions) does not hurt the other settlement yet, and whether starts 150 cells apart feel right.
+- [ ] Versus in a real game: own fog of war per settlement (now everyone sees everything), area damage (explosions) does not hurt the other settlement yet, and whether the corner starts feel right.
 - [ ] Alerts ("Our units are being attacked!") come for every settlement's units; make them per settlement (also in phase E).
 - [ ] A fallen settlement's players can only watch; a real spectator mode (free camera over the whole map, see everyone) comes with phase E.
 - [ ] **Unit colours, later (user, 2026-12-01):** blue and green troops are still hard to tell apart. The game's shader only changes the hue and keeps brightness, so blue comes out dark; a brightness boost made blue look pale/ghostly. Ideas: other hues, a coloured ring or banner, boost only the replaced pixels. Screenshot helper: `TestGatherAtTick=150;TestStartDistance=30`.
@@ -68,8 +68,8 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 
 ## Maps and modes (phase D)
 
-- [ ] Co-op: start positions near the centre, spawns at the edges, waves scale with the number of players.
-- [ ] Versus: start positions in the corners, spawns in the middle; players can attack each other; the last colony standing wins.
+- [ ] Co-op: spawns at the edges, waves scale with the number of players.
+- [ ] Versus: spawns in the middle? Doom villages and giants are placed by the game relative to its own centre start only: check they are not too close to a corner base.
 - [ ] Shared vision (co-op and, for now, versus). Separate fog of war comes later.
 - [ ] Win conditions and an end screen with statistics per player.
 - [ ] Maps from the game's editor (later).

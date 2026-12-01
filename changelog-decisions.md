@@ -12,6 +12,8 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| user | Decision | **Start positions:** versus in the corners of the map; co-op spread evenly around the middle; one settlement keeps the game's start in the middle. | |
+| Claude | Change | Start layout in ExtraCommandCenters: settlement 1's Command Center is moved too (its army follows). The map is isometric, so the screen corners are the middles of the cell square's sides (0.33 x map size from the centre). Co-op: neighbours 72 cells apart (44 on 256) on a circle around the middle. Each spot still matches the game's own start and is topped up. Every player's camera starts at the own Command Center. Tested: co-op 2, versus 2 and 3 players, all identical. | User's decision above. |
 | user | Decision | **Energy grids are never shared between settlements**, in co-op and in versus; only "One settlement" has one grid. | |
 | Claude | Change | **Energy grid per settlement** (`Settlements/EnergyGrids.cs`): one energy map per settlement, swapped together with the economy; the world energy pass runs per settlement (only its own Command Center feeds its own buildings, chained over its own buildings). Overlay, minimap and building placement show the own grid. Tested: co-op on 512 with bots, restore of a co-op save, one settlement: all identical; each grid is 0 at the other Command Center. | User's decision above. |
 | user | Decision | Unit colours: blue and green were still hard to tell apart. Claude tried full-saturation colours and a brightness/saturation boost; the user asked to **go back to the earlier colours and pick this up later**. | |
