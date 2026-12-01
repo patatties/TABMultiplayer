@@ -445,7 +445,7 @@ namespace TABMultiplayer.UI
             _durationButton = Button(c, wNew + wTheme + gap * 2f, mapY, wDur, "", () => ChangeMap(m => m.Duration = (m.Duration + 1) % NewMapGame.Durations.Length));
             _infectedButton = Button(c, wNew + wTheme + wDur + gap * 3f, mapY, wInf, "", () => ChangeMap(m => m.Infected = (m.Infected + 1) % NewMapGame.InfectedLevels.Length));
             float listTop = mapY + U * 28f, listH = panel.Height - listTop - U * 45f;
-            _saves = List(c, 0, listTop, half * 0.58f, listH, ("Or continue a save game", 100f));
+            _saves = List(c, 0, listTop, half * 0.58f, listH, ("Or continue a multiplayer save", 100f));
             _saves.SelectedItemChanged += _ =>
             {
                 int i = _saves.SelectedIndex;
@@ -529,7 +529,7 @@ namespace TABMultiplayer.UI
             if (slot != Session.LocalPlayer) return;
             Session.Slot s = Session.Slots[slot - 1];
             // Settlement numbers 1..players in the lobby (at least 2), so two players don't see "No. 3".
-            int n = Math.Max(2, Session.Slots.Count(o => o.Taken));
+            int n = Math.Max(Math.Max(2, Session.Slots.Count(o => o.Taken)), Session.Mode == "save" && Session.SaveInfo != null ? Session.SaveInfo.Count : 0);
             Session.SetColorTeam(s.Color, s.Team >= n ? 1 : s.Team + 1);
         }
 

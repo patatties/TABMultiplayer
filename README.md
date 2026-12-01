@@ -48,7 +48,7 @@ In the game:
 - Hold **Tab** for the player overview (settlement, ping, status, colonists, army).
 - **Alt + click** on the map pings that spot for everyone.
 - **Space** asks the others to pause. The game pauses once everyone has agreed.
-- The host's Esc menu has **Save (keep playing)**.
+- The host's Esc menu has **Save (keep playing)** and **Save and Exit**. Multiplayer games are saved in their own folder (`Saves\Multiplayer`), apart from single-player saves. To play on later, the host opens a lobby and picks the save under **Or continue a multiplayer save**; the mode comes from the save and everyone who joins under the same name gets their own settlement back. A settlement without its player stays and defends itself.
 - If the game says **OUT OF SYNC** (a bug: please send the logs), the host can type **/resync** in the chat: everyone reloads the game as it is on the host's PC and plays on.
 - Lost the connection? Join the host again the same way (Steam: **Join game** in the friends list). A moment later everyone reloads the game and you have your colony back.
 - At the end, the GAME WON / GAME LOST window shows a row per player (result, zombies killed, most colonists, losses).

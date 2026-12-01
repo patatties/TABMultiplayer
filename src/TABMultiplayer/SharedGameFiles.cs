@@ -42,6 +42,9 @@ namespace TABMultiplayer
                 string folder = __result.TrimEnd('\\', '/') + Determinism.SaveRestorer.FolderSuffix;
                 // Steam co-op client: the host's save is kept apart, so it never overwrites a save of the friend's own.
                 if (Net.Session.UseSessionSaveFolder) folder = Path.Combine(folder, Net.Session.SessionSaveFolderName);
+                // Host of a lobby or session game: multiplayer saves have their own folder (user, 2026-12-01), only listed in
+                // the multiplayer lobby, so they never mix with (or overwrite) single-player saves.
+                else if (Net.Session.UseMultiplayerSaveFolder) folder = Path.Combine(folder, Net.Session.MultiplayerSaveFolderName);
                 if (folder == __result) return;
                 if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
                 __result = folder;

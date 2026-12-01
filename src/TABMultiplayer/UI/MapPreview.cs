@@ -109,7 +109,9 @@ namespace TABMultiplayer.UI
                 starts.Add((new Point(x, y), ColorOf(s), s));
                 if (x > 256 || y > 256) cells = 512;
             }
-            caption = "Save: " + starts.Count + " settlement starts";
+            caption = "Save: " + starts.Count + " settlements";
+            if (Session.SaveInfo != null && Session.SaveInfo.Players.Count > 0)
+                caption += "\n" + string.Join(", ", Session.SaveInfo.Players.OrderBy(p => p.Settlement).Select(p => p.Settlement + ": " + p.Name));
         }
 
         private static void Draw(List<(Point Cell, Color Color, int Settlement)> starts, int cells)

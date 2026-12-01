@@ -85,16 +85,21 @@ namespace TABMultiplayer.Settlements
             VersusRules.Reset();
             _cameraDone = false;
             _assignLogs = 0;
+            SavedNames.Clear();
             Count = 0;
             Versus = false;
             if (string.IsNullOrEmpty(spec) || players == null) return;
+            // "...#3": a resumed save has 3 settlements, also when not all of them have a player now.
+            int minCount = 0;
+            int hash = spec.IndexOf('#');
+            if (hash >= 0) { int.TryParse(spec.Substring(hash + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out minCount); spec = spec.Substring(0, hash); }
             // "coop:1,1,2" or "versus:1,2" (the lobby's game mode); an older host sent the numbers only (co-op).
             int colon = spec.IndexOf(':');
             if (colon >= 0) { Versus = spec.Substring(0, colon) == "versus"; spec = spec.Substring(colon + 1); }
             string[] f = spec.Split(',');
             for (int i = 0; i < players.Count && i < f.Length; i++)
                 if (int.TryParse(f[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int s) && s > 0) PlayerToSettlement[players[i]] = s;
-            int count = PlayerToSettlement.Count == 0 ? 0 : PlayerToSettlement.Values.Max();
+            int count = Math.Max(minCount, PlayerToSettlement.Count == 0 ? 0 : PlayerToSettlement.Values.Max());
             Count = count > 1 ? count : 0;
             if (Count > 0)
                 Log.Info("Settlements: " + Count + " settlements: " + string.Join(", ", PlayerToSettlement.OrderBy(p => p.Key).Select(p => "player " + p.Key + " -> " + p.Value)));
@@ -234,6 +239,35 @@ namespace TABMultiplayer.Settlements
 
         public static string SidecarPath(string savePath) => Path.ChangeExtension(savePath, null) + SidecarExtension;
 
+        /// <summary>Players of the loaded save, per settlement (kept for settlements nobody plays now).</summary>
+        private static readonly Dictionary<int, List<string>> SavedNames = new Dictionary<int, List<string>>();
+
+        /// <summary>What a settlement save says for the lobby: its mode, settlement count and players (null: not a settlement save).</summary>
+        public sealed class SaveInfo
+        {
+            public bool Versus;
+            public int Count;
+            public readonly List<(int Settlement, string Name)> Players = new List<(int, string)>();
+        }
+
+        public static SaveInfo ReadSaveInfo(string sidecarPath)
+        {
+            try
+            {
+                if (!File.Exists(sidecarPath)) return null;
+                var info = new SaveInfo();
+                foreach (string line in File.ReadAllLines(sidecarPath))
+                {
+                    string[] f = line.Split(' ');
+                    if (f[0] == "count" && f.Length == 2) int.TryParse(f[1], out info.Count);
+                    else if (f[0] == "mode" && f.Length == 2) info.Versus = f[1] == "versus";
+                    else if (f[0] == "player" && f.Length >= 3 && int.TryParse(f[1], out int s)) info.Players.Add((s, string.Join(" ", f.Skip(2))));
+                }
+                return info.Count > 1 ? info : null;
+            }
+            catch (Exception ex) { Log.Error("Settlements: could not read " + sidecarPath, ex); return null; }
+        }
+
         private static void WriteSidecar(string savePath)
         {
             var sb = new StringBuilder();
@@ -243,6 +277,15 @@ namespace TABMultiplayer.Settlements
             lock (Gate)
                 foreach (var kv in Owner.OrderBy(k => k.Key)) sb.Append("own ").Append(kv.Key.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(kv.Value).AppendLine();
             foreach (int fallen in Defeat.FallenList) sb.Append("fallen ").Append(fallen).AppendLine();
+            // Resuming from the lobby (AoE2-like): the mode and who played which settlement (by name).
+            sb.AppendLine("mode " + (Versus ? "versus" : "coop"));
+            for (int s = 1; s <= Count; s++)
+            {
+                List<string> names = Net.Session.Slots.Where(x => x.Taken && SettlementOfPlayer(x.Player) == s && !string.IsNullOrWhiteSpace(x.Name))
+                    .Select(x => x.Name.Trim()).ToList();
+                if (names.Count == 0 && SavedNames.TryGetValue(s, out List<string> before)) names = before; // not in this game: keep them
+                foreach (string name in names) sb.Append("player ").Append(s).Append(' ').Append(name).AppendLine();
+            }
             Economy.WriteSidecar(sb);
             File.WriteAllText(SidecarPath(savePath), sb.ToString());
         }
@@ -259,6 +302,11 @@ namespace TABMultiplayer.Settlements
                 else if (f[0] == "research") Economy.ReadResearchLine(f);
                 else if (f[0] == "mayor" || f[0] == "mayorimg" || f[0] == "bonus") Economy.ReadMayorLine(f);
                 else if (f[0] == "fallen" && f.Length == 2) Defeat.MarkFallen(int.Parse(f[1], CultureInfo.InvariantCulture));
+                else if (f[0] == "player" && f.Length >= 3 && int.TryParse(f[1], out int ps))
+                {
+                    if (!SavedNames.TryGetValue(ps, out List<string> list)) SavedNames[ps] = list = new List<string>();
+                    list.Add(string.Join(" ", f.Skip(2)));
+                }
                 else if (f[0] == "own" && f.Length == 3)
                 {
                     lock (Gate) Owner[ulong.Parse(f[1], CultureInfo.InvariantCulture)] = int.Parse(f[2], CultureInfo.InvariantCulture);

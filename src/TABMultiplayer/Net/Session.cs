@@ -116,6 +116,11 @@ namespace TABMultiplayer.Net
         /// <summary>The client keeps the host's save in its own folder, so it never overwrites a save of its own.</summary>
         public static bool UseSessionSaveFolder => (!IsHost || Replay.Playing) && Current >= Phase.Starting;
 
+        public const string MultiplayerSaveFolderName = "Multiplayer";
+
+        /// <summary>The host's saves while a lobby or session game is open: Saves\Multiplayer.</summary>
+        public static bool UseMultiplayerSaveFolder => IsHost && !Replay.Playing && Current >= Phase.Lobby;
+
         /// <summary>Run an action on the main thread (from any thread).</summary>
         public static void Post(Action action) => MainThread.Enqueue(action);
 
@@ -259,6 +264,7 @@ namespace TABMultiplayer.Net
             lock (LinksGate) Links[slot.Player] = link;
             Send(slot.Player, "S.WELCOME|" + slot.Player);
             AddChat(name + " joined (player " + slot.Player + ")");
+            if (Mode == "save") ApplySaveSeats(); // resuming: their old settlement
             BroadcastLobby();
             Notify(name + " joined as player " + slot.Player);
         }
@@ -287,9 +293,51 @@ namespace TABMultiplayer.Net
             if (!IsHost) return;
             Mode = "save";
             SaveName = Clean(saveName);
+            BringIntoMultiplayerFolder(SaveName);
+            SaveInfo = Settlements.Settlements.ReadSaveInfo(Path.Combine(ZXGame.get_SaveGameFolder(), SaveName + Settlements.Settlements.SidecarExtension));
+            if (SaveInfo != null) Kind = SaveInfo.Versus ? GameMode.Versus : GameMode.Coop; // the save decides the mode
+            ApplySaveSeats();
             foreach (Slot s in Slots) if (s.Player != 1) s.Ready = false; // settings changed: everyone confirms again
             BroadcastLobby();
-            Notify("Save game: " + SaveName);
+            Notify("Save game: " + SaveName + (SaveInfo != null ? " (" + GameModeNames[(int)Kind] + ", " + SaveInfo.Count + " settlements)" : ""));
+        }
+
+        /// <summary>The chosen save of a settlement game (mode, settlements, who played which), or null.</summary>
+        public static Settlements.Settlements.SaveInfo SaveInfo { get; private set; }
+
+        /// <summary>
+        /// Resuming a save (AoE2-like): a player whose name played in it gets their old settlement back. The others keep
+        /// what they chose; settlements without a player stay and defend themselves.
+        /// </summary>
+        private static void ApplySaveSeats()
+        {
+            if (!IsHost || SaveInfo == null) return;
+            foreach (Slot s in Slots)
+            {
+                if (!s.Taken) continue;
+                var match = SaveInfo.Players.FirstOrDefault(p => string.Equals(p.Name, s.Name?.Trim(), StringComparison.Ordinal));
+                if (match.Settlement > 0) s.Team = match.Settlement;
+                else if (s.Team < 1 || s.Team > SaveInfo.Count) s.Team = 1;
+            }
+        }
+
+        /// <summary>A save named explicitly (tests, or an older multiplayer save) that is still in the normal save folder: copy it in.</summary>
+        private static void BringIntoMultiplayerFolder(string name)
+        {
+            try
+            {
+                string mp = ZXGame.get_SaveGameFolder();
+                if (!UseMultiplayerSaveFolder || File.Exists(Path.Combine(mp, name + ".zxsav"))) return;
+                string parent = Path.GetDirectoryName(mp.TrimEnd('\\', '/'));
+                if (parent == null || !File.Exists(Path.Combine(parent, name + ".zxsav"))) return;
+                foreach (string ext in new[] { ".zxsav", ".zxcheck", Settlements.Settlements.SidecarExtension })
+                {
+                    string from = Path.Combine(parent, name + ext);
+                    if (File.Exists(from)) File.Copy(from, Path.Combine(mp, name + ext), true); // same name: the save's password derives from it
+                }
+                Log.Info("Session: copied the save '" + name + "' into the multiplayer save folder " + mp);
+            }
+            catch (Exception ex) { Log.Error("Session: could not copy the save into the multiplayer folder", ex); }
         }
 
         /// <summary>Host: start on a new random map with these settings instead of a save game.</summary>
@@ -298,6 +346,7 @@ namespace TABMultiplayer.Net
             if (!IsHost) return;
             Mode = "newmap";
             MapSettings = settings;
+            SaveInfo = null;
             foreach (Slot s in Slots) if (s.Player != 1) s.Ready = false; // settings changed: everyone confirms again
             BroadcastLobby();
             Notify("New map: " + settings.Describe());
@@ -526,6 +575,12 @@ namespace TABMultiplayer.Net
         private static string SettlementSpec(List<int> players)
         {
             if (!SettlementsOn) return "";
+            if (Mode == "save" && SaveInfo != null)
+            {
+                // Resuming: the save's own settlement numbers (not renumbered) and its settlement count.
+                string seats = string.Join(",", players.Select(p => Math.Max(1, Math.Min(SaveInfo.Count, Slots[p - 1].Team))));
+                return (SaveInfo.Versus ? "versus:" : "coop:") + seats + "#" + SaveInfo.Count;
+            }
             int[] fromIni = null;
             if (AutoSession.Enabled)
             {
@@ -606,6 +661,7 @@ namespace TABMultiplayer.Net
         public static void SetGameMode(GameMode mode)
         {
             if (!IsHost || Current != Phase.Lobby || mode == Kind) return;
+            if (Mode == "save" && SaveInfo != null) { Notify("This save is a " + GameModeNames[(int)Kind] + " game; its mode stays."); return; }
             Kind = mode;
             foreach (Slot s in Slots) if (s.Player != 1) s.Ready = false;
             BroadcastLobby();
