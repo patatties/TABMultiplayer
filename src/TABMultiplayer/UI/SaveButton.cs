@@ -118,7 +118,7 @@ namespace TABMultiplayer.UI
         [HarmonyPatch(typeof(DXGame), "SetCamera")]
         private static class FramePatch
         {
-            [HarmonyPostfix]
+            [HarmonyPrefix] // before the logic tick starts (it runs next to the drawing)
             private static void Postfix()
             {
                 if (Poll.ElapsedMilliseconds < 500) return;

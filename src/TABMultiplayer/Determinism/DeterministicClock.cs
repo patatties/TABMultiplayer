@@ -472,6 +472,9 @@ namespace TABMultiplayer.Determinism
 
         public static long CatchUpTicks;
         private const int MaxExtraTicksPerFrame = 2;
+
+        /// <summary>Catch-up starts when this PC is this many ticks behind real time (ini CatchUpBehindTicks).</summary>
+        public static int CatchUpBehindTicks = 3;
         private static readonly Stopwatch CatchUpLog = Stopwatch.StartNew();
         private static long _catchUpLogged;
 
@@ -509,7 +512,10 @@ namespace TABMultiplayer.Determinism
                 {
                     for (int i = 0; i < MaxExtraTicksPerFrame; i++)
                     {
-                        if (_backlogMs < TickMs || __instance.Paused || DXGame.LastGameTimeIAUpdate == 0.0) break;
+                        // Only when clearly behind (speed, 2026-12-01): a frame that draws runs its tick next to the
+                        // drawing, so one tick per drawn frame is the smooth steady state; catching up on every small
+                        // shortfall traded most frames for a slightly faster game (27 ticks/s at 9 frames/s).
+                        if (_backlogMs < TickMs * CatchUpBehindTicks || __instance.Paused || DXGame.LastGameTimeIAUpdate == 0.0) break;
                         if (!(DXScene.Current?.RootObject is DXIsometricGridObject)) break;
                         if (Net.Lockstep.Active && !Net.Lockstep.NextTickReady()) break;
                         long before = Ticks;
@@ -555,11 +561,55 @@ namespace TABMultiplayer.Determinism
         private static class PhysicsPatch
         {
             [HarmonyPrefix]
-            private static void Prefix(DXGame __instance)
+            private static bool Prefix(DXGame __instance)
             {
-                if (!Active) return;
+                if (!Active) return true;
+                if (OverlapDrawing && !HeadlessFrame && !_runPhysicsNow && __instance.RenderingFrame)
+                {
+                    _physicsPending = true;
+                    LogicOverlapping = true;
+                    return false; // after the drawing (OverlapEndPatch)
+                }
                 WaitForGameLogic(__instance); // physics strictly after the logic tick
+                return true;
             }
+        }
+
+        /// <summary>
+        /// ini OverlapDrawing (default on; speed, 2026-12-01): the logic tick runs while the rest of the frame is drawn,
+        /// as in the game's own design. SetCamera (called from inside the scene's drawing) starts the tick; physics,
+        /// which must come strictly after it, waits until the drawing is done (end of RenderFrame) instead of blocking
+        /// the drawing. Nothing in that window touches the simulation: orders, input and the frame queues run before
+        /// SetCamera or after RenderFrame, when the tick has finished. Catch-up frames (no drawing) keep the old order.
+        /// </summary>
+        public static bool OverlapDrawing = true;
+
+        /// <summary>True while the logic tick runs next to the drawing (the economy must not be switched for the UI).</summary>
+        public static volatile bool LogicOverlapping;
+
+        private static bool _physicsPending, _runPhysicsNow;
+
+        private static readonly Action<DXGame> UpdatePhysicsCall =
+            AccessTools.MethodDelegate<Action<DXGame>>(AccessTools.Method(typeof(DXGame), "UpdatePhysics"));
+
+        /// <summary>End of the drawing: wait for the tick, then physics, before anything else of the frame.</summary>
+        [HarmonyPatch(typeof(DXGame), "RenderFrame")]
+        private static class OverlapEndPatch
+        {
+            [HarmonyFinalizer, HarmonyPriority(Priority.First)]
+            private static void Finalizer(DXGame __instance) => FinishOverlap(__instance);
+        }
+
+        public static void FinishOverlap(DXGame game)
+        {
+            if (!_physicsPending) return;
+            _physicsPending = false;
+            try { WaitForGameLogic(game); }
+            finally { LogicOverlapping = false; }
+            _runPhysicsNow = true;
+            try { UpdatePhysicsCall(game); }
+            catch (Exception ex) { Log.Error("DeterministicClock: physics after the drawing failed", ex); }
+            finally { _runPhysicsNow = false; }
         }
     }
 }

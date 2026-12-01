@@ -39,7 +39,7 @@ namespace TABMultiplayer.Determinism
         [HarmonyPatch(typeof(DXGame), "SetCamera")]
         private static class FramePatch
         {
-            [HarmonyPostfix]
+            [HarmonyPrefix] // before the logic tick starts (it runs next to the drawing)
             private static void Postfix()
             {
                 if (EveryMs <= 0 || Timer.ElapsedMilliseconds < EveryMs) return;

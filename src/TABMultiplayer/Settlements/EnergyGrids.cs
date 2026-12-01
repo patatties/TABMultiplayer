@@ -86,7 +86,36 @@ namespace TABMultiplayer.Settlements
             SupplyCells(mm) = g.SupplyCells;
             SupplyRadii(mm) = g.SupplyRadii;
             _current = s;
-            mm.LayerEnergyUpdated = true; // the minimap and the overlay draw the grid that is loaded now
+        }
+
+        /// <summary>The grid the minimap and the overlay draw: always the local player's settlement (no switching).</summary>
+        public static uint[,] DisplayLayer(SysMiniMapUpdater mm)
+        {
+            if (mm == null || _grids == null || !Settlements.Active || !ReferenceEquals(mm, _owner)) return mm?.LayerEnergy;
+            int own = Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            return own > 0 && own < _grids.Length ? _grids[own].Layer : mm.LayerEnergy;
+        }
+
+        /// <summary>
+        /// The minimap's energy image reads the local grid directly. It is drawn while the logic tick may run next to
+        /// the drawing (DeterministicClock.OverlapDrawing) and switch the loaded grid for every settlement's entity.
+        /// </summary>
+        [HarmonyPatch(typeof(ZX.GUI.OMiniMap), nameof(ZX.GUI.OMiniMap.UpdateLayerEnergy))]
+        private static class MiniMapPatch
+        {
+            [HarmonyTranspiler]
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                var field = AccessTools.Field(typeof(SysMiniMapUpdater), nameof(SysMiniMapUpdater.LayerEnergy));
+                var call = AccessTools.Method(typeof(EnergyGrids), nameof(DisplayLayer));
+                int n = 0;
+                foreach (CodeInstruction ins in instructions)
+                {
+                    if (ins.LoadsField(field)) { n++; yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Call, call).MoveLabelsFrom(ins).MoveBlocksFrom(ins); continue; }
+                    yield return ins;
+                }
+                Log.Info("EnergyGrids: minimap energy image reads the local grid (" + n + " read(s))");
+            }
         }
 
         public static int Current => _current;

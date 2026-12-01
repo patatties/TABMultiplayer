@@ -479,7 +479,7 @@ namespace TABMultiplayer.Settlements
         private static class SetCameraPatch
         {
             [HarmonyPrefix] private static void Prefix() => EnterSim();
-            [HarmonyFinalizer] private static void Finalizer() => EnterUi();
+            [HarmonyFinalizer] private static void Finalizer() { if (!Determinism.DeterministicClock.LogicOverlapping) EnterUi(); } // not next to a running tick
         }
 
         /// <summary>

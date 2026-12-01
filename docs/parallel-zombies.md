@@ -113,3 +113,23 @@ are after subtracting that, so they are estimates.
   | Physics per tick | 16 ms | ~12 ms |
 
 - Left: drawing (~26 ms) still waits for the logic. The next lever is letting drawing overlap the logic again.
+## Drawing next to the logic (2026-12-01, evening)
+
+- **OverlapDrawing** (default on): the logic tick runs while the rest of the frame is drawn. Physics waits until the
+  drawing is done.
+  - The economy is not switched for the UI while a tick runs.
+  - The test bot and the save test act before the tick starts.
+  - The minimap's energy image reads the local grid directly.
+- **Catch-up** (frames without drawing) only starts when a PC is 3 or more ticks behind (ini CatchUpBehindTicks).
+- One window, map 512:
+
+  | Zombies | Ticks/s | Frames/s |
+  |---|---|---|
+  | 100%, ~16,500 | 28 | ~10 |
+  | Default density | 30 | ~58 |
+
+- Two windows on one PC, 512 at 100%: ~16.6 ticks/s. The two windows share the CPU.
+- Tests (all identical):
+  - fuzz with combat, latency, a slow window and 2 vs 15 workers;
+  - co-op with 3 players and a mayor vote;
+  - HUD per settlement correct (screenshots).
