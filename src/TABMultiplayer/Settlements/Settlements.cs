@@ -369,7 +369,7 @@ namespace TABMultiplayer.Settlements
             {
                 __state = _context;
                 if (!Active) return;
-                _context = OwnerOf(entity);
+                _context = entity is ZXEntity ? OwnerOf(entity) : 0; // no lock for decoration and effects (speed)
                 if (_context > 0) Economy.Ensure(_context);
             }
 

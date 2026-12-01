@@ -143,7 +143,7 @@ namespace TABMultiplayer.Determinism
             for (int i = 0; i < list.Count; i++)
             {
                 DXEntity e = list[i];
-                if (e == null || e.Disposed || e.PhysicalType != DXBodyType.Dynamic) continue;
+                if (e == null || e.Disposed || e.GetType() == typeof(DXEntity) || e.PhysicalType != DXBodyType.Dynamic) continue;
                 DXPhysicBody body = e.Body;
                 if (body == null || body.Handle == IntPtr.Zero) continue;
                 try
@@ -213,6 +213,39 @@ namespace TABMultiplayer.Determinism
                 if (sprite == null) continue;
                 try { sprite._CurrentFactorFrame = sprite._CurrentAnimation.GetFactorFrame(now - sprite._TimeAnimationStart); }
                 catch { /* the render update would have hit the same failure */ }
+            }
+        }
+
+        /// <summary>
+        /// UpdateSpriteFactorFrames and CheckPulledSprites in one pass (speed, 2026-12-01: on a 512 map with ~22,000
+        /// zombies the two separate passes looked up every sprite twice, ~18 ms per tick with the positions). Per entity
+        /// the order is the same as before: its factor frame first, then its pulled check. Positions are all set before.
+        /// </summary>
+        private static void UpdateSprites(DXGame game)
+        {
+            int now = game.GameTimeInt;
+            List<DXEntity> list = EntityList(game);
+            SimRandom.EnterLevelLoad(); // simulation scope (the pulled check)
+            _pulledCheckFromClock = true;
+            try
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (!(list[i] is ZX.Entities.ZXEntity z) || z.Disposed) continue;
+                    ZX.Components.CSprite sprite = z.get_CSprite();
+                    if (sprite == null) continue;
+                    try { sprite._CurrentFactorFrame = sprite._CurrentAnimation.GetFactorFrame(now - sprite._TimeAnimationStart); }
+                    catch { /* the render update would have hit the same failure */ }
+                    var p = z.get_Params();
+                    if (p == null || !p.CanBePulled) continue;
+                    try { sprite.CheckIfIsBeingPulled(); }
+                    catch { /* the render update would have hit the same failure */ }
+                }
+            }
+            finally
+            {
+                _pulledCheckFromClock = false;
+                SimRandom.ExitLevelLoad();
             }
         }
 
@@ -306,9 +339,10 @@ namespace TABMultiplayer.Determinism
                     _backlogMs -= TickMs;
                     __instance.GameTime = last + TickMs; // exactly one logic tick this frame
                     Ticks++;
+                    long clockStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     InterpolateAllPositions(__instance);
-                    UpdateSpriteFactorFrames(__instance);
-                    CheckPulledSprites(__instance);
+                    UpdateSprites(__instance);
+                    if (Profiler.Enabled) Profiler.Add("mod:clock step (positions, sprites)", System.Diagnostics.Stopwatch.GetTimestamp() - clockStart);
                 }
                 catch (Exception ex)
                 {

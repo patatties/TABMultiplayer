@@ -55,6 +55,18 @@ namespace TABMultiplayer.Determinism
         /// <summary>Number of completed ticks.</summary>
         public int Tick => _tick;
 
+        private int _decorationWithLife;
+
+        // The template name's hash per template object (speed: it was hashed char by char for every entity, every tick).
+        private static readonly Dictionary<object, ulong> TemplateHashes = new Dictionary<object, ulong>();
+
+        private static ulong TemplateHash(DXEntity e, string name)
+        {
+            object key = (object)e.Template ?? e.GetType();
+            if (!TemplateHashes.TryGetValue(key, out ulong h)) TemplateHashes[key] = h = Fnv.String(name);
+            return h;
+        }
+
         /// <summary>Folder of this recording (ticks.csv, inputs.csv, dumps.csv ...).</summary>
         public string Dir => _dir;
 
@@ -74,6 +86,7 @@ namespace TABMultiplayer.Determinism
             foreach (DXEntity e in game.Entities)
             {
                 if (e == null || e.Disposed || IsFreeingToPool(e)) continue; // same filter as DXGame's logic tick
+                if (e.GetType() == typeof(DXEntity)) { if (_tick == 1 && e.GetComponent<CLife>() != null) _decorationWithLife++; continue; } // decoration (speed)
 
                 // Only entities with a life value (units, zombies, buildings). Decoration such as grass,
                 // trees and mineral markers is re-scattered randomly on every load and is not simulated.
@@ -87,7 +100,7 @@ namespace TABMultiplayer.Determinism
                 int lifeValue = life.Life;
 
                 ulong h = Fnv.Offset;
-                h = Fnv.Add(h, Fnv.String(template));
+                h = Fnv.Add(h, TemplateHash(e, template));
                 h = Fnv.Add(h, (uint)Bits.Of(p.X));
                 h = Fnv.Add(h, (uint)Bits.Of(p.Y));
                 h = Fnv.Add(h, (uint)Bits.Of(angle));
@@ -105,6 +118,7 @@ namespace TABMultiplayer.Determinism
                 }
             }
 
+            if (_tick == 1) Log.Info("Recorder: plain decoration entities with a life value: " + _decorationWithLife + " (they are left out of the state hash)");
             _ticks.Append(_tick).Append(',')
                   .Append(game.IAIteration).Append(',')
                   .Append(game.GameTime.ToString("R", CultureInfo.InvariantCulture)).Append(',')

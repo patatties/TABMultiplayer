@@ -942,7 +942,7 @@ namespace TABMultiplayer.Net
                                 + " iron=" + colony.Iron + " oil=" + colony.Oil + " gold=" + colony.Gold + " colonists=" + colony._Colonists);
             foreach (DXEntity e in DXGame.Current.Entities)
             {
-                if (e == null || e.Disposed) continue;
+                if (e == null || e.Disposed || e.GetType() == typeof(DXEntity)) continue; // plain decoration has no life (speed)
                 CLife life = e.GetComponent<CLife>();
                 if (life == null) continue;
                 ulong h = 14695981039346656037UL;

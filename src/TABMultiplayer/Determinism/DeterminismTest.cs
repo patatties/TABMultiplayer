@@ -81,6 +81,7 @@ namespace TABMultiplayer.Determinism
                 Net.Lockstep.AdaptiveDelay = _config.AdaptiveDelay;
                 DeterministicClock.CatchUp = _config.CatchUp;
                 TestBot.Reset(_config.TestBotEveryMs);
+                Profiler.Reset(_config.Profile);
                 TABMultiplayer.Settlements.Settlements.TestSelectAny = Instance.Id == 2 && _config.TestSelectAnyInstance2;
                 GateStructureFix.Reset();
                 DeterministicClock.TestSlowFramesMs = Instance.Id == 2 ? _config.TestSlowFramesInstance2Ms : 0;
@@ -204,7 +205,10 @@ namespace TABMultiplayer.Determinism
                 SimScheduler.RunDue();
                 TABMultiplayer.Settlements.Defeat.OnTickEnd(DeterministicClock.Ticks);
                 TABMultiplayer.Settlements.Mayors.OnTickEnd(DeterministicClock.Ticks);
+                long hashStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (Net.Lockstep.Active) Net.Lockstep.OnTickEnd(DeterministicClock.Ticks);
+                if (Profiler.Enabled) Profiler.Add("mod:lockstep state hash", System.Diagnostics.Stopwatch.GetTimestamp() - hashStart);
+                Profiler.OnTickEnd(DeterministicClock.Ticks);
             }
             catch (Exception ex)
             {
@@ -213,9 +217,11 @@ namespace TABMultiplayer.Determinism
 
             StateRecorder recorder = _recorder;
             if (recorder == null || recorder.Finished) return;
+            long recStart = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
                 recorder.OnLogicTick();
+                if (Profiler.Enabled) Profiler.Add("mod:recorder", System.Diagnostics.Stopwatch.GetTimestamp() - recStart);
             }
             catch (Exception ex)
             {

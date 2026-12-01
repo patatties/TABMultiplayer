@@ -26,7 +26,7 @@ namespace TABMultiplayer.Settlements
         private static readonly Color[] MapColors =
             { Color.FromArgb(70, 150, 255), Color.FromArgb(70, 225, 70), Color.FromArgb(255, 220, 40), Color.FromArgb(185, 95, 255) };
         private static readonly Color[] Tints =
-            { Color.FromArgb(175, 205, 255), Color.FromArgb(190, 255, 190), Color.FromArgb(255, 245, 175), Color.FromArgb(225, 190, 255) };
+            { Color.FromArgb(115, 160, 255), Color.FromArgb(135, 255, 135), Color.FromArgb(255, 230, 100), Color.FromArgb(195, 130, 255) }; // stronger (user, 2026-12-01)
 
         private static readonly Dictionary<ulong, Color> Applied = new Dictionary<ulong, Color>();
         private static readonly Dictionary<ulong, DXObject> Chevrons = new Dictionary<ulong, DXObject>();

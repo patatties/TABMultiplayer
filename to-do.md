@@ -46,7 +46,7 @@ Settlements are switched on with the ini `Settlements = true` (host) until phase
 
 User's wishes (2026-12-01, afternoon), most urgent first:
 
-- [ ] **Why big maps are slow** (user's question): measure where a tick's time goes (logic, physics, drawing, our own per-tick work) on 256 vs 512, and whether the CPU is really maxed out. Then make 512 maps run at full speed.
+- [ ] **Big maps at full zombie density** still run at ~11 ticks/s (two windows, one PC): ~22,000 zombies updated one by one (~35 ms), physics ~7 ms, our clock step ~14 ms and recorder ~14 ms (test setting DumpEvery 30), and drawing waits for the logic (~32 ms). Next levers: let drawing overlap the logic tick again (the game's own design), cheaper recorder in real games, measure on one window per PC.
 - [ ] **Game mode in the host screen:** One settlement (today's shared colony), Co-op (several settlements together) or Versus (several settlements against each other). The game logic follows the mode; it replaces the ini switch `Settlements`.
 - [ ] **Mayor bonuses never count for all settlements:** a mayor's unit and building stat bonuses (`ZXDefaultParams.ApplyMods`) only for the own settlement (a params copy per settlement, entities point at their own copy).
 - [ ] **Bigger map from 2 settlements on.**

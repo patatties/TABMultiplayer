@@ -143,6 +143,9 @@ namespace TABMultiplayer
         /// <summary>Test only: new-map size in cells (128..512; 0 = automatic).</summary>
         public int TestMapCells { get; private set; }
 
+        /// <summary>Diagnostics: log where each tick's time goes, every 300 ticks (Profiler).</summary>
+        public bool Profile { get; private set; }
+
         /// <summary>Test only: mayor choices are voted at once (odd players the first candidate, even players the second).</summary>
         public bool TestMayorAutoVote { get; private set; }
 
@@ -382,6 +385,7 @@ RestoreSaveOnStart =
                 config.TestDestroySettlement2AtTick = GetInt(values, "TestDestroySettlement2AtTick", 0);
                 config.TestVeteransAtTick = GetInt(values, "TestVeteransAtTick", 0);
                 config.TestMapCells = GetInt(values, "TestMapCells", 0);
+                config.Profile = GetBool(values, "Profile", false);
                 config.TestMayorAutoVote = GetBool(values, "TestMayorAutoVote", false);
                 config.TestMayorAtTick = GetInt(values, "TestMayorAtTick", 0);
                 config.TestZombieFactor = GetInt(values, "TestZombieFactor", 0);
