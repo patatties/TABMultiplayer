@@ -11,6 +11,7 @@ using System.Threading;
 using DXVision;
 using HarmonyLib;
 using ZX;
+using Color = System.Drawing.Color;
 
 namespace TABMultiplayer.Net
 {
@@ -318,6 +319,13 @@ namespace TABMultiplayer.Net
                 BeginGame(id, what, players, settlements);
                 return true;
             }
+            if (!SendSaveAndStart(players, settlements)) { Current = Phase.Lobby; return false; }
+            return true;
+        }
+
+        /// <summary>Host: send the save SaveName to every other player, tell them to start, and start here too.</summary>
+        private static bool SendSaveAndStart(List<int> players, string settlements)
+        {
             string folder = ZXGame.get_SaveGameFolder();
             var files = new List<(string Ext, byte[] Data)>();
             foreach (string ext in new[] { ".zxsav", ".zxcheck", Settlements.Settlements.SidecarExtension })
@@ -326,7 +334,6 @@ namespace TABMultiplayer.Net
                 if (ext == Settlements.Settlements.SidecarExtension && !File.Exists(path)) continue; // only saves of settlement games have one
                 if (!File.Exists(path))
                 {
-                    Current = Phase.Lobby;
                     Notify("Save file " + path + " not found.");
                     return false;
                 }
@@ -350,6 +357,80 @@ namespace TABMultiplayer.Net
             Log.Info("Session: sent '" + SaveName + "' (" + files.Sum(f => f.Data.Length) + " bytes) to " + (players.Count - 1) + " client(s)");
             BeginGame(gameId, SaveName, players, settlements);
             return true;
+        }
+
+        // ================= resync: everyone reloads the host's game =================
+
+        /// <summary>Players whose game messages still belong to the game before a reload (dropped until they confirm).</summary>
+        private static readonly HashSet<int> StaleFrom = new HashSet<int>();
+
+        private static string _gameSettlements = "";
+
+        /// <summary>A resync is reloading the game (tests: the recording of the old game ended, the game goes on).</summary>
+        public static volatile bool Resyncing;
+
+        /// <summary>Shown once the reloaded game is on screen.</summary>
+        private static string _afterLoadNote;
+
+        /// <summary>
+        /// The safety net after a desync (to-do, phase A): the host saves the game as it is on the host's PC, sends the save
+        /// to everyone, and all players load it, like a game continued from the lobby, without leaving the session. It is
+        /// never automatic: the host types /resync. The desync stays loud: it is on screen and in the log, and its
+        /// diagnostics files are written as usual, so it can still be fixed at the cause.
+        /// </summary>
+        public static void Resync()
+        {
+            string why = !IsHost ? "Only the host can reload the game for everyone."
+                : Current != Phase.InGame || !Lockstep.Active ? "There is no session game running."
+                : Lockstep.Status().Any(s => s.Gone) ? "A player has left this game; a resync needs everyone still in it."
+                : string.IsNullOrEmpty(ZXGameState.get_Current()?.Name) ? "This game has no name to save under."
+                : null;
+            if (why != null) { InGameNote(why); return; }
+            string name = ZXGameState.get_Current().Name;
+            long tick = Determinism.DeterministicClock.Ticks;
+            Log.Info("Session: RESYNC requested by the host at tick " + tick + " (desyncs so far: " + Lockstep.Desyncs + "); saving as '" + name + "'");
+            SystemChat("The host reloads the game for everyone (resync at tick " + tick + ").");
+            Resyncing = true;
+            DXGame.Current.InvokeOnFinishFrame(() =>
+            {
+                try
+                {
+                    ZXGame.get_Current().SaveGame(name, null, withWaitWindow: false, readGameState: true);
+                    List<int> players = _gamePlayers.ToList();
+                    lock (StaleFrom) { StaleFrom.Clear(); foreach (int p in players.Where(n => n != 1)) StaleFrom.Add(p); }
+                    _lockstepAttached = false;
+                    Lockstep.Detach();
+                    while (GameBuffer.TryDequeue(out _)) { }
+                    Mode = "save";
+                    SaveName = name;
+                    _afterLoadNote = "Reloaded from the host's game (resync at tick " + tick + ").";
+                    if (!SendSaveAndStart(players, _gameSettlements)) InGameNote("Resync failed: the save was not found.");
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Session: resync failed", ex);
+                    InGameNote("Resync failed: " + ex.Message);
+                }
+            });
+        }
+
+        /// <summary>Lockstep found a desync (main thread): say it on screen, not only in the log.</summary>
+        public static void ShowDesync(long tick, int player)
+        {
+            string who = player == 1 ? "the host" : (player >= 1 && player <= MaxPlayers && Slots[player - 1].Name.Length > 0 ? Slots[player - 1].Name : "player " + player);
+            string text = "OUT OF SYNC with " + who + " at tick " + tick + " (a bug; the logs are kept). "
+                          + (IsHost ? "Type /resync in the chat to reload everyone from your game." : "The host can type /resync to reload everyone from the host's game.");
+            AddChat(text);
+            Notify();
+            try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, Color.OrangeRed, 20000); } catch { }
+        }
+
+        private static void InGameNote(string text)
+        {
+            Log.Info("Session: " + text);
+            AddChat(text);
+            Notify();
+            try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, Color.Gold, 8000); } catch { }
         }
 
         /// <summary>
@@ -542,6 +623,12 @@ namespace TABMultiplayer.Net
 
         private static void HostChat(int player, string text)
         {
+            if (text.Trim().Equals("/resync", StringComparison.OrdinalIgnoreCase))
+            {
+                if (player == 1) Resync();
+                else Send(player, "S.CHAT|0|Only the host can type /resync (it reloads the game for everyone).");
+                return;
+            }
             // Team channel (phase E): "/t text" in a versus game goes to the own settlement's players only.
             if (text.StartsWith("/t ", StringComparison.OrdinalIgnoreCase) && Settlements.Settlements.Versus && Current == Phase.InGame)
             {
@@ -670,6 +757,8 @@ namespace TABMultiplayer.Net
             if (!line.StartsWith("S.", StringComparison.Ordinal))
             {
                 // A game message: straight to Lockstep (its own thread rules), or keep it until our level has loaded.
+                // After a resync, a player's messages of the old game are dropped until it confirms (S.GAMEON).
+                if (StaleFrom.Count > 0) { int who = player(); lock (StaleFrom) if (StaleFrom.Contains(who)) return; }
                 if (_lockstepAttached) Lockstep.Deliver(player(), line);
                 else GameBuffer.Enqueue((player(), line));
                 return;
@@ -791,9 +880,24 @@ namespace TABMultiplayer.Net
                     Notify();
                     break;
                 }
+                case "S.GAMEON": // client -> host: S.GAMEON|gameId: after this, its game messages belong to the reloaded game
+                    if (IsHost && from > 1) lock (StaleFrom) StaleFrom.Remove(from);
+                    break;
                 case "S.START": // S.START|gameId|save|players
                 {
                     var players = p[3].Split(',').Select(s => ParseInt(s, 0)).Where(n => n > 0).ToList();
+                    if (!IsHost && Current == Phase.InGame)
+                    {
+                        // Resync: the host reloads the game for everyone. Leave this game's lockstep (keep the link), drop
+                        // what it still had, and tell the host where the old game's messages end.
+                        Log.Info("Session: RESYNC: the host reloads the game from '" + p[2] + "' at our tick " + Determinism.DeterministicClock.Ticks);
+                        Resyncing = true;
+                        _lockstepAttached = false;
+                        Lockstep.Detach();
+                        while (GameBuffer.TryDequeue(out _)) { }
+                        Send(1, "S.GAMEON|" + p[1]);
+                        _afterLoadNote = "Reloaded from the host's game (resync).";
+                    }
                     BeginGame(ParseInt(p[1], 1), p[2], players, p.Length > 4 ? p[4] : "");
                     break;
                 }
@@ -826,6 +930,7 @@ namespace TABMultiplayer.Net
         private static void BeginGame(int gameId, string save, List<int> players, string settlements)
         {
             Settlements.Settlements.Configure(players, settlements);
+            _gameSettlements = settlements ?? "";
             _gameId = gameId;
             _gameStart = DateTime.Now;
             _gamePlayers = players;
@@ -921,7 +1026,7 @@ namespace TABMultiplayer.Net
             AutoSession.Frame();
             WatchMainMenu();
             LogShipper.Frame();
-            if (_unpausePending)
+            if (_unpausePending && !_pendingLevel) // after a resync the old level is still on screen until the new one loads
             {
                 ZXGame zx = ZXGame.get_Current();
                 bool levelShown = DXScene.Current?.RootObject is DXIsometricGridObject && zx != null && !zx.IsLoading && !zx.ChangingScene;
@@ -932,6 +1037,8 @@ namespace TABMultiplayer.Net
                     _unpausePending = false;
                     game.Paused = false;
                     Log.Info("Session: game loaded, unpaused");
+                    if (_afterLoadNote != null) { InGameNote(_afterLoadNote); _afterLoadNote = null; }
+                    Resyncing = false;
                 }
             }
         }

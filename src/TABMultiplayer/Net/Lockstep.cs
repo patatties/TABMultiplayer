@@ -242,6 +242,18 @@ namespace TABMultiplayer.Net
             _pingTimer = new Timer(_ => PingAndWatch(), null, PingIntervalMs, PingIntervalMs);
         }
 
+        /// <summary>
+        /// Session reload (/resync): stop this game's lockstep but keep the links open (they belong to the session and
+        /// carry the reload); the next StartSession takes them again.
+        /// </summary>
+        public static void Detach()
+        {
+            Active = false;
+            try { _pingTimer?.Dispose(); } catch { }
+            _pingTimer = null;
+            lock (Sync) Peers.Clear();
+        }
+
         public static void Stop()
         {
             Active = false;
@@ -914,6 +926,8 @@ namespace TABMultiplayer.Net
                 if (Desyncs <= 3) { long t = tick; ThreadPool.QueueUserWorkItem(_ => WriteDetail(t)); }
                 if (Desyncs <= 5)
                     Log.Error("Lockstep: DESYNC at tick " + tick + " with player " + player + " (local " + a.ToString("x16") + ", player " + player + " " + b.ToString("x16") + ")");
+                if (Desyncs == 1) { long t = tick; int who = player; Session.Post(() => Session.ShowDesync(t, who)); } // loud: on screen too
+
             }
             else if (tick % (HashInterval * 10) == 0)
             {

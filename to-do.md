@@ -31,7 +31,7 @@ Last updated: 2026-12-01 (phase C decisions).
 
 ## Playability over the internet (phase A)
 
-- [ ] **Desync safety net (resync):** the host sends its state and everyone continues from it. It must stay loud (a message and the log), because the user does not want correction as the solution.
+- [ ] **/resync in a real game** (built 2026-12-01): after an OUT OF SYNC message the host types /resync; everyone reloads the host's save. Check over Steam (bigger saves, slower links).
 - [ ] **Reconnect** after a disconnect: the host sends a snapshot plus input. Needs phase C, so the colony is theirs again.
 
 ## Lobby (phase B, remaining)

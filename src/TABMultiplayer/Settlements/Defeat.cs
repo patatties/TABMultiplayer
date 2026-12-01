@@ -23,6 +23,7 @@ namespace TABMultiplayer.Settlements
         private static readonly HashSet<int> Fallen = new HashSet<int>();
 
         private static bool _versusOver;
+        private static bool _testDesynced, _testResynced; // once per process: the reloaded game starts at an earlier tick
 
         public static void Reset() { Fallen.Clear(); _versusOver = false; }
 
@@ -59,6 +60,20 @@ namespace TABMultiplayer.Settlements
         public static void OnTickEnd(long tick)
         {
             if (Settlements.Active && tick == 300) OwnCounts.LogCheck();
+            int desyncAt = Determinism.DeterminismTest.CurrentConfig?.TestDesyncAtTick ?? 0;
+            if (desyncAt > 0 && tick == desyncAt && Instance.Id == 2 && !_testDesynced)
+            {
+                _testDesynced = true;
+                ZXLevelState.get_Current().Gold += 1;
+                Log.Info("Test: instance 2 makes a deliberate desync at tick " + tick + " (1 gold more)");
+            }
+            int resyncAt = Determinism.DeterminismTest.CurrentConfig?.TestResyncAtTick ?? 0;
+            if (resyncAt > 0 && tick == resyncAt && Net.Lockstep.IsHost && !_testResynced)
+            {
+                _testResynced = true;
+                Log.Info("Test: the host types /resync at tick " + tick);
+                Net.Session.Post(() => Net.Session.Chat("/resync"));
+            }
             int waveAt = Determinism.DeterminismTest.CurrentConfig?.TestWaveAtTick ?? 0;
             if (waveAt > 0 && tick == waveAt) TestWaveNow();
             int gatherAt = Determinism.DeterminismTest.CurrentConfig?.TestGatherAtTick ?? 0;

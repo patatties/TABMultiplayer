@@ -202,7 +202,7 @@ namespace TABMultiplayer.Determinism
 
                 case State.Running:
                     StateRecorder recorder = DeterminismTest.CurrentRecorder;
-                    if (recorder != null && !recorder.Finished)
+                    if (Net.Session.Resyncing || (recorder != null && !recorder.Finished))
                     {
                         Timer.Restart();
                         WanderCamera();
