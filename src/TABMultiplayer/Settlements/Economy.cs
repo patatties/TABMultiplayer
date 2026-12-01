@@ -151,8 +151,20 @@ namespace TABMultiplayer.Settlements
                 _simLoaded = 1;
                 _ui = false;
                 _copy(live, _stores[1]);
+                MayorParams.UseCommandsOf(1);
             }
             Log.Info("Economy: " + Settlements.Count + " settlements" + (_fromSidecar != null ? " (from the save)" : "") + ": " + Describe());
+            if (_mayorsFromSidecar == null) return;
+            // A loaded settlement game: every settlement's mayors' stat bonuses again, on its own parameters only. The game's
+            // own load already applied the mayors of the settlement that happened to be loaded when it saved, to the shared
+            // parameters: back to the defaults first.
+            ZXDefaultParams.ResetAllToDefaultValues();
+            for (int s = 1; s < _stores.Length; s++)
+                foreach (ZXLevelState.MayorState m in _stores[s]._MayorStates ?? new List<ZXLevelState.MayorState>())
+                {
+                    try { if (ZXMayor.All.TryGetValue(m.ID, out ZXMayor mayor)) MayorParams.Apply(s, mayor.Mods); }
+                    catch (Exception ex) { Log.Error("Economy: mayor " + m.ID + " of settlement " + s + " could not be applied again", ex); }
+                }
         }
 
         /// <summary>Load settlement <paramref name="s"/>'s values into the live object (no-op when it is loaded).</summary>
@@ -165,6 +177,7 @@ namespace TABMultiplayer.Settlements
                 _copy(_stores[_loaded], _live);
                 _copy(_live, _stores[s]);
                 _loaded = s;
+                MayorParams.UseCommandsOf(s);
             }
         }
 
@@ -219,7 +232,8 @@ namespace TABMultiplayer.Settlements
             {
                 ZXLevelState st = Current(s);
                 yield return st._Wood; yield return st._Stone; yield return st._Iron; yield return st._Oil; yield return st._Gold;
-                yield return st._Colonists; yield return st._FoodReserved; yield return st._WorkersReserved; yield return st._EnergyReserved;
+                yield return st._ChoosingMayor ? 1 : 0;
+                yield return MayorParams.ModsCount(s);
                 yield return st._MayorStates?.Count ?? 0;
                 yield return st._ChoosingMayor ? 1 : 0;
                 Dictionary<int, int> book = st._OnlyOneExecutedCommandsFinished;

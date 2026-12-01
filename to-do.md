@@ -47,7 +47,6 @@ The host chooses the game mode in the lobby: One settlement (the shared colony, 
 User's wishes (2026-12-01, afternoon), most urgent first:
 
 - [ ] **Big maps at full zombie density** still run at ~11 ticks/s (two windows, one PC): ~22,000 zombies updated one by one (~35 ms), physics ~7 ms, our clock step ~14 ms and recorder ~14 ms (test setting DumpEvery 30), and drawing waits for the logic (~32 ms). Next levers: let drawing overlap the logic tick again (the game's own design), cheaper recorder in real games, measure on one window per PC.
-- [ ] **Mayor bonuses never count for all settlements:** a mayor's unit and building stat bonuses (`ZXDefaultParams.ApplyMods`) only for the own settlement (a params copy per settlement, entities point at their own copy).
 - [ ] **Bigger map from 2 settlements on.**
 - [ ] **Swarms spread evenly over all settlements** (deterministic).
 - [ ] **An equal economic start for every settlement:** resources (stone, iron, oil, gold, trees, grass) must be within reach of every settlement, not only the first.

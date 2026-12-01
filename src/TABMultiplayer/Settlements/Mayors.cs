@@ -154,7 +154,9 @@ namespace TABMultiplayer.Settlements
                 ZXLevelState st = ZXLevelState.get_Current();
                 ZXMayor chosen = ZXMayor.All[choice.Ids[winner]];
                 ZXMayor other = ZXMayor.All[choice.Ids[1 - winner]];
-                chosen.ActivateOnLevelState(st);
+                MayorParams.Target = choice.Group; // its stat bonuses only for this settlement
+                try { chosen.ActivateOnLevelState(st); }
+                finally { MayorParams.Target = 0; }
                 st.set_ChoosingMayor(false);
                 st.IDImagesUsedByMayors.Add(other.Image.ID);
                 lock (Pending) Pending.Remove(choice.Group);

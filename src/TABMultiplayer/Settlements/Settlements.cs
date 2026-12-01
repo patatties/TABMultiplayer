@@ -77,6 +77,7 @@ namespace TABMultiplayer.Settlements
             Defeat.Reset();
             Colors.Reset();
             Mayors.Reset();
+            MayorParams.Reset();
             _cameraDone = false;
             _assignLogs = 0;
             Count = 0;
@@ -141,6 +142,7 @@ namespace TABMultiplayer.Settlements
                 {
                     Owner[entity.ID] = _context;
                     LogAssignment(entity, _context, "made for it");
+                    MayorParams.PointAtOwn(entity);
                 }
                 else Pending.Add(entity);
             }
@@ -178,7 +180,7 @@ namespace TABMultiplayer.Settlements
                 if (s == 0) continue;
                 bool added = false;
                 lock (Gate) if (!Owner.ContainsKey(e.ID)) { Owner[e.ID] = s; added = true; }
-                if (added) LogAssignment(e, s, "nearest start");
+                if (added) { LogAssignment(e, s, "nearest start"); MayorParams.PointAtOwn(e); }
             }
         }
 
@@ -377,7 +379,7 @@ namespace TABMultiplayer.Settlements
                 __state = _context;
                 if (!Active) return;
                 _context = entity is ZXEntity ? OwnerOf(entity) : 0; // no lock for decoration and effects (speed)
-                if (_context > 0) Economy.Ensure(_context);
+                if (_context > 0) { Economy.Ensure(_context); MayorParams.PointAtOwn(entity); }
             }
 
             [HarmonyFinalizer]
