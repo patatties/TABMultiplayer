@@ -65,7 +65,7 @@ namespace TABMultiplayer.Net
                 w.WriteLine("orders:");
                 lock (Gate) { _writer = w; _dir = dir; _orders = 0; }
                 Log.Info("Replay: recording this game into " + dir);
-                Prune();
+                if (Instance.Id <= 1) Prune(); // test windows share the folder: one of them tidies up
             }
             catch (Exception ex) { Log.Error("Replay: could not start recording", ex); }
         }

@@ -162,7 +162,7 @@ namespace TABMultiplayer.Settlements
         {
             ZXLevelState st = ZXLevelState.get_Current();
             // The earliest wave that has not come yet.
-            foreach (ZX.GameSystems.ZXLevelEvent ev in st.LevelEvents.Where(e => e != null && !string.IsNullOrEmpty(e._Generators) && e.NTimesTriggered == 0).OrderBy(e => e._StartTimeH))
+            foreach (ZX.GameSystems.ZXLevelEvent ev in st.LevelEvents.Where(e => e != null && !string.IsNullOrEmpty(e._Generators) && e.NTimesTriggered == 0).OrderBy(e => (Determinism.DeterminismTest.CurrentConfig?.TestWaveLast == true ? -1 : 1) * e._StartTimeH))
             {
                 int now = (int)st.ColonyHours;
                 ev._StartTimeH = now;

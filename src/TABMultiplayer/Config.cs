@@ -158,6 +158,9 @@ namespace TABMultiplayer
         /// <summary>Zombies update on all cores, with the same result on every PC (Determinism/ParallelZombies).</summary>
         public bool ParallelZombies { get; private set; } = true;
 
+        /// <summary>Wave paths: searches towards a blocked target (a Command Center) share one distance field per tick (FlowFields).</summary>
+        public bool FlowFields { get; private set; } = true;
+
         /// <summary>The logic tick runs while the frame is drawn (DeterministicClock.OverlapDrawing).</summary>
         public bool OverlapDrawing { get; private set; } = true;
 
@@ -196,6 +199,9 @@ namespace TABMultiplayer
 
         /// <summary>Test only: at this tick the first wave that has not come yet comes now.</summary>
         public int TestWaveAtTick { get; private set; }
+
+        /// <summary>Test only: TestWaveAtTick brings the last wave (the final swarm) instead of the first.</summary>
+        public bool TestWaveLast { get; private set; }
 
         /// <summary>Replay to play from the main menu: a folder name under Mods\TABMultiplayer\replays (or a full path). Empty = none.</summary>
         public string PlayReplay { get; private set; } = "";
@@ -460,6 +466,7 @@ RestoreSaveOnStart =
                 config.TestStartResourcesPercent = GetInt(values, "TestStartResourcesPercent", 100);
                 config.TestStartDistance = GetInt(values, "TestStartDistance", 0);
                 config.ParallelZombies = GetBool(values, "ParallelZombies", true);
+                config.FlowFields = GetBool(values, "FlowFields", true);
                 config.OverlapDrawing = GetBool(values, "OverlapDrawing", true);
                 config.SmoothDrawing = GetBool(values, "SmoothDrawing", true);
                 config.CatchUpBehindTicks = Math.Max(1, GetInt(values, "CatchUpBehindTicks", 3));
@@ -473,6 +480,7 @@ RestoreSaveOnStart =
                 config.TestPlayerOverview = GetBool(values, "TestPlayerOverview", false);
                 config.TestViewAllyAtTick = GetInt(values, "TestViewAllyAtTick", 0);
                 config.TestWaveAtTick = GetInt(values, "TestWaveAtTick", 0);
+                config.TestWaveLast = GetBool(values, "TestWaveLast", false);
                 if (values.TryGetValue("PlayReplay", out var playReplay)) config.PlayReplay = playReplay.Trim();
                 config.TestDesyncAtTick = GetInt(values, "TestDesyncAtTick", 0);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);

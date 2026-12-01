@@ -358,8 +358,9 @@ namespace TABMultiplayer.Determinism
         private static class FindPathPatch
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
-            private static bool Prefix(int cellSize, System.Drawing.Point p1, System.Drawing.Point p2, uint mask, bool nearPath, int? maxNodes, ref List<System.Drawing.Point> __result)
+            private static bool Prefix(int cellSize, System.Drawing.Point p1, System.Drawing.Point p2, uint mask, bool nearPath, int? maxNodes, ref List<System.Drawing.Point> __result, bool __runOriginal)
             {
+                if (!__runOriginal) return false; // FlowFields already answered
                 if (_ctx == null) return true;
                 uint[,] grid = Grids()?[cellSize];
                 if (grid == null) return true;
