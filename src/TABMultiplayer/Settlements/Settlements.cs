@@ -52,6 +52,7 @@ namespace TABMultiplayer.Settlements
         {
             int previous = _context;
             _context = settlement;
+            if (settlement > 0) Economy.Ensure(settlement); // its resources, reserves and totals
             return previous;
         }
 
@@ -69,6 +70,7 @@ namespace TABMultiplayer.Settlements
             PlayerToSettlement.Clear();
             StartCells.Clear();
             _loadedSidecar = null;
+            Economy.Reset();
             _cameraDone = false;
             _assignLogs = 0;
             Count = 0;
@@ -150,6 +152,7 @@ namespace TABMultiplayer.Settlements
         public static void ProcessPending()
         {
             if (!Active) return;
+            Economy.CheckLevel();
             if (!_cameraDone) CameraToOwnStart();
             List<DXEntity> pending;
             lock (Gate)
@@ -220,6 +223,7 @@ namespace TABMultiplayer.Settlements
             for (int i = 0; i < StartCells.Count; i++) sb.AppendLine("start " + (i + 1) + " " + StartCells[i].X + " " + StartCells[i].Y);
             lock (Gate)
                 foreach (var kv in Owner.OrderBy(k => k.Key)) sb.Append("own ").Append(kv.Key.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(kv.Value).AppendLine();
+            Economy.WriteSidecar(sb);
             File.WriteAllText(SidecarPath(savePath), sb.ToString());
         }
 
@@ -231,6 +235,8 @@ namespace TABMultiplayer.Settlements
                 string[] f = line.Split(' ');
                 if (f[0] == "start" && f.Length == 4)
                     SetStart(int.Parse(f[1], CultureInfo.InvariantCulture), new Point(int.Parse(f[2], CultureInfo.InvariantCulture), int.Parse(f[3], CultureInfo.InvariantCulture)));
+                else if (f[0] == "econ") Economy.ReadSidecarLine(f);
+                else if (f[0] == "research") Economy.ReadResearchLine(f);
                 else if (f[0] == "own" && f.Length == 3)
                 {
                     lock (Gate) Owner[ulong.Parse(f[1], CultureInfo.InvariantCulture)] = int.Parse(f[2], CultureInfo.InvariantCulture);
@@ -304,6 +310,23 @@ namespace TABMultiplayer.Settlements
             return !Active || s == 0 || e == null || OwnerOf(e) == s;
         }
 
+        /// <summary>
+        /// "Repair all" repairs only the own settlement's buildings: the ordering player's while an order is applied
+        /// (the same on every PC), the local player's for the button on screen.
+        /// </summary>
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.GetStructuresToRepairAvailable))]
+        private static class RepairAllPatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(ref IEnumerable<Structure> __result)
+            {
+                if (!Active || __result == null) return;
+                int s = _context != 0 ? _context : SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+                if (s == 0) return;
+                __result = __result.Where(b => OwnerOf(b) == s).ToList();
+            }
+        }
+
         /// <summary>The local player selects only units and buildings of the own settlement (view only, per PC).</summary>
         [HarmonyPatch(typeof(CSelectable), nameof(CSelectable.Selected), MethodType.Setter)]
         private static class LocalSelectionPatch
@@ -338,7 +361,9 @@ namespace TABMultiplayer.Settlements
             private static void Prefix(DXEntity entity, out int __state)
             {
                 __state = _context;
-                if (Active) _context = OwnerOf(entity);
+                if (!Active) return;
+                _context = OwnerOf(entity);
+                if (_context > 0) Economy.Ensure(_context);
             }
 
             [HarmonyFinalizer]

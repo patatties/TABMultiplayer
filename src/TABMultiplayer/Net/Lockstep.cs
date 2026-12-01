@@ -881,6 +881,11 @@ namespace TABMultiplayer.Net
         public static void OnTickEnd(long tick)
         {
             if (!Active || PeerGone || tick % HashInterval != 0) return;
+            if (tick % (HashInterval * 10) == 0 && Settlements.Settlements.Active)
+            {
+                Log.Info("Economy at tick " + tick + ": " + Settlements.Economy.Describe());
+                Settlements.Economy.LogResearchCheck();
+            }
             var detail = new HashDetail();
             ulong h = ComputeStateHash(detail);
             KeepDetail(tick, detail);
@@ -927,6 +932,7 @@ namespace TABMultiplayer.Net
             if (colony != null)
                 foreach (int v in new[] { colony.Wood, colony.Stone, colony.Iron, colony.Oil, colony.Gold, colony._Colonists })
                     sum = Mix(sum, (uint)v);
+            foreach (int v in Settlements.Economy.HashValues()) sum = Mix(sum, (uint)v); // phase C: every settlement's stock
             if (detail != null)
                 detail.Header = "draws ids=" + SimRandom.IdCalls + " random=" + SimRandom.RandomCalls + " scene=" + SimRandom.SceneCalls
                                 + " behaviour=" + SimRandom.BehaviourCalls + (colony == null ? "" : " | wood=" + colony.Wood + " stone=" + colony.Stone

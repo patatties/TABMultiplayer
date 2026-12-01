@@ -59,8 +59,20 @@ namespace TABMultiplayer.Determinism
 
         private static List<ZXEntity> Own(Func<ZXEntity, bool> filter) =>
             DXGame.Current.Entities.OfType<ZXEntity>()
-                .Where(e => e != null && !e.Disposed && e.Team == ZXTeamType.Player && e.get_CSelectable() != null && filter(e))
+                .Where(e => e != null && !e.Disposed && e.Team == ZXTeamType.Player && e.get_CSelectable() != null && Mine(e) && filter(e))
                 .OrderBy(e => e.ID).ToList();
+
+        /// <summary>Phase C: a bot gives orders to its own settlement (a "cheating" test window may pick anything).</summary>
+        private static bool Mine(ZXEntity e)
+        {
+            if (!Settlements.Settlements.Active || Settlements.Settlements.TestSelectAny) return true;
+            return Settlements.Settlements.OwnerOf(e) == Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+        }
+
+        /// <summary>The bot's Command Center: its own settlement's (the first one without settlements).</summary>
+        private static ZXEntity OwnCommandCenter() =>
+            DXGame.Current.EntitiesOfType(typeof(CommandCenter)).OfType<ZXEntity>().Where(Mine).OrderBy(e => e.ID).FirstOrDefault()
+            ?? DXGame.Current.EntitiesOfType(typeof(CommandCenter)).FirstOrDefault() as ZXEntity;
 
         private static ZXCommand Available(ZXEntity e, Func<ZXCommand, bool> filter) =>
             e.get_CCommandable()?.AvailableCommands?.Where(c => c != null && filter(c)).OrderBy(c => c.ID).ToList() is List<ZXCommand> list && list.Count > 0
@@ -84,7 +96,7 @@ namespace TABMultiplayer.Determinism
 
         private static PointF Home()
         {
-            DXEntity cc = DXGame.Current.EntitiesOfType(typeof(CommandCenter)).FirstOrDefault();
+            DXEntity cc = OwnCommandCenter();
             return cc?.Position ?? new PointF(DXLevel.Current.NCells / 2f, DXLevel.Current.NCells / 2f);
         }
 
@@ -97,7 +109,8 @@ namespace TABMultiplayer.Determinism
             else if (roll < 50) what = NoTargetCommand(level);
             else if (roll < 65) what = Train(level);
             else if (roll < 72) what = CancelQueued(level);
-            else if (roll < 88) what = BuildNearHome(level);
+            else if (roll < 84) what = BuildNearHome(level);
+            else if (roll < 88) what = Research(level);
             else if (roll < 94) what = RallyPoint(level);
             else { level.RepairAll(); what = "repair all"; }
             Actions++;
@@ -161,6 +174,21 @@ namespace TABMultiplayer.Determinism
             return "train " + cmd.GetName(b) + " at " + b.Template?.Name;
         }
 
+        /// <summary>Phase C step 5: research something the own buildings offer (if the settlement can pay).</summary>
+        private static string Research(ZXSystem_GameLevel level)
+        {
+            List<ZXEntity> buildings = Own(e => Available(e, c => c is Technology) != null);
+            if (buildings.Count == 0) return "research: nothing offered";
+            ZXEntity b = buildings[_random.Next(buildings.Count)];
+            ZXCommand cmd = Available(b, c => c is Technology);
+            Select(new[] { b });
+            level._CurrentCommand = cmd;
+            level._WasCurrentCommandActivated = false;
+            level._CurrentTarget.Clear();
+            level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: false);
+            return "research " + cmd.GetType().Name + " at " + b.Template?.Name;
+        }
+
         private static string CancelQueued(ZXSystem_GameLevel level)
         {
             List<ZXEntity> busy = Own(e => (e.get_CCommandable()?.OrdersQueued?.Count ?? 0) > 0);
@@ -177,7 +205,7 @@ namespace TABMultiplayer.Determinism
 
         private static string BuildNearHome(ZXSystem_GameLevel level)
         {
-            ZXEntity cc = DXGame.Current.EntitiesOfType(typeof(CommandCenter)).FirstOrDefault() as ZXEntity;
+            ZXEntity cc = OwnCommandCenter();
             if (cc == null) return "build: no Command Center";
             ZXCommand cmd = Available(cc, c => c is Build);
             if (!(cmd is Build build)) return "build: nothing to build";

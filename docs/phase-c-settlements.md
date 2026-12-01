@@ -73,4 +73,24 @@ member names appear here, no game code. "Verified" means the code was read; "inf
 - **Global caches** (technology visibility, command availability) must be cleared on a swap or kept per settlement.
 - **Wonders** (`MaxInstances`) count globally.
 - **Swarms** go to one CC; with several CCs the target must be chosen deterministically (nearest, or per settlement in turn).
-- Not yet checked: whether `UpdateResourcesStats` and the mayor window run on the logic or the draw thread; maps above 512.
+- Not yet checked: the mayor window's thread; maps above 512.
+
+## How it is built (C1–C3, 2026-12-01)
+
+- [Settlements.cs](../src/TABMultiplayer/Settlements/Settlements.cs): owner table, context ("the settlement the
+  simulation works for"), selection and order limits, sidecar file (`<save>.zxsettle`: starts, owners, economy).
+  Context comes from: the ordering player (lockstep), the entity being updated (`UpdateEntityIsolated`), work queued
+  with `InvokeOnStartFrame` (keeps the context it was queued with). Unowned Player entities go to the nearest start at
+  the next frame start.
+- [ExtraCommandCenters.cs](../src/TABMultiplayer/Settlements/ExtraCommandCenters.cs): extra Command Centers + start army,
+  placed inside `ZXLevelGenerator.Create` at its first `GetCellNearPoint` call.
+- [Economy.cs](../src/TABMultiplayer/Settlements/Economy.cs): a copy of the ~50 economy fields of `ZXLevelState` per
+  settlement, swapped in with compiled copy delegates when the context changes. `UpdateResourcesStats` runs once per
+  settlement with the other settlements' entities hidden (team None) for that moment.
+- **Screen vs. simulation:** in deterministic mode the logic tick never overlaps drawing (physics waits for it inside
+  `SetCamera`). UI phases (drawing, input handling at frame start, between frames) load the local player's settlement;
+  every simulation phase (frame start orders, `SetCamera` with systems/logic/physics, post-method queues, frame finish)
+  loads the simulation's settlement back first. The HUD updates that run inside `SetCamera` (`UpdateResourcesInfo`,
+  `UpdateCommands`, `UpdateEntityInfo`) load ours for their duration. The simulation therefore never depends on who the
+  local player is.
+- Off unless the host's ini has `Settlements = true`.
