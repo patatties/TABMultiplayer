@@ -33,7 +33,7 @@ namespace TABMultiplayer.Settlements
         public static bool Active => (VersusRules.On || Spectating) && OwnSettlement > 0 && SysMiniMapUpdater.Current != null && SysMiniMapUpdater.Current.FogEnabled;
 
         /// <summary>Spectator (phase E): the own settlement has fallen; the whole map and everyone are visible.</summary>
-        public static bool Spectating => Settlements.Active && Defeat.HasFallen(OwnSettlement);
+        public static bool Spectating => Settlements.Active && (Defeat.HasFallen(OwnSettlement) || Net.Replay.Playing); // a replay is watched as a spectator
 
         private static int OwnSettlement => Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
 

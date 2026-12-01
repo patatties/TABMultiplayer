@@ -68,7 +68,7 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 ## Extras (phase E)
 
 
-- [ ] Replays: save the recorded input as a replay file.
+- [ ] Replays: a button in the multiplayer menu to pick and watch a replay (built 2026-12-01 with the ini key `PlayReplay`); faster playback.
 - [ ] Host migration when the host leaves (complex, later).
 
 ## Housekeeping

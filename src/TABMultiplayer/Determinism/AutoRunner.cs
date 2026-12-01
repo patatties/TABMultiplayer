@@ -158,6 +158,7 @@ namespace TABMultiplayer.Determinism
             {
                 case State.WaitForMenu:
                     ZXGame zx = ZXGame.get_Current();
+                    if (Net.Replay.Playing) { _state = State.Loading; Timer.Restart(); return; } // the replay loads the game itself
                     // The scene change into the menu must be completely finished (its last fade owns the
                     // fade callback); starting a load during it leaves the game stuck on a black screen.
                     if (Total.Elapsed.TotalSeconds > MaxMenuSeconds)
@@ -173,7 +174,7 @@ namespace TABMultiplayer.Determinism
                     if (Timer.Elapsed.TotalSeconds < 3) return; // menu idle for 3 s
                     _state = State.Loading;
                     Timer.Restart();
-                    if (Net.AutoSession.Enabled)
+                    if (Net.AutoSession.Enabled || Net.Replay.Wanted)
                     {
                         Log.Info("AutoRun: main menu ready; the lobby (AutoSession) will load the game");
                         return;
@@ -186,7 +187,7 @@ namespace TABMultiplayer.Determinism
                     if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || (!_play && DeterminismTest.CurrentRecorder == null))
                     {
                         _levelVisible = null;
-                        if (Timer.Elapsed.TotalSeconds > (Net.AutoSession.Enabled ? 240 : MaxLoadingSeconds))
+                        if (Timer.Elapsed.TotalSeconds > (Net.AutoSession.Enabled || Net.Replay.Wanted ? 240 : MaxLoadingSeconds))
                             Fail("savegame '" + _save + "' not loaded after " + MaxLoadingSeconds + " s");
                         return;
                     }

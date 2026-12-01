@@ -47,7 +47,7 @@ namespace TABMultiplayer.Determinism
                 bool sessionGame = Net.Session.TakePendingGame();
                 if (sessionGame)
                 {
-                    _config.ForSession(keepTestSettings: Net.AutoSession.Enabled);
+                    _config.ForSession(keepTestSettings: Net.AutoSession.Enabled || (Net.Replay.Playing && !string.IsNullOrEmpty(_config.AutoRun)));
                 }
                 else if (ZXGame.get_Current()?.LoadingSaveGame == true)
                 {

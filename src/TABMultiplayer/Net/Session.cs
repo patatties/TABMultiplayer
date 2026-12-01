@@ -114,7 +114,7 @@ namespace TABMultiplayer.Net
         private static readonly Dictionary<string, string[]> IncomingSave = new Dictionary<string, string[]>();
 
         /// <summary>The client keeps the host's save in its own folder, so it never overwrites a save of its own.</summary>
-        public static bool UseSessionSaveFolder => !IsHost && Current >= Phase.Starting;
+        public static bool UseSessionSaveFolder => (!IsHost || Replay.Playing) && Current >= Phase.Starting;
 
         /// <summary>Run an action on the main thread (from any thread).</summary>
         public static void Post(Action action) => MainThread.Enqueue(action);
@@ -378,6 +378,27 @@ namespace TABMultiplayer.Net
         private static readonly HashSet<int> StaleFrom = new HashSet<int>();
 
         private static string _gameSettlements = "";
+        private static string _gameStartArg = ""; // BeginGame's start: "NEW:<map settings>" or the save's name (replays)
+
+        /// <summary>
+        /// Replay playback (Replay.Start): this PC alone plays the recorded game's start as a session game with the
+        /// recorded players and settlements; LocalPlayer 1 watches as a spectator.
+        /// </summary>
+        public static void BeginReplay(string start, List<int> players, string settlements, List<(int Player, int Color, string Name)> slots)
+        {
+            Leave("replay");
+            IsHost = true;
+            LocalPlayer = 1;
+            foreach (var (player, color, name) in slots)
+            {
+                if (player < 1 || player > MaxPlayers) continue;
+                Slot s = Slots[player - 1];
+                s.Taken = true; s.Name = name; s.Color = color; s.Ready = true;
+            }
+            Current = Phase.Lobby;
+            BeginGame((Environment.TickCount & 0x7fffffff) | 1, start, players, settlements);
+            Notify("Replay starts");
+        }
 
         /// <summary>A resync is reloading the game (tests: the recording of the old game ended, the game goes on).</summary>
         public static volatile bool Resyncing;
@@ -642,6 +663,8 @@ namespace TABMultiplayer.Net
             foreach (Slot s in Slots) { s.Taken = false; s.Open = true; s.Ready = false; s.Name = ""; }
             _lockstepAttached = false;
             while (GameBuffer.TryDequeue(out _)) { }
+            Replay.EndRecording();
+            Replay.Stop();
             if (wasActive) Notify("Left the lobby (" + reason + ")");
         }
 
@@ -998,6 +1021,7 @@ namespace TABMultiplayer.Net
         {
             Settlements.Settlements.Configure(players, settlements);
             _gameSettlements = settlements ?? "";
+            _gameStartArg = save;
             _gameId = gameId;
             _gameStart = DateTime.Now;
             _gamePlayers = players;
@@ -1031,7 +1055,18 @@ namespace TABMultiplayer.Net
         {
             Dictionary<int, ILink> links;
             lock (LinksGate) links = new Dictionary<int, ILink>(Links);
-            Lockstep.StartSession(IsHost, LocalPlayer, links, _gamePlayers, inputDelay, SaveName);
+            if (Replay.Playing)
+            {
+                // Replay: this PC alone in lockstep; the recorded orders of every player come from the replay.
+                Lockstep.StartSession(true, 1, new Dictionary<int, ILink>(), new[] { 1 }, inputDelay, SaveName);
+                Replay.Inject();
+            }
+            else
+            {
+                Lockstep.StartSession(IsHost, LocalPlayer, links, _gamePlayers, inputDelay, SaveName);
+                string saveFolder = IsHost ? ZXGame.get_SaveGameFolder() : SessionSaveFolder();
+                Replay.BeginRecording(_gameStartArg, SaveName, _gamePlayers, _gameSettlements, saveFolder);
+            }
             _lockstepAttached = true;
             while (GameBuffer.TryDequeue(out var m)) Lockstep.Deliver(m.Player, m.Line);
             LogShipper.Reset();
@@ -1091,6 +1126,7 @@ namespace TABMultiplayer.Net
                 catch (Exception ex) { Log.Error("Session: action failed", ex); }
             }
             AutoSession.Frame();
+            Replay.Frame();
             WatchMainMenu();
             LogShipper.Frame();
             if (_unpausePending && !_pendingLevel) // after a resync the old level is still on screen until the new one loads

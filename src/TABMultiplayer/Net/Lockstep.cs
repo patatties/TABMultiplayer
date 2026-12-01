@@ -88,6 +88,7 @@ namespace TABMultiplayer.Net
         /// <summary>ini AdaptiveDelay (default on).</summary>
         public static bool AdaptiveDelay = true;
         public static int Desyncs;
+        private static int _replayIgnored;
         public static long StalledFrames;
 
         /// <summary>Everyone expected has joined (latched: stays true when players leave later).</summary>
@@ -751,8 +752,15 @@ namespace TABMultiplayer.Net
         public static void SubmitLocal(InputCapture.InputEvent ev) => SubmitLocal(ev, DeterministicClock.Ticks + InputDelay);
 
         /// <summary>Schedule a local input for a given boundary (must not be closed yet).</summary>
+        /// <summary>Replay playback: a recorded order of any player, applied at its boundary like a network order.</summary>
+        public static void AddReplayOrder(long boundary, int player, int seq, InputCapture.InputEvent ev)
+        {
+            lock (Sync) Add(boundary, player, seq, ev);
+        }
+
         public static void SubmitLocal(InputCapture.InputEvent ev, long boundary)
         {
+            if (Replay.Playing) { if (_replayIgnored++ == 0) Log.Info("Lockstep: own orders are ignored while a replay plays"); return; }
             lock (Sync)
             {
                 if (boundary <= _closedUpTo) boundary = _closedUpTo + 1;
@@ -784,6 +792,7 @@ namespace TABMultiplayer.Net
             DeterministicClock.InterpolateAllPositions(DXGame.Current);
             foreach (var item in list.OrderBy(x => x.Player).ThenBy(x => x.Seq))
             {
+                Replay.RecordOrder(k, item.Player, item.Seq, item.Event);
                 // Phase C: what an order makes (a building, a queued unit) belongs to that player's settlement.
                 int previous = Settlements.Settlements.Swap(Settlements.Settlements.SettlementOfPlayer(item.Player));
                 Settlements.Settlements.ApplyingOrder = true;

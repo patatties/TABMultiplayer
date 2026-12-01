@@ -54,6 +54,11 @@ In the game:
 - At the end, the GAME WON / GAME LOST window shows a row per player (result, zombies killed, most colonists, losses).
 - The line at the top shows everyone's ping. With a high ping the input delay goes up by itself ("delay … ms").
 
+Replays: every multiplayer game is recorded in `Mods\TABMultiplayer\replays` (the last 30). To watch one, put
+`PlayReplay=<folder name>` in `Mods\TABMultiplayer\TABMultiplayer.ini` and start the game: from the main menu it plays
+that game again with the whole map visible (your own clicks do nothing). Remove the line afterwards. It needs the same
+mod version as the game was played with.
+
 ---
 
 ## For developers

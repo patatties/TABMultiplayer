@@ -197,6 +197,9 @@ namespace TABMultiplayer
         /// <summary>Test only: at this tick the first wave that has not come yet comes now.</summary>
         public int TestWaveAtTick { get; private set; }
 
+        /// <summary>Replay to play from the main menu: a folder name under Mods\TABMultiplayer\replays (or a full path). Empty = none.</summary>
+        public string PlayReplay { get; private set; } = "";
+
         /// <summary>Test only: at this tick instance 2 alone gets 1 gold more (a deliberate desync).</summary>
         public int TestDesyncAtTick { get; private set; }
 
@@ -470,6 +473,7 @@ RestoreSaveOnStart =
                 config.TestPlayerOverview = GetBool(values, "TestPlayerOverview", false);
                 config.TestViewAllyAtTick = GetInt(values, "TestViewAllyAtTick", 0);
                 config.TestWaveAtTick = GetInt(values, "TestWaveAtTick", 0);
+                if (values.TryGetValue("PlayReplay", out var playReplay)) config.PlayReplay = playReplay.Trim();
                 config.TestDesyncAtTick = GetInt(values, "TestDesyncAtTick", 0);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
                 config.TestRejoinAtTick = GetInt(values, "TestRejoinAtTick", 0);
