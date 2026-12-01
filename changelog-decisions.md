@@ -12,6 +12,7 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| Claude | Change | **Own fog of war in versus** (Settlements/VersusFog.cs), display only: the local settlement's own watched/explored layers (rebuilt every 8 frames from its own watchers with the game's rule) feed the minimap fog and shadow (also the world overlay), minimap dots, zombie fading, life meters, selection, mouse and building cursor; the other settlements' vision lights are not drawn and their units are hidden outside the own vision (also on the minimap). The simulation keeps the union (zombies waking up, building on explored cells). Co-op shares the fog. Tested: each player's minimap shows only the own corner; identical. | User's decision. |
 | user | Decision | **Sending resources to allies:** allowed when you own a market; buttons in the market's menu per resource (100 per click, Shift 500), **10% is lost** on the way. | |
 | user | Decision | **Fog of war:** shared in co-op, own per settlement in versus. | |
 | user | Decision | **Building colours:** many vanilla buildings have green parts; change those to the settlement colour and leave the other colours as they are. | |

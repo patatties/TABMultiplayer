@@ -57,7 +57,7 @@ namespace TABMultiplayer.Settlements
             {
                 if (!Settlements.Active || !__result.HasValue || __instance._Team != ZXTeamType.Player) return;
                 int s = Settlements.OwnerOf(__instance);
-                if (s > 0) __result = MapColor(s);
+                if (s > 0) __result = VersusFog.HideOnMinimap(__instance) ? (Color?)null : MapColor(s);
             }
         }
 
@@ -108,6 +108,7 @@ namespace TABMultiplayer.Settlements
                 CSelectable selectable = e.get_CSelectable();
                 if (selectable?._OSelector != null) selectable._OSelector.ColorHue = MapColor(s); // made before the owner was known
                 UpdateChevron(e, o);
+                VersusFog.UpdateForeign(e, o);
             }
             foreach (ulong gone in Applied.Keys.Where(id => !seen.Contains(id)).ToList()) Applied.Remove(gone);
             foreach (ulong gone in Chevrons.Keys.Where(id => !seen.Contains(id)).ToList()) RemoveChevron(gone);
