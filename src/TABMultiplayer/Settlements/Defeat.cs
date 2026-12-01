@@ -55,6 +55,15 @@ namespace TABMultiplayer.Settlements
         /// <summary>Test (TestDestroySettlement2AtTick): destroy settlement 2's Command Center at that tick (logic thread, every PC).</summary>
         public static void OnTickEnd(long tick)
         {
+            int veteransAt = Determinism.DeterminismTest.CurrentConfig?.TestVeteransAtTick ?? 0;
+            if (Settlements.Active && veteransAt > 0 && tick == veteransAt)
+            {
+                // Test (TestVeteransAtTick): every player unit that can be a veteran becomes one (chevrons on screen).
+                int n = 0;
+                foreach (DXEntity e in DXGame.Current.EntitiesOfType(typeof(Human)).OrderBy(x => x.ID).ToList())
+                    if (e is Human h && !h.Disposed && h._Team == ZXTeamType.Player && h.CanBeVeteran && !h.IsVeteran) { h.IsVeteran = true; n++; }
+                Log.Info("Settlements: test made " + n + " veteran(s) at tick " + tick);
+            }
             int at = Determinism.DeterminismTest.CurrentConfig?.TestDestroySettlement2AtTick ?? 0;
             if (!Settlements.Active || at <= 0 || tick != at) return;
             foreach (DXEntity e in DXGame.Current.EntitiesOfType(typeof(CommandCenter)).ToList())

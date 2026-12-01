@@ -137,6 +137,9 @@ namespace TABMultiplayer
         /// <summary>Test only: settlement 2's Command Center is destroyed at this tick (0 = never).</summary>
         public int TestDestroySettlement2AtTick { get; private set; }
 
+        /// <summary>Test only: at this tick every player unit that can be a veteran becomes one (0 = never).</summary>
+        public int TestVeteransAtTick { get; private set; }
+
         /// <summary>Test only: research done at the start for settlement 2 only, e.g. "TechFarms" (command type names, comma separated).</summary>
         public string TestResearchSettlement2 { get; private set; } = "";
 
@@ -365,6 +368,7 @@ RestoreSaveOnStart =
                 config.TestSelectAnyInstance2 = GetBool(values, "TestSelectAnyInstance2", false);
                 config.TestRich = GetBool(values, "TestRich", false);
                 config.TestDestroySettlement2AtTick = GetInt(values, "TestDestroySettlement2AtTick", 0);
+                config.TestVeteransAtTick = GetInt(values, "TestVeteransAtTick", 0);
                 if (values.TryGetValue("TestResearchSettlement2", out var trs)) config.TestResearchSettlement2 = trs.Trim();
                 if (values.TryGetValue("AutoSessionSettlements", out var ast)) config.AutoSessionSettlements = ast.Trim();
                 if (values.TryGetValue("TraceEntity", out var te) && ulong.TryParse(te, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong teId))

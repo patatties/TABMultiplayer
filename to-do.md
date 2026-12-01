@@ -47,7 +47,7 @@ Settlements are switched on with the ini `Settlements = true` (host) until phase
 - [ ] Swarms all head for the first standing Command Center (the game's own choice). Spread them over the settlements, deterministically (phase D, with waves scaling to the number of players).
 - [ ] Alerts ("Our units are being attacked!") come for every settlement's units; make them per settlement (also in phase E).
 - [ ] A fallen settlement's players can only watch; a real spectator mode (free camera over the whole map, see everyone) comes with phase E.
-- [ ] **C7:** colours per settlement, **never red** (zombies): units, buildings, minimap, selection circles. Every player keeps an own colour for chat and pings. **Veteran chevron** floating above veteran units, as in C&C Generals; veterans keep the settlement colour, no yellow veteran skin (user).
+- [ ] Settlement colours in a real game: is the tint on units and buildings strong enough (or too strong)? Is the veteran chevron the right size? Chat and pings still use the player's own colour? (user's eyes)
 - [ ] **C8:** mayor choice per settlement; in a shared settlement the players vote. Mayor bonuses change shared unit params (hardest part).
 - [ ] **C9: much bigger maps** for several settlements (user). Generator maximum is 512 cells; check load time, frame rate and sync.
 - [ ] Sending resources to allies (gifting). User's decision.

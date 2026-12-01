@@ -72,6 +72,7 @@ namespace TABMultiplayer.Settlements
             _loadedSidecar = null;
             Economy.Reset();
             Defeat.Reset();
+            Colors.Reset();
             _cameraDone = false;
             _assignLogs = 0;
             Count = 0;
