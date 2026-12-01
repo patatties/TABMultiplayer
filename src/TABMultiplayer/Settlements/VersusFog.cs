@@ -30,7 +30,10 @@ namespace TABMultiplayer.Settlements
         private static SysMiniMapUpdater _owner;
         private static int _frame;
 
-        public static bool Active => VersusRules.On && OwnSettlement > 0 && SysMiniMapUpdater.Current != null && SysMiniMapUpdater.Current.FogEnabled;
+        public static bool Active => (VersusRules.On || Spectating) && OwnSettlement > 0 && SysMiniMapUpdater.Current != null && SysMiniMapUpdater.Current.FogEnabled;
+
+        /// <summary>Spectator (phase E): the own settlement has fallen; the whole map and everyone are visible.</summary>
+        public static bool Spectating => Settlements.Active && Defeat.HasFallen(OwnSettlement);
 
         private static int OwnSettlement => Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
 
@@ -63,9 +66,10 @@ namespace TABMultiplayer.Settlements
             if (!Ready(mm)) return;
             int own = OwnSettlement;
             int[] work = _work;
-            bool full = ZXLevelState.get_Current()?.ShowFullMap == true;
+            bool full = ZXLevelState.get_Current()?.ShowFullMap == true || Spectating;
             int fill = full ? 0 : SysMiniMapUpdater._ColorShadow;
             for (int i = 0; i < work.Length; i++) work[i] = fill;
+            if (Spectating) for (int i = 0; i < _fog.Length; i++) _fog[i] = 0;
             if (!full)
             {
                 foreach (CMapWatcher w in DXGame.Current.ComponentsOfType<CMapWatcher>())
@@ -205,7 +209,7 @@ namespace TABMultiplayer.Settlements
             [HarmonyPostfix]
             private static void Postfix(CMapWatcher __instance)
             {
-                if (Active && __instance._OLight != null && Foreign(__instance.Entity)) __instance._OLight.Visible = false;
+                if (Active && !Spectating && __instance._OLight != null && Foreign(__instance.Entity)) __instance._OLight.Visible = false;
             }
         }
 
@@ -215,7 +219,7 @@ namespace TABMultiplayer.Settlements
             [HarmonyPostfix]
             private static void Postfix(CMapWatcher __instance)
             {
-                if (Active && __instance._OLight != null && Foreign(__instance.Entity)) __instance._OLight.SkipRenderingInNextFrame = true;
+                if (Active && !Spectating && __instance._OLight != null && Foreign(__instance.Entity)) __instance._OLight.SkipRenderingInNextFrame = true;
             }
         }
 
@@ -225,13 +229,13 @@ namespace TABMultiplayer.Settlements
         public static void UpdateForeign(ZXEntity e, DXObject o)
         {
             if (!Active || !(e is Unit) || !Foreign(e)) return;
-            bool seen = IsCellWatched(SysMiniMapUpdater.Current, e.CellX, e.CellY);
+            bool seen = Spectating || IsCellWatched(SysMiniMapUpdater.Current, e.CellX, e.CellY);
             if (!seen && Hidden.Add(e.ID)) o.Opacity = 0f;
             else if (seen && Hidden.Remove(e.ID)) o.Opacity = 1f;
         }
 
         /// <summary>Minimap: another settlement's unit only where the own settlement sees it.</summary>
         public static bool HideOnMinimap(ZXEntity e) =>
-            Active && e is Unit && Foreign(e) && !IsCellWatched(SysMiniMapUpdater.Current, e.CellX, e.CellY);
+            Active && !Spectating && e is Unit && Foreign(e) && !IsCellWatched(SysMiniMapUpdater.Current, e.CellX, e.CellY);
     }
 }

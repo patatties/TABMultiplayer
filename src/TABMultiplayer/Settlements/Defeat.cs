@@ -159,7 +159,7 @@ namespace TABMultiplayer.Settlements
                         Log.Info("Settlements: settlement " + s + Members(s) + " has fallen at tick " + Determinism.DeterministicClock.Ticks
                                  + "; standing: " + string.Join(",", standing.OrderBy(x => x)));
                         string text = s == own
-                            ? "Your settlement has fallen. You can watch the others play on."
+                            ? "Your settlement has fallen. You can watch the others play on: the whole map is visible now."
                             : "Settlement " + s + Members(s) + " has fallen.";
                         try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, Color.OrangeRed, 12000); }
                         catch (Exception ex) { Log.Error("Settlements: could not show the fall message", ex); }

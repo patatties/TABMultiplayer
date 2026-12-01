@@ -51,7 +51,6 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 - [ ] **Big maps at full zombie density: check in a real game** (one window per PC). Built 2026-12-01: zombies on all cores (deterministic), parallel clock step, recorder checksum and physics positions, drawing next to the logic. Measured with one window, map 512: 100% zombies 28 ticks/s at ~10 frames/s, default density 30 ticks/s at ~58 frames/s. Left at 100%: a drawn frame costs ~50 ms (clock step ~8, logic ~14, physics ~9, drawing ~12). Research and numbers: [docs/parallel-zombies.md](docs/parallel-zombies.md).
 - [ ] Equal start in a real game: do the topped-up resource patches (3x3 blocks of stone, iron, gold, trees) look acceptable? Gold near the first Command Center is often scarce on its own (the game keeps minerals away from it).
 - [ ] Versus in a real game: the own fog of war (built 2026-12-01: minimap, world overlay, enemy units hidden outside the own vision); check that area damage (Thanatos, Lucifer, grenades) hurts the other settlement and never the own one (built 2026-12-01, not seen yet); do the corner starts feel right?
-- [ ] A fallen settlement's players can only watch; a real spectator mode (free camera over the whole map, see everyone) comes with phase E.
 - [ ] **Unit colours, later (user, 2026-12-01):** blue and green troops are still hard to tell apart. The game's shader only changes the hue and keeps brightness, so blue comes out dark; a brightness boost made blue look pale/ghostly. Ideas: other hues, a coloured ring or banner, boost only the replaced pixels. Screenshot helper: `TestGatherAtTick=150;TestStartDistance=30`.
 - [ ] Energy grids per settlement in a real game: the overlay while placing a building shows only the own grid; check it looks right.
 - [ ] Settlement colours (user's eyes): units change their accent colour (Rangers' hoods, Soldiers' vests); buildings change their green parts (hue ~90-150 degrees, e.g. the warehouse roof) to the settlement colour, other colours stay (built 2026-12-01; screenshot helper `TestColorAllSettlement=1` on alphabeta12). Is the veteran chevron the right size?
@@ -75,7 +74,6 @@ User's wishes (2026-12-01, afternoon), most urgent first:
 - [ ] Chat: team channel (now one channel for all players; teams only matter in versus).
 
 - [ ] Replays: save the recorded input as a replay file.
-- [ ] Spectator mode, also for eliminated players.
 - [ ] Host migration when the host leaves (complex, later).
 
 ## Housekeeping
