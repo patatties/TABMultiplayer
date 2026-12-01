@@ -1,0 +1,335 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using DXVision;
+using HarmonyLib;
+using TABMultiplayer.Determinism;
+using ZX;
+using ZX.Entities;
+
+namespace TABMultiplayer.Settlements
+{
+    /// <summary>
+    /// Phase C: several settlements on one map (docs/phase-c-settlements.md). Every settlement keeps Team = Player, so
+    /// the engine's many Player checks keep working; the mod keeps the owner per entity in its own table:
+    ///  - an entity made while the simulation works for a settlement (a player's order, or an entity's own update such
+    ///    as a barracks training a unit) belongs to that settlement;
+    ///  - any other Player entity (the level's own, events) belongs to the settlement whose start is nearest, decided
+    ///    at the next frame start (between two ticks, the same moment on every PC).
+    /// The table goes into the lockstep state hash and into a sidecar file next to the save (".zxsettle").
+    /// Off (Count = 0) unless the host's lobby started the game with two or more settlements.
+    /// </summary>
+    internal static class Settlements
+    {
+        public const string SidecarExtension = ".zxsettle";
+
+        /// <summary>Number of settlements in this game; 0 = off (one shared colony, as before phase C).</summary>
+        public static int Count { get; private set; }
+        public static bool Active => Count > 1;
+
+        /// <summary>Settlement number (1..Count) per player number.</summary>
+        private static readonly Dictionary<int, int> PlayerToSettlement = new Dictionary<int, int>();
+
+        /// <summary>Where each settlement started (its first Command Center), index = settlement - 1.</summary>
+        public static readonly List<Point> StartCells = new List<Point>();
+
+        private static readonly Dictionary<ulong, int> Owner = new Dictionary<ulong, int>();
+        private static readonly List<DXEntity> Pending = new List<DXEntity>();
+        private static readonly object Gate = new object();
+
+        /// <summary>The settlement the simulation works for on this thread (0 = none).</summary>
+        [ThreadStatic] private static int _context;
+
+        public static int Context => _context;
+
+        /// <summary>Set the current settlement; returns the previous one (restore it with Swap again).</summary>
+        public static int Swap(int settlement)
+        {
+            int previous = _context;
+            _context = settlement;
+            return previous;
+        }
+
+        /// <summary>
+        /// Start of a session game: "1,1,2" = the settlement of each player in <paramref name="players"/> (same order).
+        /// Empty, or everyone in one settlement = off.
+        /// </summary>
+        public static void Configure(List<int> players, string spec)
+        {
+            lock (Gate)
+            {
+                Owner.Clear();
+                Pending.Clear();
+            }
+            PlayerToSettlement.Clear();
+            StartCells.Clear();
+            _loadedSidecar = null;
+            _cameraDone = false;
+            _assignLogs = 0;
+            Count = 0;
+            if (string.IsNullOrEmpty(spec) || players == null) return;
+            string[] f = spec.Split(',');
+            for (int i = 0; i < players.Count && i < f.Length; i++)
+                if (int.TryParse(f[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out int s) && s > 0) PlayerToSettlement[players[i]] = s;
+            int count = PlayerToSettlement.Count == 0 ? 0 : PlayerToSettlement.Values.Max();
+            Count = count > 1 ? count : 0;
+            if (Count > 0)
+                Log.Info("Settlements: " + Count + " settlements: " + string.Join(", ", PlayerToSettlement.OrderBy(p => p.Key).Select(p => "player " + p.Key + " -> " + p.Value)));
+            else
+                PlayerToSettlement.Clear();
+        }
+
+        /// <summary>
+        /// Host: the lobby's settlement numbers of the players, renumbered 1..N in order of the lowest slot
+        /// (e.g. slots with settlement 3,3,1 -> "1,1,2"). Empty when everyone is in one settlement.
+        /// </summary>
+        public static string SpecFromLobby(List<int> players, Func<int, int> settlementOfPlayer)
+        {
+            var renumber = new Dictionary<int, int>();
+            var result = new List<int>();
+            foreach (int p in players.OrderBy(p => p))
+            {
+                int s = settlementOfPlayer(p);
+                if (!renumber.ContainsKey(s)) renumber[s] = renumber.Count + 1;
+            }
+            foreach (int p in players) result.Add(renumber[settlementOfPlayer(p)]);
+            return renumber.Count > 1 ? string.Join(",", result) : "";
+        }
+
+        public static int SettlementOfPlayer(int player) =>
+            Active && PlayerToSettlement.TryGetValue(player, out int s) ? s : 0;
+
+        public static int OwnerOf(DXEntity e)
+        {
+            if (!Active || e == null) return 0;
+            lock (Gate) return Owner.TryGetValue(e.ID, out int s) ? s : 0;
+        }
+
+        /// <summary>Entities per settlement (for logs and tests).</summary>
+        public static string Summary()
+        {
+            lock (Gate)
+                return string.Join(" ", Enumerable.Range(1, Count).Select(s => "s" + s + "=" + Owner.Values.Count(v => v == s)));
+        }
+
+        // ---------------- assignment ----------------
+
+        private static void OnEntityAdded(DXEntity entity)
+        {
+            if (!Active || !(entity is ZXEntity)) return;
+            lock (Gate)
+            {
+                if (Owner.ContainsKey(entity.ID)) return; // from the save's sidecar
+                if (_context > 0)
+                {
+                    Owner[entity.ID] = _context;
+                    LogAssignment(entity, _context, "made for it");
+                }
+                else Pending.Add(entity);
+            }
+        }
+
+        private static int _assignLogs;
+
+        private static void LogAssignment(DXEntity e, int settlement, string how)
+        {
+            if (++_assignLogs > 80) return;
+            Log.Info("Settlements: " + (e.Template?.Name ?? e.GetType().Name) + " #" + e.ID + " at " + e.Cell + " -> settlement " + settlement + " (" + how + ")");
+        }
+
+        /// <summary>
+        /// Frame start, before the inputs of the boundary run: the previous tick has finished, and the next one has not
+        /// started, on every PC (an extra catch-up tick is a whole frame too). Player entities made without a settlement
+        /// go to the settlement with the nearest start.
+        /// </summary>
+        public static void ProcessPending()
+        {
+            if (!Active) return;
+            if (!_cameraDone) CameraToOwnStart();
+            List<DXEntity> pending;
+            lock (Gate)
+            {
+                if (Pending.Count == 0) return;
+                pending = Pending.OrderBy(e => e.ID).ToList();
+                Pending.Clear();
+            }
+            foreach (DXEntity e in pending)
+            {
+                if (e.Disposed || !(e is ZXEntity z) || z.Team != ZXTeamType.Player) continue;
+                int s = NearestStart(e.Cell);
+                if (s == 0) continue;
+                bool added = false;
+                lock (Gate) if (!Owner.ContainsKey(e.ID)) { Owner[e.ID] = s; added = true; }
+                if (added) LogAssignment(e, s, "nearest start");
+            }
+        }
+
+        private static bool _cameraDone;
+
+        /// <summary>The game starts every camera at the first Command Center; a player of another settlement starts at its own (view only).</summary>
+        private static void CameraToOwnStart()
+        {
+            _cameraDone = true;
+            try
+            {
+                int own = SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+                if (own < 2 || own > StartCells.Count) return;
+                ZXSystem_GameLevel.get_Current()?.CenterCameraAtCell(StartCells[own - 1], 30);
+                Log.Info("Settlements: camera to settlement " + own + "'s start " + StartCells[own - 1]);
+            }
+            catch (Exception ex) { Log.Error("Settlements: camera to the own start failed", ex); }
+        }
+
+        private static int NearestStart(Point cell)
+        {
+            int best = 0;
+            long bestD = long.MaxValue;
+            for (int i = 0; i < StartCells.Count; i++)
+            {
+                long dx = cell.X - StartCells[i].X, dy = cell.Y - StartCells[i].Y;
+                long d = dx * dx + dy * dy;
+                if (d < bestD) { bestD = d; best = i + 1; }
+            }
+            return best;
+        }
+
+        /// <summary>The generator placed settlement <paramref name="settlement"/>'s Command Center here.</summary>
+        public static void SetStart(int settlement, Point cell)
+        {
+            while (StartCells.Count < settlement) StartCells.Add(Point.Empty);
+            StartCells[settlement - 1] = cell;
+        }
+
+        // ---------------- sidecar file ----------------
+
+        private static string _loadingSave;
+        private static string _loadedSidecar;
+
+        public static string SidecarPath(string savePath) => Path.ChangeExtension(savePath, null) + SidecarExtension;
+
+        private static void WriteSidecar(string savePath)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("TABMultiplayer settlements 1");
+            sb.AppendLine("count " + Count);
+            for (int i = 0; i < StartCells.Count; i++) sb.AppendLine("start " + (i + 1) + " " + StartCells[i].X + " " + StartCells[i].Y);
+            lock (Gate)
+                foreach (var kv in Owner.OrderBy(k => k.Key)) sb.Append("own ").Append(kv.Key.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(kv.Value).AppendLine();
+            File.WriteAllText(SidecarPath(savePath), sb.ToString());
+        }
+
+        private static void ReadSidecar(string path)
+        {
+            int owners = 0;
+            foreach (string line in File.ReadAllLines(path))
+            {
+                string[] f = line.Split(' ');
+                if (f[0] == "start" && f.Length == 4)
+                    SetStart(int.Parse(f[1], CultureInfo.InvariantCulture), new Point(int.Parse(f[2], CultureInfo.InvariantCulture), int.Parse(f[3], CultureInfo.InvariantCulture)));
+                else if (f[0] == "own" && f.Length == 3)
+                {
+                    lock (Gate) Owner[ulong.Parse(f[1], CultureInfo.InvariantCulture)] = int.Parse(f[2], CultureInfo.InvariantCulture);
+                    owners++;
+                }
+            }
+            _loadedSidecar = path;
+            Log.Info("Settlements: read " + owners + " owners and " + StartCells.Count + " starts from " + path);
+        }
+
+        [HarmonyPatch(typeof(ZXGame), nameof(ZXGame.SaveGame))]
+        private static class SavePatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(string name)
+            {
+                if (!Active || string.IsNullOrEmpty(name)) return;
+                try
+                {
+                    string file = DXHelper_Path.FixFileName(name) ?? "Game";
+                    string path = Path.IsPathRooted(file) ? file : Path.Combine(ZXGame.get_SaveGameFolder(), file);
+                    WriteSidecar(path);
+                    Log.Info("Settlements: owners saved next to " + path);
+                }
+                catch (Exception ex) { Log.Error("Settlements: could not write the sidecar file", ex); }
+            }
+        }
+
+        [HarmonyPatch(typeof(ZXGame), nameof(ZXGame.LoadGameSaved))]
+        private static class LoadSavedPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(string name) => _loadingSave = name;
+        }
+
+        /// <summary>Before LoadLevel adds the level's entities: owners from the save's sidecar file, if it has one.</summary>
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.LoadLevel))]
+        private static class LoadLevelPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix()
+            {
+                string save = _loadingSave;
+                _loadingSave = null;
+                if (!Active || ZXGame.get_Current()?.LoadingSaveGame != true || string.IsNullOrEmpty(save)) return;
+                try
+                {
+                    string path = SidecarPath(Path.IsPathRooted(save) ? save : Path.Combine(ZXGame.get_SaveGameFolder(), save));
+                    if (File.Exists(path)) ReadSidecar(path);
+                    else Log.Info("Settlements: no sidecar file " + path + "; owners follow the nearest start");
+                }
+                catch (Exception ex) { Log.Error("Settlements: could not read the sidecar file", ex); }
+            }
+        }
+
+        // ---------------- context ----------------
+
+        [HarmonyPatch(typeof(DXGame), "AddEntityToList")]
+        private static class AddEntityPatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(DXEntity entity)
+            {
+                try { OnEntityAdded(entity); }
+                catch (Exception ex) { Log.Error("Settlements: owner of a new entity", ex); }
+            }
+        }
+
+        /// <summary>An entity's own update (production, training, building) works for its settlement.</summary>
+        [HarmonyPatch(typeof(DXGame), "UpdateEntityIsolated")]
+        private static class UpdateEntityPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(DXEntity entity, out int __state)
+            {
+                __state = _context;
+                if (Active) _context = OwnerOf(entity);
+            }
+
+            [HarmonyFinalizer]
+            private static void Finalizer(int __state) => _context = __state;
+        }
+
+        /// <summary>Work queued for the next frame start (e.g. a Build order adds its building there) keeps its settlement.</summary>
+        [HarmonyPatch(typeof(DXGame), nameof(DXGame.InvokeOnStartFrame))]
+        private static class InvokeOnStartFramePatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(ref Action a)
+            {
+                int settlement = _context;
+                if (!Active || settlement == 0 || a == null) return;
+                Action inner = a;
+                a = () =>
+                {
+                    int previous = Swap(settlement);
+                    try { inner(); }
+                    finally { Swap(previous); }
+                };
+            }
+        }
+    }
+}

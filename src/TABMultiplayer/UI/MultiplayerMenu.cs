@@ -62,7 +62,7 @@ namespace TABMultiplayer.UI
         private static SteamNet.LobbyKind _steamKind = SteamNet.LobbyKind.FriendsOnly;
 
         // Lobby
-        private static DXTextObject _lobbyTitle, _lobbyStatus, _saveText, _mapDetails;
+        private static DXTextObject _lobbyTitle, _lobbyStatus, _saveText, _mapDetails, _teamHeader;
         private static readonly DXTextObject[] _slotName = new DXTextObject[4], _slotReady = new DXTextObject[4];
         private static readonly ZXButtonScreen[] _slotColor = new ZXButtonScreen[4], _slotTeam = new ZXButtonScreen[4], _slotAction = new ZXButtonScreen[4];
         private static DXListView _saves;
@@ -406,7 +406,7 @@ namespace TABMultiplayer.UI
             Label(c, cNum, y, w * 0.05f, "#");
             Label(c, cName, y, w * 0.34f, "Player");
             Label(c, cColor, y, w * 0.15f, "Colour");
-            Label(c, cTeam, y, w * 0.13f, "Team");
+            _teamHeader = Label(c, cTeam, y, w * 0.13f, "Settlement");
             Label(c, cReady, y, w * 0.11f, "Ready");
             y += U * 26f;
             for (int i = 0; i < 4; i++)
@@ -533,7 +533,8 @@ namespace TABMultiplayer.UI
             else if (Session.Current == Session.Phase.Lobby && Session.LocalPlayer >= 1) Session.SetReady(!Session.Slots[Session.LocalPlayer - 1].Ready);
         }
 
-        private static readonly Color[] SlotColors = { Color.FromArgb(255, 90, 80), Color.FromArgb(90, 150, 255), Color.FromArgb(110, 220, 110), Color.FromArgb(240, 220, 80) };
+        // Blue, Green, Yellow, Purple (Session.ColorNames); never red, that is the zombies.
+        private static readonly Color[] SlotColors = { Color.FromArgb(90, 150, 255), Color.FromArgb(110, 220, 110), Color.FromArgb(240, 220, 80), Color.FromArgb(190, 120, 255) };
 
         // ================= test hook =================
 
@@ -638,6 +639,7 @@ namespace TABMultiplayer.UI
                 _lobbyTitle.Text = !inLobby ? "Not in a lobby: find or host a game first."
                     : Session.IsHost ? "Your lobby (port " + Session.TcpPort + (Session.HasPassword ? ", password" : "") + ", build " + BuildInfo.Id + ")"
                     : "Lobby of " + Session.Slots[0].Name + " (you are player " + Session.LocalPlayer + ")";
+                _teamHeader.Visible = Session.SettlementsOn;
                 for (int i = 0; i < 4; i++)
                 {
                     Session.Slot s = Session.Slots[i];
@@ -645,9 +647,9 @@ namespace TABMultiplayer.UI
                     _slotName[i].Text = !inLobby ? "" : s.Taken ? s.Name + (me ? " (you)" : "") + (s.Player == 1 ? " [host]" : "") : s.Open ? "(open)" : "(closed)";
                     _slotName[i].ColorHue = s.Taken ? SlotColors[s.Color % SlotColors.Length] : Color.Gray;
                     _slotColor[i].Visible = inLobby && s.Taken;
-                    _slotTeam[i].Visible = inLobby && s.Taken;
+                    _slotTeam[i].Visible = inLobby && s.Taken && Session.SettlementsOn; // phase C: same number = shared settlement
                     SetText(_slotColor[i], Session.ColorNames[s.Color % Session.ColorNames.Length] + (me ? " >" : ""));
-                    SetText(_slotTeam[i], "Team " + s.Team + (me ? " >" : ""));
+                    SetText(_slotTeam[i], "No. " + s.Team + (me ? " >" : ""));
                     _slotReady[i].Text = inLobby && s.Taken ? (s.Player == 1 ? "host" : s.Ready ? "ready" : "not ready") : "";
                     _slotReady[i].ColorHue = s.Ready ? Color.LightGreen : Color.Salmon;
                     bool hostAction = inLobby && Session.IsHost && s.Player != 1;

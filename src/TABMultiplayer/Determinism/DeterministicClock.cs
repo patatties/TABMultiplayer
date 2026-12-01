@@ -334,6 +334,7 @@ namespace TABMultiplayer.Determinism
                 if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || DXGame.LastGameTimeIAUpdate == 0.0) return;
                 try
                 {
+                    Settlements.Settlements.ProcessPending(); // between two ticks, before this boundary's orders
                     if (InputCapture.HasPendingReplay) InputCapture.RunReplay();
                     if (Net.Lockstep.Active) Net.Lockstep.ApplyAtFrameStart();
                 }

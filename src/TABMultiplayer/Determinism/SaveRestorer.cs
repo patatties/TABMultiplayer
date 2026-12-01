@@ -47,6 +47,12 @@ namespace TABMultiplayer.Determinism
                     Directory.CreateDirectory(InstanceSavesFolder);
                     File.Copy(Path.Combine(pinned, name + ext), Path.Combine(InstanceSavesFolder, name + ext), overwrite: true);
                 }
+                // Phase C: a settlement game's owners (optional); never keep a stale one from an earlier run.
+                string sidecar = Path.Combine(InstanceSavesFolder, name + Settlements.Settlements.SidecarExtension);
+                if (File.Exists(Path.Combine(pinned, name + Settlements.Settlements.SidecarExtension)))
+                    File.Copy(Path.Combine(pinned, name + Settlements.Settlements.SidecarExtension), sidecar, overwrite: true);
+                else if (File.Exists(sidecar))
+                    File.Delete(sidecar);
                 Log.Info("Restored savegame '" + name + "' into " + InstanceSavesFolder);
             }
             catch (Exception ex)

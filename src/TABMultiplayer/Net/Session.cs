@@ -31,8 +31,9 @@ namespace TABMultiplayer.Net
     ///   S.CHAT|text                            client -> host;  S.CHAT|player|text  host -> all
     ///   S.KICK|reason                          host -> client
     ///   S.SAVE|name|ext|index|count|base64     host -> client (the save game, in chunks)
-    ///   S.START|gameId|save|players            host -> all: load the save now; players = "1,2,3"
-    ///   S.START|gameId|NEW:theme,duration,infected,seed,name|players   host -> all: build this new map now
+    ///   S.START|gameId|save|players|settlements            host -> all: load the save now; players = "1,2,3"
+    ///   S.START|gameId|NEW:theme,duration,infected,seed,name|players|settlements   host -> all: build this new map now
+    ///     settlements = each player's settlement ("1,1,2", same order as players) or "" for one shared colony
     /// All state changes run on the main thread (network threads queue them), so the UI reads it without locks.
     /// </summary>
     internal static class Session
@@ -43,7 +44,8 @@ namespace TABMultiplayer.Net
         private const int ChunkBytes = 256 * 1024;
         public const string SessionSaveFolderName = "TABMultiplayer-session";
 
-        public static readonly string[] ColorNames = { "Red", "Blue", "Green", "Yellow" };
+        // Never red: that is the zombies (user, 2026-12-01).
+        public static readonly string[] ColorNames = { "Blue", "Green", "Yellow", "Purple" };
 
         public enum Phase { Idle, Connecting, Lobby, Starting, InGame }
 
@@ -68,6 +70,8 @@ namespace TABMultiplayer.Net
         public static string SaveName { get; private set; } = "";
         /// <summary>Mode "newmap": the host's map choice (theme, duration, infected); seed and name are added at the start.</summary>
         public static NewMapGame.Settings MapSettings { get; private set; } = new NewMapGame.Settings();
+        /// <summary>Phase C: the host offers settlements (ini Settlements); the slot's Team is then its settlement number.</summary>
+        public static bool SettlementsOn { get; private set; }
         public static string Status { get; private set; } = "";
         public static readonly Slot[] Slots = Enumerable.Range(1, MaxPlayers).Select(n => new Slot { Player = n, Color = n - 1, Team = n }).ToArray();
         public static readonly List<string> ChatLines = new List<string>();
@@ -159,6 +163,7 @@ namespace TABMultiplayer.Net
             LocalPlayer = 1;
             TcpPort = port;
             _passwordHash = HashPassword(password);
+            try { SettlementsOn = Config.Load(ModEntry.Mod.ModPath).Settlements; } catch { SettlementsOn = false; }
             LanDiscovery.StartResponder(bindAll);
             foreach (Slot s in Slots) { s.Taken = false; s.Open = true; s.Ready = false; s.Name = ""; s.Color = s.Player - 1; s.Team = s.Player; }
             Slots[0].Taken = true;
@@ -290,21 +295,23 @@ namespace TABMultiplayer.Net
             if (why != null) { Notify(why); return false; }
             Current = Phase.Starting;
             List<int> players = Slots.Where(s => s.Taken).Select(s => s.Player).ToList();
+            string settlements = SettlementSpec(players);
             if (Mode == "newmap")
             {
                 // Nothing to send but the settings: every player builds the same map from the same seed.
                 NewMapGame.Settings map = NewMapGame.ForStart(MapSettings);
                 string what = "NEW:" + map.Serialize(true);
                 int id = (Environment.TickCount & 0x7fffffff) | 1;
-                foreach (int player in players.Where(n => n != 1)) Send(player, "S.START|" + id + "|" + what + "|" + string.Join(",", players));
-                BeginGame(id, what, players);
+                foreach (int player in players.Where(n => n != 1)) Send(player, "S.START|" + id + "|" + what + "|" + string.Join(",", players) + "|" + settlements);
+                BeginGame(id, what, players, settlements);
                 return true;
             }
             string folder = ZXGame.get_SaveGameFolder();
             var files = new List<(string Ext, byte[] Data)>();
-            foreach (string ext in new[] { ".zxsav", ".zxcheck" })
+            foreach (string ext in new[] { ".zxsav", ".zxcheck", Settlements.Settlements.SidecarExtension })
             {
                 string path = Path.Combine(folder, SaveName + ext);
+                if (ext == Settlements.Settlements.SidecarExtension && !File.Exists(path)) continue; // only saves of settlement games have one
                 if (!File.Exists(path))
                 {
                     Current = Phase.Lobby;
@@ -327,10 +334,28 @@ namespace TABMultiplayer.Net
             }
             int gameId = (Environment.TickCount & 0x7fffffff) | 1;
             string playerList = string.Join(",", players);
-            foreach (int player in players.Where(n => n != 1)) Send(player, "S.START|" + gameId + "|" + SaveName + "|" + playerList);
+            foreach (int player in players.Where(n => n != 1)) Send(player, "S.START|" + gameId + "|" + SaveName + "|" + playerList + "|" + settlements);
             Log.Info("Session: sent '" + SaveName + "' (" + files.Sum(f => f.Data.Length) + " bytes) to " + (players.Count - 1) + " client(s)");
-            BeginGame(gameId, SaveName, players);
+            BeginGame(gameId, SaveName, players, settlements);
             return true;
+        }
+
+        /// <summary>
+        /// Host: the settlement of each player ("1,1,2", players' order), or "" for one shared colony. The lobby's
+        /// settlement column; an unattended test host uses its ini AutoSessionSettlements instead.
+        /// </summary>
+        private static string SettlementSpec(List<int> players)
+        {
+            if (!SettlementsOn) return "";
+            int[] fromIni = null;
+            if (AutoSession.Enabled)
+            {
+                string ini = "";
+                try { ini = Config.Load(ModEntry.Mod.ModPath).AutoSessionSettlements; } catch { }
+                if (ini.Length > 0) fromIni = ini.Split(',').Select(x => ParseInt(x.Trim(), 1)).ToArray();
+            }
+            return Settlements.Settlements.SpecFromLobby(players,
+                p => fromIni != null && p - 1 < fromIni.Length ? fromIni[p - 1] : Slots[p - 1].Team);
         }
 
         // ================= client =================
@@ -463,7 +488,7 @@ namespace TABMultiplayer.Net
         private static void BroadcastLobby()
         {
             if (!IsHost) return;
-            Broadcast("S.LOBBY|" + Mode + ";" + SaveName + ";" + MapSettings.Serialize(false) + "|" + string.Join("|", Slots.Select(s => s.Encode())));
+            Broadcast("S.LOBBY|" + Mode + ";" + SaveName + ";" + MapSettings.Serialize(false) + ";" + (SettlementsOn ? "1" : "0") + "|" + string.Join("|", Slots.Select(s => s.Encode())));
             SteamNet.UpdateLobbyData();
         }
 
@@ -696,6 +721,7 @@ namespace TABMultiplayer.Net
                     Mode = ms[0];
                     SaveName = ms.Length > 1 ? ms[1] : "";
                     if (ms.Length > 2) MapSettings = NewMapGame.Settings.Parse(ms[2]);
+                    SettlementsOn = ms.Length > 3 && ms[3] == "1";
                     for (int i = 0; i < MaxPlayers && i + 2 < p.Length; i++)
                     {
                         string[] f = p[i + 2].Split(',');
@@ -713,7 +739,7 @@ namespace TABMultiplayer.Net
                 case "S.START": // S.START|gameId|save|players
                 {
                     var players = p[3].Split(',').Select(s => ParseInt(s, 0)).Where(n => n > 0).ToList();
-                    BeginGame(ParseInt(p[1], 1), p[2], players);
+                    BeginGame(ParseInt(p[1], 1), p[2], players, p.Length > 4 ? p[4] : "");
                     break;
                 }
             }
@@ -742,8 +768,9 @@ namespace TABMultiplayer.Net
             Log.Info("Session: received " + name + ext + " (" + bytes.Length + " bytes) into " + folder);
         }
 
-        private static void BeginGame(int gameId, string save, List<int> players)
+        private static void BeginGame(int gameId, string save, List<int> players, string settlements)
         {
+            Settlements.Settlements.Configure(players, settlements);
             _gameId = gameId;
             _gameStart = DateTime.Now;
             _gamePlayers = players;

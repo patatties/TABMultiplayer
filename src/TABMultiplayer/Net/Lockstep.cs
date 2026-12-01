@@ -772,7 +772,10 @@ namespace TABMultiplayer.Net
             DeterministicClock.InterpolateAllPositions(DXGame.Current);
             foreach (var item in list.OrderBy(x => x.Player).ThenBy(x => x.Seq))
             {
-                InputCapture.ApplyNetworkEvent(item.Event, item.Player == LocalPlayer);
+                // Phase C: what an order makes (a building, a queued unit) belongs to that player's settlement.
+                int previous = Settlements.Settlements.Swap(Settlements.Settlements.SettlementOfPlayer(item.Player));
+                try { InputCapture.ApplyNetworkEvent(item.Event, item.Player == LocalPlayer); }
+                finally { Settlements.Settlements.Swap(previous); }
             }
         }
 
@@ -901,7 +904,8 @@ namespace TABMultiplayer.Net
             }
             else if (tick % (HashInterval * 10) == 0)
             {
-                Log.Info("Lockstep: in sync with player " + player + " at tick " + tick);
+                Log.Info("Lockstep: in sync with player " + player + " at tick " + tick
+                         + (Settlements.Settlements.Active ? " (owners " + Settlements.Settlements.Summary() + ")" : ""));
             }
         }
 
@@ -940,10 +944,12 @@ namespace TABMultiplayer.Net
                     h = Mix(h, (uint)(commandable.get_Command()?.ID ?? -1));
                     h = Mix(h, (uint)(commandable.OrdersQueued?.Count ?? 0));
                 }
+                int owner = Settlements.Settlements.OwnerOf(e);
+                if (owner != 0) h = Mix(h, (uint)owner);
                 detail?.Rows.Add(e.ID + " " + (e.Template?.Name ?? e.GetType().Name) + " pos " + p.X.ToString("R", CultureInfo.InvariantCulture)
                                  + "," + p.Y.ToString("R", CultureInfo.InvariantCulture) + " angle " + e.Angle.ToString("R", CultureInfo.InvariantCulture)
                                  + " life " + life.Life + (commandable == null ? "" : " command " + (commandable.get_Command()?.GetType().Name ?? "-")
-                                 + " queue " + (commandable.OrdersQueued?.Count ?? 0)));
+                                 + " queue " + (commandable.OrdersQueued?.Count ?? 0)) + (owner != 0 ? " settlement " + owner : ""));
                 ulong z = h;
                 z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL;
                 z = (z ^ (z >> 27)) * 0x94d049bb133111ebUL;

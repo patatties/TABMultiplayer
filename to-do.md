@@ -42,8 +42,11 @@ User's decisions (2026-12-01): a player has an own settlement or shares one with
 
 Research and plan: [docs/phase-c-settlements.md](docs/phase-c-settlements.md) (steps C1–C9).
 
-- [ ] **C1:** owner table (entity ID -> settlement) + sidecar file next to the save (user OK) + state hash; lobby: settlement per slot (own, or join another player's); an extra Command Center per settlement at the start.
+Settlements are switched on with the ini `Settlements = true` (host) until phase C is playable; friends still play one shared colony.
+
 - [ ] **C2:** select and command only your own settlement's units.
+- [ ] Extra settlements get only what the generator puts near the first Command Center's surroundings by chance (no guaranteed stone/iron nearby). Balance the starts (phase D).
+- [ ] Lobby: the settlement button cycles 1–4 even with 2 players ("No. 3"); it is renumbered at the start. Maybe cycle only to the number of players.
 - [ ] An economy per settlement (resources, workers, energy, food), plus sending resources to allies (gifting). User's decision.
 - [ ] Research per settlement.
 - [ ] A Command Center per settlement: the map generator places one per settlement.

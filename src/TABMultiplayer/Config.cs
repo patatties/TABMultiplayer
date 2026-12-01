@@ -126,6 +126,15 @@ namespace TABMultiplayer
         public int TestBotEveryMs { get; private set; }
 
         /// <summary>
+        /// Phase C (in development): the host's lobby gives every player an own settlement (own Command Center), or a
+        /// shared one (same settlement number). Off = one shared colony for everyone, as before.
+        /// </summary>
+        public bool Settlements { get; private set; }
+
+        /// <summary>Test only (AutoSession host): settlement number per lobby slot, e.g. "1,2" or "1,1,2". Empty = own settlement each.</summary>
+        public string AutoSessionSettlements { get; private set; } = "";
+
+        /// <summary>
         /// The level load of a Steam session game: always deterministic, never paused by the recorder,
         /// no replay of recorded test input.
         /// </summary>
@@ -340,6 +349,8 @@ RestoreSaveOnStart =
                 config.CatchUp = GetBool(values, "CatchUp", true);
                 config.TestSlowFramesInstance2Ms = GetInt(values, "TestSlowFramesInstance2Ms", 0);
                 config.TestBotEveryMs = GetInt(values, "TestBotEveryMs", 0);
+                config.Settlements = GetBool(values, "Settlements", false);
+                if (values.TryGetValue("AutoSessionSettlements", out var ast)) config.AutoSessionSettlements = ast.Trim();
                 if (values.TryGetValue("TraceEntity", out var te) && ulong.TryParse(te, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong teId))
                     config.TraceEntity = teId;
                 config.HasSequenceStepsLeft = config.SequenceStepsDone(modPath) < config.SequenceSteps.Length;

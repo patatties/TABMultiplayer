@@ -10,7 +10,9 @@ param(
     [Parameter(Mandatory = $true)][string]$Steps,
     [Parameter(Mandatory = $true)][string]$OutDir,
     [string]$GameDir = $(if ($env:TAB_GAMEDIR) { $env:TAB_GAMEDIR } else { "F:\SteamLibrary\steamapps\common\They Are Billions" }),
-    [int]$MenuWaitSec = 35
+    [int]$MenuWaitSec = 35,
+    # Extra ini settings, e.g. "Settlements=true"
+    [string]$Extra = ""
 )
 $ErrorActionPreference = "Stop"
 $mod = Join-Path $GameDir "Mods\TABMultiplayer"
@@ -75,6 +77,7 @@ Copy-Item $ini $backup -Force
 try {
     $lines = [Collections.Generic.List[string]](Get-Content $backup)
     $set = [ordered]@{ AutoRun = ""; ModeSequence = ""; NetMode = "off"; AutoSession = "off"; SteamHost = ""; TestSaveFolder = "true" }
+    foreach ($pair in ($Extra -split ";" | Where-Object { $_.Trim() })) { $k, $v = $pair -split "=", 2; $set[$k.Trim()] = $v.Trim() }
     foreach ($key in $set.Keys) {
         $line = "$key = $($set[$key])"
         $i = $lines.FindIndex([Predicate[string]] { param($l) $l -match "^\s*$key\s*=" })

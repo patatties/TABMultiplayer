@@ -106,6 +106,7 @@ namespace TABMultiplayer.Net
                 SimRandom.Reset(true, seed: s.Seed);
                 DXLevel level;
                 SimRandom.EnterLevelLoad();
+                Settlements.ExtraCommandCenters.Begin(Settlements.Settlements.Count, s.Seed, s.Theme);
                 try
                 {
                     var p = new ZXRandomLevelParams
@@ -128,6 +129,7 @@ namespace TABMultiplayer.Net
                 }
                 finally
                 {
+                    Settlements.ExtraCommandCenters.End();
                     SimRandom.ExitLevelLoad();
                 }
                 // LoadLevel resets the generators again (its own fixed seed) and starts the session's lockstep.
