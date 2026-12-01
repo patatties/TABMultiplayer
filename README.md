@@ -43,6 +43,10 @@ invite your Steam friends and start. End with **Save and Exit**; to continue tog
   A settlement whose Command Center falls is out; the others play on. In a shared settlement the players vote on the mayor.
 - **Versus**: like co-op, but the settlements start in the corners and fight each other as well; the last one standing wins.
 
+Host options (Host game page, also while the lobby is open):
+- **Resources** x1 / x1.5 / x2 / x3: income (wood, stone, iron, oil, gold), capacity (food, energy, workers, storage) and a new map's start stock, the same for everyone. Gets a game, versus above all, going faster.
+- **Debug logs**: off (default) keeps the load as low as possible; on records every tick's state for analysing a desync (may cost some speed). OUT OF SYNC is detected either way.
+
 In the game:
 - **Enter** opens the chat line, Enter sends it, Esc closes it. In versus, start a line with **/t** to send it to your own settlement only.
 - Hold **Tab** for the player overview (settlement, ping, status, colonists, army).

@@ -57,6 +57,7 @@ namespace TABMultiplayer.Net
                 w.WriteLine("save=" + (saveName ?? ""));
                 w.WriteLine("players=" + string.Join(",", players));
                 w.WriteLine("settlements=" + (settlements ?? ""));
+                w.WriteLine("options=" + Session.OptionsText()); // debug logs, resource multiplier (simulation)
                 foreach (int p in players)
                 {
                     Session.Slot s = Session.Slots[p - 1];
@@ -171,6 +172,7 @@ namespace TABMultiplayer.Net
             string save = header.TryGetValue("save", out string sv) ? sv : "";
             List<int> players = (header.TryGetValue("players", out string pl) ? pl : "1").Split(',').Select(x => int.Parse(x, CultureInfo.InvariantCulture)).ToList();
             string settlements = header.TryGetValue("settlements", out string se) ? se : "";
+            if (header.TryGetValue("options", out string options)) Session.ApplyOptionsText(options); else Session.ApplyOptionsText("0,1");
             if (header.TryGetValue("build", out string build) && build != BuildInfo.Id)
                 Log.Info("Replay: recorded with mod build " + build + ", this is " + BuildInfo.Id + "; it may play differently");
             if (!start.StartsWith("NEW:", StringComparison.Ordinal))

@@ -347,6 +347,10 @@ namespace TABMultiplayer.UI
 
         // ================= Host game =================
 
+        private static ZXButtonScreen _resourcesButton, _debugButton;
+        private static int _resourceChoice;   // index in ResourceBoost.Choices (x1 by default)
+        private static bool _debugLogs;       // off by default: the least load (user, 2026-12-01)
+
         private static void CreateHostPage(DXScrollablePanel panel)
         {
             DXObject c = panel.Content;
@@ -377,6 +381,23 @@ namespace TABMultiplayer.UI
                     : _steamKind == SteamNet.LobbyKind.FriendsOnly ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.Off;
                 Refresh();
             });
+            y += U * 32f;
+            // Game options of the host (also while the lobby is open): resources and debug logs.
+            Label(c, 0, y + U * 2f, U * 150f, "Resources");
+            _resourcesButton = Button(c, U * 160f, y, U * 250f, "", () =>
+            {
+                _resourceChoice = (_resourceChoice + 1) % Settlements.ResourceBoost.Choices.Length;
+                Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs);
+                Refresh();
+            });
+            y += U * 32f;
+            Label(c, 0, y + U * 2f, U * 150f, "Debug logs");
+            _debugButton = Button(c, U * 160f, y, U * 250f, "", () =>
+            {
+                _debugLogs = !_debugLogs;
+                Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs);
+                Refresh();
+            });
             y += U * 40f;
             Label(c, 0, y, w,
                 "LAN / internet: players on your network find the game under Find game. Over the internet they connect to your\n" +
@@ -386,6 +407,7 @@ namespace TABMultiplayer.UI
             Button(c, 0, y, U * 160f, "Create lobby", () =>
             {
                 TextField.ClearFocus();
+                Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs);
                 if (Session.Host(PlayerName(), ParsePort(_hostPortField), _hostOnNetwork, _hostPasswordField.Value))
                 {
                     SteamNet.HostLobby(SteamNet.Ready ? _steamKind : SteamNet.LobbyKind.Off);
@@ -649,6 +671,14 @@ namespace TABMultiplayer.UI
                 SetText(_scopeButton, _hostOnNetwork ? "LAN / internet" : "This PC only");
                 SetText(_steamButton, !SteamNet.Ready ? "Steam not available" : _steamKind == SteamNet.LobbyKind.Off ? "Off" : _steamKind == SteamNet.LobbyKind.Public ? "Public (anyone can find it)" : "Friends only");
                 _inviteButton.Visible = Session.Current == Session.Phase.Lobby && SteamNet.InLobby;
+                if (Session.IsHost) // a chosen save sets its own multiplier
+                {
+                    int i = Array.IndexOf(Settlements.ResourceBoost.Choices, Session.ResourceFactor);
+                    if (i >= 0) _resourceChoice = i;
+                }
+                SetText(_resourcesButton,Settlements.ResourceBoost.Label(Settlements.ResourceBoost.Choices[_resourceChoice])
+                                          + (_resourceChoice == 0 ? " (the game's own)" : " (income, capacity, start)") + " >");
+                SetText(_debugButton, _debugLogs ? "On (records every tick) >" : "Off (least load) >");
                 bool inLobby = Session.Current == Session.Phase.Lobby;
                 if (Session.Current == Session.Phase.Connecting) _findStatus.Text = Session.Status;
                 else if (Session.Current == Session.Phase.Idle && !string.IsNullOrEmpty(Session.Status)) _findStatus.Text = Session.Status;
@@ -656,6 +686,7 @@ namespace TABMultiplayer.UI
                 _lobbyTitle.Text = !inLobby ? "Not in a lobby: find or host a game first."
                     : Session.IsHost ? "Your lobby (port " + Session.TcpPort + (Session.HasPassword ? ", password" : "") + ", build " + BuildInfo.Id + ")"
                     : "Lobby of " + Session.Slots[0].Name + " (you are player " + Session.LocalPlayer + ")";
+                if (inLobby) _lobbyTitle.Text += "  -  resources " + Settlements.ResourceBoost.Label(Session.ResourceFactor) + (Session.DebugLogs ? ", debug logs on" : "");
                 _teamHeader.Visible = Session.SettlementsOn;
                 string modeText = "Mode: " + Session.GameModeNames[(int)Session.Kind];
                 _modeButton.Visible = inLobby && Session.IsHost;

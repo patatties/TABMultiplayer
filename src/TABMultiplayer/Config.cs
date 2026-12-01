@@ -239,6 +239,9 @@ namespace TABMultiplayer
         /// <summary>Test only (AutoSession host): the game mode: one, coop or versus (empty: Settlements decides).</summary>
         public string AutoSessionMode { get; private set; } = "";
 
+        /// <summary>Test: the host's resource multiplier (1 = the game's own).</summary>
+        public float AutoSessionResources { get; private set; } = 1f;
+
         /// <summary>
         /// The level load of a Steam session game: always deterministic, never paused by the recorder,
         /// no replay of recorded test input.
@@ -247,7 +250,7 @@ namespace TABMultiplayer
         /// The level load of a session game (lobby or Steam): always deterministic, never paused by the recorder, no camera
         /// test. A real game records everything (see below); an AutoSession test keeps its RecordTicks and ReplayInputs.
         /// </summary>
-        public void ForSession(bool keepTestSettings)
+        public void ForSession(bool keepTestSettings, bool debugLogs = true)
         {
             DeterministicMode = true;
             PauseWhenDone = false;
@@ -255,10 +258,11 @@ namespace TABMultiplayer
             if (keepTestSettings) return;
             DeterministicMode = true;
             PauseWhenDone = false;
-            // Keep all diagnostics on in real sessions for now (user, 2026-11-29): record the whole game (state hash every
-            // tick, entity dump every 5 s, all orders), so any desync can be analysed afterwards.
-            RecordTicks = Math.Max(RecordTicks, 216000); // 2 hours; the recording also ends when the level unloads
-            if (DumpEvery <= 0 || DumpEvery < 150) DumpEvery = 150;
+            // Debug logs (the host's option, user 2026-12-01): record the whole game (state hash every tick, entity dump every
+            // 5 s, all orders), so any desync can be analysed afterwards. Off: no recording, the least load (lockstep still
+            // compares state hashes and writes its desync files).
+            RecordTicks = debugLogs ? Math.Max(RecordTicks, 216000) : 0; // 2 hours; the recording also ends when the level unloads
+            DumpEvery = debugLogs ? (DumpEvery <= 0 || DumpEvery < 150 ? 150 : DumpEvery) : 0;
             ReplayInputs = "";
             TestLatencyMs = 0; // never in a real game
             TestLatencyUntilTick = 0;
@@ -456,6 +460,7 @@ RestoreSaveOnStart =
                 config.TestBotEveryMs = GetInt(values, "TestBotEveryMs", 0);
                 config.Settlements = GetBool(values, "Settlements", false);
                 if (values.TryGetValue("AutoSessionMode", out var asm)) config.AutoSessionMode = asm.Trim();
+                if (values.TryGetValue("AutoSessionResources", out var asr) && float.TryParse(asr.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float asrv)) config.AutoSessionResources = asrv;
                 config.TestSelectAnyInstance2 = GetBool(values, "TestSelectAnyInstance2", false);
                 config.TestRich = GetBool(values, "TestRich", false);
                 config.TestDestroySettlement2AtTick = GetInt(values, "TestDestroySettlement2AtTick", 0);

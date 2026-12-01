@@ -247,6 +247,7 @@ namespace TABMultiplayer.Settlements
         {
             public bool Versus;
             public int Count;
+            public float Resources = 1f;
             public readonly List<(int Settlement, string Name)> Players = new List<(int, string)>();
         }
 
@@ -261,6 +262,7 @@ namespace TABMultiplayer.Settlements
                     string[] f = line.Split(' ');
                     if (f[0] == "count" && f.Length == 2) int.TryParse(f[1], out info.Count);
                     else if (f[0] == "mode" && f.Length == 2) info.Versus = f[1] == "versus";
+                    else if (f[0] == "resources" && f.Length == 2) float.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out info.Resources);
                     else if (f[0] == "player" && f.Length >= 3 && int.TryParse(f[1], out int s)) info.Players.Add((s, string.Join(" ", f.Skip(2))));
                 }
                 return info.Count > 1 ? info : null;
@@ -279,6 +281,7 @@ namespace TABMultiplayer.Settlements
             foreach (int fallen in Defeat.FallenList) sb.Append("fallen ").Append(fallen).AppendLine();
             // Resuming from the lobby (AoE2-like): the mode and who played which settlement (by name).
             sb.AppendLine("mode " + (Versus ? "versus" : "coop"));
+            sb.AppendLine("resources " + ResourceBoost.Factor.ToString("0.##", CultureInfo.InvariantCulture));
             for (int s = 1; s <= Count; s++)
             {
                 List<string> names = Net.Session.Slots.Where(x => x.Taken && SettlementOfPlayer(x.Player) == s && !string.IsNullOrWhiteSpace(x.Name))

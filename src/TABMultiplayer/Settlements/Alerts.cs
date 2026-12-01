@@ -25,6 +25,30 @@ namespace TABMultiplayer.Settlements
             return foreign;
         }
 
+        // Another player's order runs on every PC through the game's own input handlers, which give the ordering player
+        // feedback: the unit's voice ("Yes sir"), the green target marker and the "invalid" sound. Only that player hears
+        // and sees it (presentation; also in co-op and with one shared colony).
+        [HarmonyPatch(typeof(ZX.Systems.SysSoundSystem), nameof(ZX.Systems.SysSoundSystem.PlayUnitVoiceSoft))]
+        private static class RemoteVoicePatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(ref int __result) { if (!Determinism.InputCapture.ApplyingRemote) return true; __result = 0; return false; }
+        }
+
+        [HarmonyPatch(typeof(ZX.Systems.SysSoundSystem), nameof(ZX.Systems.SysSoundSystem.PlayInvalidSound))]
+        private static class RemoteInvalidPatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix() => !Determinism.InputCapture.ApplyingRemote;
+        }
+
+        [HarmonyPatch(typeof(ZX.ZXSystem_GameLevel), nameof(ZX.ZXSystem_GameLevel.ShowTravelTargetAnimation))]
+        private static class RemoteMarkerPatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix() => !Determinism.InputCapture.ApplyingRemote;
+        }
+
         [HarmonyPatch(typeof(SysEventManager), nameof(SysEventManager.NotifyEntityAttacked))]
         private static class AttackedPatch
         {

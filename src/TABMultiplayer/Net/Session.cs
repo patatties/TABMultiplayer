@@ -295,11 +295,48 @@ namespace TABMultiplayer.Net
             SaveName = Clean(saveName);
             BringIntoMultiplayerFolder(SaveName);
             SaveInfo = Settlements.Settlements.ReadSaveInfo(Path.Combine(ZXGame.get_SaveGameFolder(), SaveName + Settlements.Settlements.SidecarExtension));
-            if (SaveInfo != null) Kind = SaveInfo.Versus ? GameMode.Versus : GameMode.Coop; // the save decides the mode
+            if (SaveInfo != null)
+            {
+                Kind = SaveInfo.Versus ? GameMode.Versus : GameMode.Coop; // the save decides the mode
+                if (SaveInfo.Resources > 0) ResourceFactor = SaveInfo.Resources; // and the resource multiplier it was played with
+            }
             ApplySaveSeats();
             foreach (Slot s in Slots) if (s.Player != 1) s.Ready = false; // settings changed: everyone confirms again
             BroadcastLobby();
             Notify("Save game: " + SaveName + (SaveInfo != null ? " (" + GameModeNames[(int)Kind] + ", " + SaveInfo.Count + " settlements)" : ""));
+        }
+
+        // ---------------- game options (host) ----------------
+
+        /// <summary>The host's resource multiplier (Settlements.ResourceBoost): income, capacity and a new map's start stock.</summary>
+        public static float ResourceFactor { get; private set; } = 1f;
+
+        /// <summary>Debug logs (user, 2026-12-01): every tick's state and the entity dumps are recorded. Off = least load.</summary>
+        public static bool DebugLogs { get; private set; }
+
+        /// <summary>The running session game started on a new map (not a save).</summary>
+        public static bool GameIsNewMap => (_gameStartArg ?? "").StartsWith("NEW:", StringComparison.Ordinal);
+
+        public static string OptionsText() => (DebugLogs ? "1" : "0") + "," + ResourceFactor.ToString("0.##", CultureInfo.InvariantCulture);
+
+        public static void ApplyOptionsText(string text)
+        {
+            string[] f = (text ?? "").Split(',');
+            if (f.Length > 0) DebugLogs = f[0] == "1";
+            if (f.Length > 1 && float.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float r) && r > 0) ResourceFactor = r;
+        }
+
+        /// <summary>Host: the game options (host page, also while the lobby is open).</summary>
+        public static void SetGameOptions(float resourceFactor, bool debugLogs)
+        {
+            if (Current >= Phase.Starting) return;
+            if (Math.Abs(resourceFactor - ResourceFactor) < 0.001f && debugLogs == DebugLogs) return;
+            ResourceFactor = resourceFactor > 0 ? resourceFactor : 1f;
+            DebugLogs = debugLogs;
+            if (!IsHost || Current != Phase.Lobby) return;
+            foreach (Slot s in Slots) if (s.Player != 1) s.Ready = false; // settings changed: everyone confirms again
+            BroadcastLobby();
+            Notify("Resources " + Settlements.ResourceBoost.Label(ResourceFactor) + ", debug logs " + (DebugLogs ? "on" : "off"));
         }
 
         /// <summary>The chosen save of a settlement game (mode, settlements, who played which), or null.</summary>
@@ -377,7 +414,7 @@ namespace TABMultiplayer.Net
                 NewMapGame.Settings map = NewMapGame.ForStart(MapSettings);
                 string what = "NEW:" + map.Serialize(true);
                 int id = (Environment.TickCount & 0x7fffffff) | 1;
-                foreach (int player in players.Where(n => n != 1)) Send(player, "S.START|" + id + "|" + what + "|" + string.Join(",", players) + "|" + settlements);
+                foreach (int player in players.Where(n => n != 1)) Send(player, "S.START|" + id + "|" + what + "|" + string.Join(",", players) + "|" + settlements + "|" + OptionsText());
                 BeginGame(id, what, players, settlements);
                 return true;
             }
@@ -415,7 +452,7 @@ namespace TABMultiplayer.Net
             }
             int gameId = (Environment.TickCount & 0x7fffffff) | 1;
             string playerList = string.Join(",", players);
-            foreach (int player in players.Where(n => n != 1)) Send(player, "S.START|" + gameId + "|" + SaveName + "|" + playerList + "|" + settlements);
+            foreach (int player in players.Where(n => n != 1)) Send(player, "S.START|" + gameId + "|" + SaveName + "|" + playerList + "|" + settlements + "|" + OptionsText());
             Log.Info("Session: sent '" + SaveName + "' (" + files.Sum(f => f.Data.Length) + " bytes) to " + (players.Count - 1) + " client(s)");
             BeginGame(gameId, SaveName, players, settlements);
             return true;
@@ -751,7 +788,7 @@ namespace TABMultiplayer.Net
         private static void BroadcastLobby()
         {
             if (!IsHost) return;
-            Broadcast("S.LOBBY|" + Mode + ";" + SaveName + ";" + MapSettings.Serialize(false) + ";" + ((int)Kind).ToString(CultureInfo.InvariantCulture) + "|" + string.Join("|", Slots.Select(s => s.Encode())));
+            Broadcast("S.LOBBY|" + Mode + ";" + SaveName + ";" + MapSettings.Serialize(false) + ";" + ((int)Kind).ToString(CultureInfo.InvariantCulture) + ";" + OptionsText().Replace(",", ";") + "|" + string.Join("|", Slots.Select(s => s.Encode())));
             SteamNet.UpdateLobbyData();
         }
 
@@ -1011,6 +1048,7 @@ namespace TABMultiplayer.Net
                     SaveName = ms.Length > 1 ? ms[1] : "";
                     if (ms.Length > 2) MapSettings = NewMapGame.Settings.Parse(ms[2]);
                     Kind = ms.Length > 3 ? (GameMode)Math.Max(0, Math.Min(2, ParseInt(ms[3], 0))) : GameMode.One;
+                    if (ms.Length > 5) ApplyOptionsText(ms[4] + "," + ms[5]);
                     for (int i = 0; i < MaxPlayers && i + 2 < p.Length; i++)
                     {
                         string[] f = p[i + 2].Split(',');
@@ -1031,6 +1069,7 @@ namespace TABMultiplayer.Net
                 case "S.START": // S.START|gameId|save|players
                 {
                     var players = p[3].Split(',').Select(s => ParseInt(s, 0)).Where(n => n > 0).ToList();
+                    if (!IsHost && p.Length > 5) ApplyOptionsText(p[5]); // the host's game options (resources, debug logs)
                     if (!IsHost && Determinism.DeterminismTest.LevelReady) Resyncing = true; // a game is on screen: it gets replaced
                     if (!IsHost && (Current == Phase.InGame || Lockstep.Active)) // a resync, or our reconnect (we played on alone)
                     {

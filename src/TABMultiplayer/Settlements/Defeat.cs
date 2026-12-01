@@ -60,6 +60,7 @@ namespace TABMultiplayer.Settlements
         public static void OnTickEnd(long tick)
         {
             if (Settlements.Active && tick == 300) OwnCounts.LogCheck();
+            ResourceBoost.OnTickEnd(tick);
             int desyncAt = Determinism.DeterminismTest.CurrentConfig?.TestDesyncAtTick ?? 0;
             if (desyncAt > 0 && tick == desyncAt && Instance.Id == 2 && !_testDesynced)
             {

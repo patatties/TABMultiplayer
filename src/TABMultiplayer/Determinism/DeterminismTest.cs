@@ -44,10 +44,12 @@ namespace TABMultiplayer.Determinism
                 _recorder = null;
 
                 _config = Config.Load(ModEntry.Mod.ModPath);
+                Settlements.ResourceBoost.Off(); // single player: the game's own economy
                 bool sessionGame = Net.Session.TakePendingGame();
                 if (sessionGame)
                 {
-                    _config.ForSession(keepTestSettings: Net.AutoSession.Enabled || (Net.Replay.Playing && !string.IsNullOrEmpty(_config.AutoRun)));
+                    _config.ForSession(keepTestSettings: Net.AutoSession.Enabled || (Net.Replay.Playing && !string.IsNullOrEmpty(_config.AutoRun)), debugLogs: Net.Session.DebugLogs);
+                    Settlements.ResourceBoost.Configure(Net.Session.ResourceFactor, Net.Session.GameIsNewMap);
                 }
                 else if (ZXGame.get_Current()?.LoadingSaveGame == true)
                 {

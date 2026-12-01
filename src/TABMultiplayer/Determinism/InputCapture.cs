@@ -35,6 +35,9 @@ namespace TABMultiplayer.Determinism
     {
         internal enum Kind { RightClick, SelectedTarget, CancelCurrent, RepairAll, MiniMapTravel, CancelQueue, MayorVote, Gift }
 
+        /// <summary>Another player's order is being applied here: its UI feedback (voice, target marker, "invalid" sound) is theirs, not ours.</summary>
+        [ThreadStatic] public static bool ApplyingRemote;
+
         /// <summary>The player whose order lockstep is applying (0 = none).</summary>
         public static int OrderPlayer;
 
@@ -470,6 +473,7 @@ namespace TABMultiplayer.Determinism
             ZXCommand command = level._CurrentCommand;
             bool activated = level._WasCurrentCommandActivated;
             ZXCommandTarget target = level._CurrentTarget;
+            ApplyingRemote = !isLocal;
             try
             {
                 Apply(e);
@@ -481,6 +485,7 @@ namespace TABMultiplayer.Determinism
             }
             finally
             {
+                ApplyingRemote = false;
                 // The local player's UI state stays theirs (their selection, pending command, mouse).
                 CSelectable.UnSelectAll();
                 foreach (CSelectable s in selection)
