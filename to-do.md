@@ -8,6 +8,8 @@ Last updated: 2026-12-01 (phase C decisions).
 
 ## Now
 
+- [ ] **Rare desync: a dead unit's command** (found 2026-12-01 23:41, fuzz on alphabeta12 with bots, latency and a slow window 2). Lockstep DESYNC at ticks 1620-1740: one dead SoldierRegular (life 0) had command Chase on the host and Travel on the client; everything else equal (the recorder saw no difference); gone once the body was removed. Both PCs had the same orders. Not seen again in the repeat. Files: `runs\desync-20261201-234150-tick1620-p1/p2.txt`, logs in `runs\_logs\20261201-234014-batch1`. Suspect: an order to a unit that dies in the same tick, or its AI's last chase.
+
 - [ ] (Low, user: fine unless it causes a desync; the lockstep hash compares angles every 30 ticks and would show it.) **Flaky: idle zombies' angle differed for 10 ticks** (found 2026-12-01, co-op new map `newmap:3,0,5`, 2 windows, bots). Ticks 6-15: 12 idle zombies (WeakA/B/C, Harpy) had the same position but another angle (0/18/342) in window 2; from tick 16 identical again; lockstep's hash (every 30 ticks) saw nothing. Not seen in 2 repeats nor in any other run that day. Suspect: the idle look-around angle at level start (parallel zombies, or a target angle set from a frame-time path). Runs kept in `runs\_spread-coop`.
 
 
