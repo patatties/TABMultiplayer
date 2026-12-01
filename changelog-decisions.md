@@ -20,6 +20,7 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 | user | Decision | **Every player has an own colour, never red** (red is the zombies). | |
 | user | Decision | **Veteran units keep their colour** and get a **chevron floating with them**, as in C&C Generals. | Claude reads "original colour" as the owner's colour (veterancy does not replace it); the user can correct this. |
 | user | Decision | Several settlements on one map need **much bigger maps**. | |
+| Claude | Change | **Phase C research and plan** ([docs/phase-c-settlements.md](docs/phase-c-settlements.md)): the colony is one engine object (`ZXLevelState`); there is no owner per entity, and settlements never fight (hostility is zombie vs. human). Plan: every settlement stays team Player; the mod keeps an owner table and a copy of the colony state per settlement, and swaps it in while the simulation works for that settlement (one entity at a time in deterministic mode); the UI always shows the local player's settlement. Map generator maximum is 512 cells (4× today's area). Mayors are the hardest part (they change shared unit params) and come last (C8). | Biggest technical risk of the mod; plan before code. |
 | Claude | Decision | Colour per settlement: a shared settlement uses the colour of its lowest lobby slot; each player keeps an own colour for chat and pings. Lobby colours: Blue, Green, Yellow, Purple. | The user's wish for an own colour per player; one settlement needs one colour on the map. The user can overrule this. |
 
 ## 2026-11-30

@@ -40,9 +40,10 @@ Last updated: 2026-12-01 (phase C decisions).
 
 User's decisions (2026-12-01): a player has an own settlement or shares one with others; own settlement = own Command Center, economy, army and research; shared settlement = everything shared.
 
-- [ ] **Research the engine first:** where the colony's global state lives (resources, workers, energy, food, research, mayors, Command Center, population, victory/defeat) and how to give each settlement its own copy deterministically.
-- [ ] Lobby: choose a settlement per slot (own, or join another player's settlement).
-- [ ] Ownership layer: an owner settlement per entity (our own table by entity ID), saved in a sidecar file next to the save (user OK).
+Research and plan: [docs/phase-c-settlements.md](docs/phase-c-settlements.md) (steps C1–C9).
+
+- [ ] **C1:** owner table (entity ID -> settlement) + sidecar file next to the save (user OK) + state hash; lobby: settlement per slot (own, or join another player's); an extra Command Center per settlement at the start.
+- [ ] **C2:** select and command only your own settlement's units.
 - [ ] An economy per settlement (resources, workers, energy, food), plus sending resources to allies (gifting). User's decision.
 - [ ] Research per settlement.
 - [ ] A Command Center per settlement: the map generator places one per settlement.
