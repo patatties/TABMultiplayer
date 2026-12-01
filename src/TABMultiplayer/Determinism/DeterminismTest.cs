@@ -81,6 +81,7 @@ namespace TABMultiplayer.Determinism
                 Net.Lockstep.AdaptiveDelay = _config.AdaptiveDelay;
                 DeterministicClock.CatchUp = _config.CatchUp;
                 TestBot.Reset(_config.TestBotEveryMs);
+                TABMultiplayer.Settlements.Settlements.TestSelectAny = Instance.Id == 2 && _config.TestSelectAnyInstance2;
                 GateStructureFix.Reset();
                 DeterministicClock.TestSlowFramesMs = Instance.Id == 2 ? _config.TestSlowFramesInstance2Ms : 0;
                 if (DeterministicClock.TestSlowFramesMs > 0) Log.Info("TestSlowFramesInstance2Ms: every frame sleeps " + DeterministicClock.TestSlowFramesMs + " ms");

@@ -44,7 +44,8 @@ Research and plan: [docs/phase-c-settlements.md](docs/phase-c-settlements.md) (s
 
 Settlements are switched on with the ini `Settlements = true` (host) until phase C is playable; friends still play one shared colony.
 
-- [ ] **C2:** select and command only your own settlement's units.
+- [ ] **C3:** resources, reserves, totals, production and gold per settlement (swap the colony state per settlement; the UI shows your own). Also "Repair all" only for your own buildings (it now repairs every building).
+- [ ] Inspect allied units and buildings (click to see their info without commanding them). C2 blocks selecting them completely for now.
 - [ ] Extra settlements get only what the generator puts near the first Command Center's surroundings by chance (no guaranteed stone/iron nearby). Balance the starts (phase D).
 - [ ] Lobby: the settlement button cycles 1–4 even with 2 players ("No. 3"); it is renumbered at the start. Maybe cycle only to the number of players.
 - [ ] An economy per settlement (resources, workers, energy, food), plus sending resources to allies (gifting). User's decision.

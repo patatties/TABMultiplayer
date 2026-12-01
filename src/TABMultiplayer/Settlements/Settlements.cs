@@ -9,6 +9,7 @@ using DXVision;
 using HarmonyLib;
 using TABMultiplayer.Determinism;
 using ZX;
+using ZX.Components;
 using ZX.Entities;
 
 namespace TABMultiplayer.Settlements
@@ -282,6 +283,37 @@ namespace TABMultiplayer.Settlements
                     else Log.Info("Settlements: no sidecar file " + path + "; owners follow the nearest start");
                 }
                 catch (Exception ex) { Log.Error("Settlements: could not read the sidecar file", ex); }
+            }
+        }
+
+        // ---------------- who may command what ----------------
+
+        /// <summary>True while lockstep applies an order (any player's): it selects that player's units, not ours.</summary>
+        public static bool ApplyingOrder;
+
+        /// <summary>Test (TestSelectAnyInstance2): this window selects anything, like a cheating client.</summary>
+        public static bool TestSelectAny;
+
+        /// <summary>
+        /// May the settlement the current order works for command this entity? Used when an order is applied, on every
+        /// PC the same (the owner table is the same everywhere). No settlement context = no limit.
+        /// </summary>
+        public static bool MayCommand(DXEntity e)
+        {
+            int s = _context;
+            return !Active || s == 0 || e == null || OwnerOf(e) == s;
+        }
+
+        /// <summary>The local player selects only units and buildings of the own settlement (view only, per PC).</summary>
+        [HarmonyPatch(typeof(CSelectable), nameof(CSelectable.Selected), MethodType.Setter)]
+        private static class LocalSelectionPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(CSelectable __instance, ref bool value)
+            {
+                if (!value || !Active || ApplyingOrder || TestSelectAny) return;
+                int own = SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+                if (own != 0 && OwnerOf(__instance.Entity) != own) value = false;
             }
         }
 

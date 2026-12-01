@@ -548,12 +548,16 @@ namespace TABMultiplayer.Determinism
             DXGame game = DXGame.Current;
             var level = ZXSystem_GameLevel.get_Current();
 
-            // Selection, in recorded (ID) order.
+            // Selection, in recorded (ID) order. Phase C: only the ordering player's settlement (the same on every PC).
             CSelectable.UnSelectAll();
+            int refused = 0;
             foreach (ulong id in e.Selected)
             {
-                if (game.GetEntityByID(id) is ZXEntity z && z.get_CSelectable() != null) z.get_CSelectable().Selected = true;
+                if (!(game.GetEntityByID(id) is ZXEntity z) || z.get_CSelectable() == null) continue;
+                if (!Settlements.Settlements.MayCommand(z)) { refused++; continue; }
+                z.get_CSelectable().Selected = true;
             }
+            if (refused > 0) Log.Info("Order " + e.Kind + " at " + e.Tick + ": " + refused + " unit(s) of another settlement left out");
             SortSelection();
 
             level._MouseWorldPosition = e.Mouse;
@@ -604,7 +608,8 @@ namespace TABMultiplayer.Determinism
                             r.Slot = e.Slot;
                             return r;
                         });
-                        try { CancelQueued(game.GetEntityByID(e.ObjEntity) as ZXEntity, e.Slot); }
+                        DXEntity queueOwner = game.GetEntityByID(e.ObjEntity);
+                        try { if (Settlements.Settlements.MayCommand(queueOwner)) CancelQueued(queueOwner as ZXEntity, e.Slot); }
                         finally { Leave(enteredCancel); }
                         break;
                 }
