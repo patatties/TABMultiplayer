@@ -357,25 +357,69 @@ namespace TABMultiplayer.Settlements
                     List<Point> starts = Settlements.StartCells.Take(_settlements).Where(c => c != Point.Empty).ToList();
                     if (starts.Count == 0) return;
                     Log.Info("Settlements: generator entities: " + string.Join(", ", _drawer.ExtraEntities.GroupBy(e => e.GetType().Name).Select(g => g.Key + " " + g.Count())));
-                    int doom = 0, giants = 0, mutants = 0;
+                    int doom = 0;
                     _drawer.ExtraEntities.RemoveAll(e =>
                     {
                         if (e is DoomBuilding && starts.Any(c => Math.Max(Math.Abs(c.X - e.CellX), Math.Abs(c.Y - e.CellY)) < DoomDistance)) { doom++; return true; }
-                        if (e is ZombieGiant && starts.Any(c => Distance(c, e.Cell) < GiantDistance)) { giants++; return true; }
-                        if (e is ZombieMutant && starts.Any(c => Distance(c, e.Cell) < MutantDistance)) { mutants++; return true; }
                         return false;
                     });
+                    // Giants and mutants (user, 2026-12-01): spread evenly over the players. The game placed its count
+                    // (from the difficulty) around settlement 1's start only; every settlement now gets that many, in
+                    // its own part of the map (nearer its own start than any other), at the game's distance from every start.
+                    int giants = _drawer.ExtraEntities.RemoveAll(e => e is ZombieGiant);
+                    int mutants = _drawer.ExtraEntities.RemoveAll(e => e is ZombieMutant);
+                    int placedGiants = 0, placedMutants = 0;
+                    for (int s = 1; s <= starts.Count; s++)
+                    {
+                        var rand = new Random(unchecked(_seed * 31 + s)); // the same on every PC
+                        placedGiants += PlaceRoamers(starts, s - 1, giants, GiantDistance, 40, rand, () => EntityTemplates.Zombies.get_ZombieGiant().CreateInstance(), 54);
+                        placedMutants += PlaceRoamers(starts, s - 1, mutants, MutantDistance, 10, rand, () => EntityTemplates.Zombies.get_ZombieMutant().CreateInstance(), 50);
+                    }
+                    Log.Info("Settlements: giants and mutants per settlement: " + giants + " and " + mutants + " (the game's count for this difficulty); placed "
+                             + placedGiants + " giant(s), " + placedMutants + " mutant(s) for " + starts.Count + " settlements");
                     string Nearest(Func<DXEntity, bool> kind) => string.Join("/", starts.Select(c =>
                     {
                         var d = _drawer.ExtraEntities.Where(kind).Select(e => Distance(c, e.Cell)).DefaultIfEmpty(-1).Min();
                         return d < 0 ? "-" : ((int)d).ToString();
                     }));
-                    Log.Info("Settlements: kept the starts clear: removed " + doom + " doom building(s), " + giants + " giant(s), " + mutants + " mutant(s) near a start;"
+                    Log.Info("Settlements: kept the starts clear: removed " + doom + " doom building(s) near a start;"
                              + " nearest left per start: doom " + Nearest(e => e is DoomBuilding) + ", giant " + Nearest(e => e is ZombieGiant) + ", mutant " + Nearest(e => e is ZombieMutant));
                 }
                 catch (Exception ex) { Log.Error("Settlements: clearing the starts failed", ex); }
                 finally { _drawer = ours; }
             }
+        }
+
+        /// <summary>
+        /// Puts <paramref name="count"/> new zombies of one kind in settlement <paramref name="own"/>'s part of the map: on open
+        /// ground, nearer its own start than any other, at least <paramref name="minDistance"/> from every start (the game's
+        /// rule for its own start) and <paramref name="spacing"/> apart (also the game's). Like the game: roaming, on the minimap.
+        /// </summary>
+        private static int PlaceRoamers(List<Point> starts, int own, int count, int minDistance, int spacing, Random rand, Func<DXEntity> create, int roamCells)
+        {
+            var placed = new List<Point>(_drawer.ExtraEntities.Where(e => e is ZombieGiant || e is ZombieMutant).Select(e => e.Cell));
+            int done = 0;
+            for (int n = 0; n < count; n++)
+            {
+                for (int attempt = 0; attempt < 20000; attempt++)
+                {
+                    var cell = new Point(rand.Next(10, _nCells - 10), rand.Next(10, _nCells - 10));
+                    ZXMapLayerTerrainType t = _drawer.LayerTerrain[cell.X, cell.Y];
+                    if ((t != ZXMapLayerTerrainType.Earth && t != ZXMapLayerTerrainType.Grass) || _drawer.LayerObjects[cell.X, cell.Y] != ZXMapLayerObjectType.None) continue;
+                    float mine = Distance(cell, starts[own]);
+                    if (mine < minDistance || starts.Where((c, i) => i != own).Any(c => Distance(cell, c) < Math.Max(minDistance, mine))) continue;
+                    if (placed.Any(p => Distance(p, cell) < spacing)) continue;
+                    if (!(create() is Zombie z)) break;
+                    z.Cell = cell;
+                    z.CellsAwayCommandCenterWhenRoaming = roamCells;
+                    z.AddComponent<ZX.Components.CMiniMapInfo>().get_Configuration().InfoType = ZX.Components.CMiniMapInfo.TComponentConfiguration.ZXTypeOfMiniMapInfo.Auto;
+                    _drawer.ExtraEntities.Add(z);
+                    placed.Add(cell);
+                    done++;
+                    break;
+                }
+            }
+            return done;
         }
 
         private static float Distance(Point a, Point b) => (float)Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));

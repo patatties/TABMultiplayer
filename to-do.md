@@ -8,6 +8,8 @@ Last updated: 2026-12-01 (phase C decisions).
 
 ## Now
 
+- [ ] **Flaky: idle zombies' angle differed for 10 ticks** (found 2026-12-01, co-op new map `newmap:3,0,5`, 2 windows, bots). Ticks 6-15: 12 idle zombies (WeakA/B/C, Harpy) had the same position but another angle (0/18/342) in window 2; from tick 16 identical again; lockstep's hash (every 30 ticks) saw nothing. Not seen in 2 repeats nor in any other run that day. Suspect: the idle look-around angle at level start (parallel zombies, or a target angle set from a frame-time path). Runs kept in `runs\_spread-coop`.
+
 - [ ] **Release candidate ready, not released** (2026-12-01, 19:03): commit 7e2e7f2 (build B9D97D56F0B4 when tested). Since the last release: game modes (one settlement / co-op / versus), mayors per settlement, swarm spreading, equal starts, energy grids per settlement, start layout (versus corners, co-op around the middle), zombies on all cores, drawing next to the logic, smooth drawing above 30 FPS, alerts and building limits per settlement, versus area damage, the energy-preview desync guard. Release tests on this build, all identical: new map with settings variation (camera follow), restore 3 batches (15 of 15 pairs), versus on 512 with bots and 40 ms latency, co-op 3 players (settlements 1,1,2) with bots and a mayor vote; `RenderSmoothness` 1-5%, stalls under 1%. The user decides: run `.\tools\release.ps1`.
 
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.

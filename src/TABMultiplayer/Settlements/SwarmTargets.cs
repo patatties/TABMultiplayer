@@ -57,6 +57,18 @@ namespace TABMultiplayer.Settlements
             if (!Settlements.Active || zombie == null || !(zombie is Zombie)) return null;
             List<CommandCenter> list = Standing();
             if (list.Count < 2) return list.FirstOrDefault();
+            if (zombie is ZombieGiant || zombie is ZombieMutant)
+            {
+                // Placed per settlement (ExtraCommandCenters): they roam around and go for the nearest standing one.
+                CommandCenter best = null;
+                long bestD = long.MaxValue;
+                foreach (CommandCenter cc in list)
+                {
+                    long dx = cc.CellX - zombie.CellX, dy = cc.CellY - zombie.CellY, d = dx * dx + dy * dy;
+                    if (d < bestD) { bestD = d; best = cc; }
+                }
+                return best;
+            }
             ulong h = zombie.ID * 0x9E3779B97F4A7C15UL;
             h ^= h >> 29;
             return list[(int)(h % (ulong)list.Count)];
