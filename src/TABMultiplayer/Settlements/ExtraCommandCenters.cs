@@ -324,6 +324,52 @@ namespace TABMultiplayer.Settlements
                     if ((x - centre.X) * (x - centre.X) + (y - centre.Y) * (y - centre.Y) <= radius * radius) free[x, y] = 0.0;
         }
 
+        /// <summary>
+        /// The generator keeps doom villages, giants and mutants away from its own Command Center only (villages: placed
+        /// before we move it; giants at least 70 cells, mutants 64). With the starts moved to the corners or around the
+        /// middle, one can land right next to a start. Before the generator turns its entity list into the level (its
+        /// CreateDefaultUnitGenerators call comes right after the last giant and mutant) we take out those near any start,
+        /// with the game's own distances. Level-load scope: the same on every PC.
+        /// </summary>
+        [HarmonyPatch(typeof(ZXLevelGenerator), nameof(ZXLevelGenerator.CreateDefaultUnitGenerators))]
+        private static class KeepStartsClearPatch
+        {
+            internal const int DoomDistance = 36, GiantDistance = 70, MutantDistance = 64;
+
+            [HarmonyPrefix]
+            private static void Prefix(DXLevel level)
+            {
+                // The level's own drawer: the theme's decoration makes other (temporary) drawers after ours.
+                ZXMapDrawer drawer = (level?.Extension as ZXLevelExtension)?.MapDrawer;
+                if (!_generating || drawer == null) return;
+                ZXMapDrawer ours = _drawer;
+                _drawer = drawer;
+                try
+                {
+                    List<Point> starts = Settlements.StartCells.Take(_settlements).Where(c => c != Point.Empty).ToList();
+                    if (starts.Count == 0) return;
+                    Log.Info("Settlements: generator entities: " + string.Join(", ", _drawer.ExtraEntities.GroupBy(e => e.GetType().Name).Select(g => g.Key + " " + g.Count())));
+                    int doom = 0, giants = 0, mutants = 0;
+                    _drawer.ExtraEntities.RemoveAll(e =>
+                    {
+                        if (e is DoomBuilding && starts.Any(c => Math.Max(Math.Abs(c.X - e.CellX), Math.Abs(c.Y - e.CellY)) < DoomDistance)) { doom++; return true; }
+                        if (e is ZombieGiant && starts.Any(c => Distance(c, e.Cell) < GiantDistance)) { giants++; return true; }
+                        if (e is ZombieMutant && starts.Any(c => Distance(c, e.Cell) < MutantDistance)) { mutants++; return true; }
+                        return false;
+                    });
+                    string Nearest(Func<DXEntity, bool> kind) => string.Join("/", starts.Select(c =>
+                    {
+                        var d = _drawer.ExtraEntities.Where(kind).Select(e => Distance(c, e.Cell)).DefaultIfEmpty(-1).Min();
+                        return d < 0 ? "-" : ((int)d).ToString();
+                    }));
+                    Log.Info("Settlements: kept the starts clear: removed " + doom + " doom building(s), " + giants + " giant(s), " + mutants + " mutant(s) near a start;"
+                             + " nearest left per start: doom " + Nearest(e => e is DoomBuilding) + ", giant " + Nearest(e => e is ZombieGiant) + ", mutant " + Nearest(e => e is ZombieMutant));
+                }
+                catch (Exception ex) { Log.Error("Settlements: clearing the starts failed", ex); }
+                finally { _drawer = ours; }
+            }
+        }
+
         private static float Distance(Point a, Point b) => (float)Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
     }
 }
