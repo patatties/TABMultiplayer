@@ -49,6 +49,7 @@ namespace TABMultiplayer.Determinism
                 ParallelZombies.PerformanceMode = sessionGame && Net.Session.PerformanceMode; // the host's lobby option, the same on every PC
                 PhysicsSleep.Reset();
                 PhysicsSleep.Enabled = _config.TestPhysicsSleep;
+                ParallelPhysics.ParallelStart = _config.TestParallelStartPhysics;
                 if (ParallelZombies.PerformanceMode) Log.Info("ParallelZombies: performance mode on (idle zombies far from every colony think every 2nd tick)");
                 if (sessionGame)
                 {

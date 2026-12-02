@@ -235,6 +235,8 @@ namespace TABMultiplayer
         public bool TestPendingCull { get; private set; } = true;
         public int TestPhysicsIterations { get; private set; }
         public bool TestPhysicsSleep { get; private set; } = true;
+        /// <summary>Measurement switch: zombies' StartUpdatePhysics on all cores (ParallelPhysics.StartUpdateAll).</summary>
+        public bool TestParallelStartPhysics { get; private set; } = true;
         /// <summary>Our own build of the physics library (Determinism.OwnPhysics); false = the game's own.</summary>
         /// <summary>Test: our physics library's spatial hash cell size (0 = the original's trees) and table size.</summary>
         public float TestPhysicsHashDim { get; private set; }
@@ -556,6 +558,7 @@ RestoreSaveOnStart =
                 config.TestPendingCull = GetBool(values, "TestPendingCull", true);
                 config.TestPhysicsIterations = GetInt(values, "TestPhysicsIterations", 0);
                 config.TestPhysicsSleep = GetBool(values, "TestPhysicsSleep", true);
+                config.TestParallelStartPhysics = GetBool(values, "TestParallelStartPhysics", true);
                 config.OwnPhysics = GetBool(values, "OwnPhysics", false);
                 if (values.TryGetValue("TestPhysicsHashDim", out var hd) && float.TryParse(hd, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float hdv)) config.TestPhysicsHashDim = hdv;
                 config.TestPhysicsHashCount = GetInt(values, "TestPhysicsHashCount", 100003);

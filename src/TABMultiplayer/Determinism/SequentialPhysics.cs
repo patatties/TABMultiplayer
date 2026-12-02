@@ -21,6 +21,14 @@ namespace TABMultiplayer.Determinism
 
         public static bool InPhysicsStep => _depth > 0;
 
+        /// <summary>
+        /// Worker threads that run game code of the physics step (ParallelPhysics.StartUpdateAll): without this they are not
+        /// "in the simulation" (thread-static), and simulation reads such as SimSprite fall back to presentation values that
+        /// differ per PC (desync at tick 69 in the fuzz test, 2026-12-02).
+        /// </summary>
+        public static void EnterWorkerStep() => _depth++;
+        public static void LeaveWorkerStep() { if (_depth > 0) _depth--; }
+
         private static bool Active => DeterministicClock.Enabled && DXGame.IsIADeterministic;
 
         private static readonly AccessTools.FieldRef<bool> UpdatingGameLogic =

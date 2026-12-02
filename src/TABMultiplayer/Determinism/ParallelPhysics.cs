@@ -99,19 +99,64 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        /// <summary>ini TestParallelStartPhysics (default on): measurement switch for the zombie part below.</summary>
+        public static bool ParallelStart = true;
+        private static bool[] _serial = new bool[0];
+
+        /// <summary>
+        /// Every entity's StartUpdatePhysics (2026-12-02, speed). For a zombie that is only its CMovable.OnStartUpdatePhysics:
+        /// it reads its own fields, its own sprite, the game time and the world grid (not changed here), and writes only its
+        /// own CMovable fields and its own native body (velocity, force, mass: no shared state in the library; space
+        /// sleeping is off). So zombies run on all cores; every other entity (trains, sensors, humans, ...) afterwards one
+        /// by one in body order, as before. No zombie reads what another entity writes here, so the order does not matter.
+        /// A zombie also listed under an old body (deleted, disposed after the step) gets that second call one by one.
+        /// </summary>
+        private static void StartUpdateAll(List<DXPhysicBody> bodies)
+        {
+            int n = bodies.Count;
+            if (!ParallelStart)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    DXEntity e = bodies[i].GameEntity;
+                    if (e != null) StartUpdatePhysics(e);
+                }
+                return;
+            }
+            if (_serial.Length < n) _serial = new bool[n * 2];
+            bool[] serial = _serial;
+            ParallelZombies.For(n, i =>
+            {
+                DXPhysicBody b = bodies[i];
+                DXEntity e = b.GameEntity;
+                // Only through its current body: a body deleted this step (DeleteBodySafe) stays in the list with the same
+                // entity until after the step, and one zombie on two threads at once is a race (force read-modify-write).
+                if (e is ZX.Entities.Zombie && e.Body == b && e.PhysicalType != DXBodyType.Sensor)
+                {
+                    serial[i] = false;
+                    SequentialPhysics.EnterWorkerStep(); // simulation reads (SimSprite) on this thread too
+                    try { StartUpdatePhysics(e); }
+                    finally { SequentialPhysics.LeaveWorkerStep(); }
+                }
+                else serial[i] = e != null;
+            });
+            for (int i = 0; i < n; i++)
+                if (serial[i]) StartUpdatePhysics(bodies[i].GameEntity);
+        }
+
         private static void Step(List<DXPhysicBody> bodies)
         {
             long t0 = Stopwatch.GetTimestamp();
             lock (DXPhysicWorld.Sync)
             {
                 DXGame.Current.OnStartPhysics();
+                long ts = Stopwatch.GetTimestamp();
                 PhysicsSleep.Update(bodies); // far zombies at rest lose their body (queued: runs in the line below)
+                long tq = Stopwatch.GetTimestamp();
                 PostMethods().ExecuteAll();
-                for (int i = 0; i < bodies.Count; i++)
-                {
-                    DXEntity e = bodies[i].GameEntity;
-                    if (e != null) StartUpdatePhysics(e);
-                }
+                long tu = Stopwatch.GetTimestamp();
+                if (Profiler.Enabled) { Profiler.Add("physics: before: sleep bookkeeping", tq - ts); Profiler.Add("physics: before: queued body work", tu - tq); }
+                StartUpdateAll(bodies);
                 long t1 = Stopwatch.GetTimestamp();
                 if (Profiler.Enabled) Profiler.Add("physics: before the step (forces)", t1 - t0);
                 if (Profiler.Enabled && DeterministicClock.Ticks % 30 == 0) CountRestingBodies(bodies);
