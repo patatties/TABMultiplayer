@@ -174,6 +174,7 @@ namespace TABMultiplayer.Determinism
             {
                 if (lockTaken) Monitor.Exit(DXGame.SyncLogic);
             }
+            if (Profiler.Enabled && DXPhysicWorld.NUpdates % 120 == 119) OwnPhysics.LogStepProfile(DeterministicClock.Ticks);
             DXPhysicWorld.NUpdates++;
             DXPhysicWorld.Iteration++;
             if (Profiler.Enabled) Profiler.Add("physics: after the step (positions)", Stopwatch.GetTimestamp() - t2);

@@ -73,6 +73,8 @@ typedef void (*EntityCallback)(void *userData);
 
 // Global state. The callbacks are global (not per space), like in the original.
 static cpSpace *g_space = NULL;               // last space made by Space_Create (used by Body_SetAngle)
+static float g_hashDim = 0.0f;   // TABMP_Options
+static int g_hashCount = 10007;
 static CollisionCallback g_onCollision = NULL;
 static SeparationCallback g_onSeparation = NULL;
 
@@ -185,8 +187,20 @@ EXPORT cpSpace *Space_Create(float gravityX, float gravityY, int iterations)
 	space->damping = 0.001f;
 	space->collisionSlop = 0.1f;
 
+	// TABMP option (TABMP_Options; off = the original's bounding-box trees): a spatial hash for both shape indexes,
+	// faster for many objects of about the same size. Results differ from the original, but are the same on every PC.
+	if(g_hashDim > 0.0f) cpSpaceUseSpatialHash(space, g_hashDim, g_hashCount);
+
 	g_space = space;
 	return space;
+}
+
+// TABMP: options set by the mod before the game creates its space (not part of the original's exports).
+// hashDim > 0: Chipmunk's spatial hash with that cell size and table size for the next Space_Create; 0: off.
+EXPORT void TABMP_Options(float hashDim, int hashCount)
+{
+	g_hashDim = hashDim;
+	g_hashCount = hashCount > 0 ? hashCount : 10007;
 }
 
 // Sets the game's collision-begin callback (global; the space argument is ignored).

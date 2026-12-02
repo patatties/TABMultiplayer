@@ -236,6 +236,9 @@ namespace TABMultiplayer
         public int TestPhysicsIterations { get; private set; }
         public bool TestPhysicsSleep { get; private set; } = true;
         /// <summary>Our own build of the physics library (Determinism.OwnPhysics); false = the game's own.</summary>
+        /// <summary>Test: our physics library's spatial hash cell size (0 = the original's trees) and table size.</summary>
+        public float TestPhysicsHashDim { get; private set; }
+        public int TestPhysicsHashCount { get; private set; } = 100003;
         public bool OwnPhysics { get; private set; } = false; // off until the in-game crash with optimised builds is solved (to-do)
         /// <summary>Host's simulation choice (Options > Multiplayer): idle zombies far from every colony think every 2nd tick.</summary>
         public bool PerfFarZombies { get; private set; }
@@ -554,6 +557,8 @@ RestoreSaveOnStart =
                 config.TestPhysicsIterations = GetInt(values, "TestPhysicsIterations", 0);
                 config.TestPhysicsSleep = GetBool(values, "TestPhysicsSleep", true);
                 config.OwnPhysics = GetBool(values, "OwnPhysics", false);
+                if (values.TryGetValue("TestPhysicsHashDim", out var hd) && float.TryParse(hd, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float hdv)) config.TestPhysicsHashDim = hdv;
+                config.TestPhysicsHashCount = GetInt(values, "TestPhysicsHashCount", 100003);
                 config.PerfFarZombies = GetBool(values, "PerfFarZombies", false);
                 config.DebugLogs = GetBool(values, "DebugLogs", false);
                 config.TestRejoinAtTick = GetInt(values, "TestRejoinAtTick", 0);

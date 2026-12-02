@@ -68,6 +68,8 @@ namespace TABMultiplayer.Determinism
                 if (orig == IntPtr.Zero) { Log.Error("OwnPhysics: could not load the game's library " + original + " to redirect it"); return; }
                 if (!Redirect(orig, h)) return;
                 Active = true;
+                _own = h;
+                ApplyOptions(modPath);
                 Tag = "own:" + hash;
                 Log.Info("OwnPhysics: our physics library is loaded (" + hash + ", " + path + ")");
             }
@@ -120,6 +122,46 @@ namespace TABMultiplayer.Determinism
             }
             Log.Info("OwnPhysics: the game's " + Exports.Length + " physics functions now run our library");
             return true;
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void OptionsFn(float hashDim, int hashCount);
+
+        /// <summary>Our library's options, before the game creates its space. They change the simulation: test keys for now.</summary>
+        private static void ApplyOptions(string modPath)
+        {
+            Config c = Config.Load(modPath);
+            IntPtr f = GetProcAddress(_own, "TABMP_Options");
+            if (f == IntPtr.Zero) return;
+            Marshal.GetDelegateForFunctionPointer<OptionsFn>(f)(c.TestPhysicsHashDim, c.TestPhysicsHashCount);
+            if (c.TestPhysicsHashDim > 0) Log.Info("OwnPhysics: spatial hash, cell size " + c.TestPhysicsHashDim + ", table " + c.TestPhysicsHashCount);
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void StepProfileFn([Out] double[] values);
+        private static StepProfileFn _stepProfile;
+        private static IntPtr _own;
+        private static readonly string[] Phases = { "reset", "positions", "shape boxes", "find pairs", "contact graph", "old arbiters",
+            "prestep", "velocities", "cached impulses", "solver", "post-solve" };
+
+        /// <summary>Profiler: milliseconds per native step for each phase of our library's step (since the last call).</summary>
+        public static void LogStepProfile(long tick)
+        {
+            if (!Active) return;
+            try
+            {
+                if (_stepProfile == null)
+                {
+                    IntPtr f = GetProcAddress(_own, "TABMP_StepProfile");
+                    if (f == IntPtr.Zero) return;
+                    _stepProfile = Marshal.GetDelegateForFunctionPointer<StepProfileFn>(f);
+                }
+                var v = new double[12];
+                _stepProfile(v);
+                double steps = Math.Max(1, v[11]);
+                var parts = new System.Text.StringBuilder();
+                for (int i = 0; i < Phases.Length; i++) parts.Append(Phases[i]).Append('=').Append((v[i] / steps).ToString("0.00")).Append(i < Phases.Length - 1 ? ", " : "");
+                Log.Info("Physics step phases at tick " + tick + " (ms per step, " + v[11] + " steps): " + parts);
+            }
+            catch (Exception ex) { Log.Error("OwnPhysics: step profile failed", ex); }
         }
 
         private static bool Same(byte[] a, byte[] b)

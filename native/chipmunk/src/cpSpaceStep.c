@@ -332,11 +332,18 @@ cpShapeUpdateFunc(cpShape *shape, void *unused)
 	cpShapeCacheBB(shape);
 }
 
+// TABMP: time per phase of the step (QueryPerformanceCounter; does not change results). Read with TABMP_StepProfile.
+double tabmp_step_ticks[12]; long long tabmp_step_count;
+extern long long tabmp_qpc(void);
+
 void
 cpSpaceStep(cpSpace *space, cpFloat dt)
 {
 	// don't step if the timestep is 0!
 	if(dt == 0.0f) return;
+	long long t0 = tabmp_qpc(), t;
+	#define TABMP_LAP(i) do{ t = tabmp_qpc(); tabmp_step_ticks[i] += (double)(t - t0); t0 = t; }while(0)
+	tabmp_step_count++;
 	
 	space->stamp++;
 	
@@ -358,6 +365,7 @@ cpSpaceStep(cpSpace *space, cpFloat dt)
 		}
 	}
 	arbiters->num = 0;
+	TABMP_LAP(0);
 
 	cpSpaceLock(space); {
 		// Integrate positions
@@ -367,17 +375,22 @@ cpSpaceStep(cpSpace *space, cpFloat dt)
 		}
 		
 		// Find colliding pairs.
+		TABMP_LAP(1);
 		cpSpacePushFreshContactBuffer(space);
 		cpSpatialIndexEach(space->dynamicShapes, (cpSpatialIndexIteratorFunc)cpShapeUpdateFunc, NULL);
+		TABMP_LAP(2);
 		cpSpatialIndexReindexQuery(space->dynamicShapes, (cpSpatialIndexQueryFunc)cpSpaceCollideShapes, space);
+		TABMP_LAP(3);
 	} cpSpaceUnlock(space, cpFalse);
 	
 	// Rebuild the contact graph (and detect sleeping components if sleeping is enabled)
 	cpSpaceProcessComponents(space, dt);
+	TABMP_LAP(4);
 	
 	cpSpaceLock(space); {
 		// Clear out old cached arbiters and call separate callbacks
 		cpHashSetFilter(space->cachedArbiters, (cpHashSetFilterFunc)cpSpaceArbiterSetFilter, space);
+		TABMP_LAP(5);
 
 		// Prestep the arbiters and constraints.
 		cpFloat slop = space->collisionSlop;
@@ -395,6 +408,7 @@ cpSpaceStep(cpSpace *space, cpFloat dt)
 			constraint->klass->preStep(constraint, dt);
 		}
 	
+		TABMP_LAP(6);
 		// Integrate velocities.
 		cpFloat damping = cpfpow(space->damping, dt);
 		cpVect gravity = space->gravity;
@@ -403,6 +417,7 @@ cpSpaceStep(cpSpace *space, cpFloat dt)
 			body->velocity_func(body, gravity, damping, dt);
 		}
 		
+		TABMP_LAP(7);
 		// Apply cached impulses
 		cpFloat dt_coef = (prev_dt == 0.0f ? 0.0f : dt/prev_dt);
 		for(int i=0; i<arbiters->num; i++){
@@ -414,6 +429,7 @@ cpSpaceStep(cpSpace *space, cpFloat dt)
 			constraint->klass->applyCachedImpulse(constraint, dt_coef);
 		}
 		
+		TABMP_LAP(8);
 		// Run the impulse solver.
 		for(int i=0; i<space->iterations; i++){
 			for(int j=0; j<arbiters->num; j++){
@@ -426,6 +442,7 @@ cpSpaceStep(cpSpace *space, cpFloat dt)
 			}
 		}
 		
+		TABMP_LAP(9);
 		// Run the constraint post-solve callbacks
 		for(int i=0; i<constraints->num; i++){
 			cpConstraint *constraint = (cpConstraint *)constraints->arr[i];
@@ -442,4 +459,5 @@ cpSpaceStep(cpSpace *space, cpFloat dt)
 			handler->postSolveFunc(arb, space, handler->userData);
 		}
 	} cpSpaceUnlock(space, cpTrue);
+	TABMP_LAP(10);
 }
