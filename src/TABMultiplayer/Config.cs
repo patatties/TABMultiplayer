@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 
 namespace TABMultiplayer
 {
@@ -407,6 +408,22 @@ ModeSequence =
 RestoreSaveOnStart =
 
 ";
+
+        /// <summary>
+        /// Write one setting into the ini (the Multiplayer tab of the game's Options): replaces the line "Key = ..." or adds it at
+        /// the end. Other lines and comments stay as they are.
+        /// </summary>
+        public static void SetValue(string modPath, string key, string value)
+        {
+            string path = Path.Combine(modPath, FileName);
+            var lines = File.Exists(path) ? File.ReadAllLines(path).ToList() : new List<string>();
+            int at = lines.FindIndex(l => l.Contains("=") && !l.TrimStart().StartsWith(";") && !l.TrimStart().StartsWith("#")
+                                          && string.Equals(l.Substring(0, l.IndexOf('=')).Trim(), key, StringComparison.OrdinalIgnoreCase));
+            string line = key + " = " + value;
+            if (at >= 0) lines[at] = line; else lines.Add(line);
+            File.WriteAllLines(path, lines);
+            Log.Info("Config: " + line + " (from the Options window)");
+        }
 
         public static Config Load(string modPath)
         {

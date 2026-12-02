@@ -674,6 +674,7 @@ namespace TABMultiplayer.UI
                 case "hostpw": _hostPasswordField?.SetValue(arg); break;
                 case "steam": _steamKind = arg == "off" ? SteamNet.LobbyKind.Off : arg == "public" ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.FriendsOnly; Refresh(); break;
                 case "invite": SteamNet.Invite(); break;
+                case "options": OptionsPage.ShowForTest(); break; // the game's Options window on its Multiplayer tab
                 case "pw": _joinPasswordField?.SetValue(arg); break;
                 case "probe":
                 case "click":
