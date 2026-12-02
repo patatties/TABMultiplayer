@@ -495,8 +495,8 @@ namespace TABMultiplayer.Net
 
         /// <summary>
         /// The safety net after a desync (to-do, phase A): the host saves the game as it is on the host's PC, sends the save
-        /// to everyone, and all players load it, like a game continued from the lobby, without leaving the session. It is
-        /// never automatic: the host types /resync. The desync stays loud: it is on screen and in the log, and its
+        /// to everyone, and all players load it, like a game continued from the lobby, without leaving the session. The host
+        /// types /resync, or it runs by itself a few seconds after a desync (AutoResyncFrame, user 2026-12-02). The desync stays loud: it is on screen and in the log, and its
         /// diagnostics files are written as usual, so it can still be fixed at the cause.
         /// </summary>
         public static void Resync(string reason = "resync")
@@ -581,6 +581,7 @@ namespace TABMultiplayer.Net
         private static void RejoinFrame()
         {
             if (TestRejoin.IsRunning && TestRejoin.Elapsed.TotalSeconds > 3) { TestRejoin.Reset(); AutoSession.RejoinForTest(); }
+            AutoResyncFrame();
             if (!RejoinReload.IsRunning || RejoinReload.Elapsed.TotalSeconds < RejoinReloadSec) return;
             RejoinReload.Reset();
             if (!IsHost || Current != Phase.InGame) return;
@@ -591,11 +592,44 @@ namespace TABMultiplayer.Net
         public static void ShowDesync(long tick, int player)
         {
             string who = player == 1 ? "the host" : (player >= 1 && player <= MaxPlayers && Slots[player - 1].Name.Length > 0 ? Slots[player - 1].Name : "player " + player);
+            bool auto = AutoResyncAllowed();
             string text = "OUT OF SYNC with " + who + " at tick " + tick + " (a bug; the logs are kept). "
-                          + (IsHost ? "Type /resync in the chat to reload everyone from your game." : "The host can type /resync to reload everyone from the host's game.");
+                          + (auto ? "The game reloads from the host's game in a few seconds."
+                              : IsHost ? "Type /resync in the chat to reload everyone from your game." : "The host can type /resync to reload everyone from the host's game.");
+            if (auto && IsHost) AutoResync.Restart();
             AddChat(text);
             Notify();
             try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, Color.OrangeRed, 20000); } catch { }
+        }
+
+        // ---------------- automatic resync ----------------
+
+        /// <summary>
+        /// User's decision (2026-12-02): after a desync the host reloads everyone automatically (the same as /resync), so
+        /// nobody has to type. The desync stays loud: the message, the log and the diagnostics files are as before, so it
+        /// can still be fixed at the cause. The reload waits <see cref="AutoResyncDelaySec"/> s so the diagnostics are
+        /// written and the clients' logs are on their way first. At most <see cref="MaxAutoResyncs"/> per 10 minutes: a
+        /// desync that comes back right after every reload must not turn into an endless reload loop (then /resync by hand).
+        /// </summary>
+        private const int AutoResyncDelaySec = 4;
+        private const int MaxAutoResyncs = 3;
+        private static readonly Stopwatch AutoResync = new Stopwatch();
+        private static readonly List<DateTime> AutoResyncTimes = new List<DateTime>();
+
+        private static bool AutoResyncAllowed()
+        {
+            AutoResyncTimes.RemoveAll(t => (DateTime.UtcNow - t).TotalMinutes > 10);
+            return AutoResyncTimes.Count < MaxAutoResyncs;
+        }
+
+        private static void AutoResyncFrame()
+        {
+            if (!AutoResync.IsRunning || AutoResync.Elapsed.TotalSeconds < AutoResyncDelaySec) return;
+            AutoResync.Reset();
+            if (!IsHost || Current != Phase.InGame || Resyncing) return;
+            AutoResyncTimes.Add(DateTime.UtcNow);
+            Log.Info("Session: automatic resync " + AutoResyncTimes.Count + " of at most " + MaxAutoResyncs + " per 10 minutes");
+            Resync("automatic, after a desync");
         }
 
         private static void InGameNote(string text)
