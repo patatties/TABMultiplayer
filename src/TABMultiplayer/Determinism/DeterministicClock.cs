@@ -560,6 +560,7 @@ namespace TABMultiplayer.Determinism
             {
                 if (!HeadlessFrame) PendingFrame = false; // only inside a frame
                 if (_tickPending) return; // no catch-up next to a running tick
+                if (DecoupledDrawing) return; // ticks already follow each other; and physics must always run on the same kind of thread
                 if (!Active || !CatchUp || HeadlessFrame || !_prepared) return;
                 try
                 {
@@ -697,11 +698,9 @@ namespace TABMultiplayer.Determinism
                 {
                     try
                     {
+                        // Only the logic runs next to the drawing frames. Physics stays on the main thread, in the first frame
+                        // after it (CompletePendingTick), where it always ran: next to drawing it desynced now and then.
                         WaitForGameLogic(game);
-                        _runPhysicsNow = true;
-                        try { UpdatePhysicsCall(game); }
-                        catch (Exception ex) { Log.Error("DeterministicClock: physics after the tick failed", ex); }
-                        finally { _runPhysicsNow = false; }
                     }
                     finally { done.TrySetResult(true); }
                 }) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "TABMP tick finish" };
@@ -729,6 +728,17 @@ namespace TABMultiplayer.Determinism
         /// </summary>
         public static bool DecoupledDrawing = false;
 
+        [System.Runtime.InteropServices.DllImport("msvcrt.dll", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private static extern uint _controlfp(uint newControl, uint mask);
+        private static readonly HashSet<string> FpuLogged = new HashSet<string>();
+
+        /// <summary>Diagnostics: the floating-point control word of this thread (rounding, precision, denormals), once per kind.</summary>
+        private static void LogFpuOnce(string kind)
+        {
+            lock (FpuLogged) { if (!FpuLogged.Add(kind)) return; }
+            try { Log.Info("DeterministicClock: FPU control word on the " + kind + ": 0x" + _controlfp(0, 0).ToString("x8")); } catch { }
+        }
+
         /// <summary>True while this frame draws next to a tick that is still running (see DecoupledDrawing).</summary>
         public static bool PendingFrame { get; private set; }
 
@@ -747,6 +757,7 @@ namespace TABMultiplayer.Determinism
         /// <summary>Frame start: is the last tick done? Then its leftovers first; otherwise this frame only draws.</summary>
         private static void CheckPendingTick(DXGame game)
         {
+            LogFpuOnce("main thread");
             PendingFrame = false;
             if (!_tickPending) return;
             if (!_tickTask.IsCompleted)
@@ -767,6 +778,10 @@ namespace TABMultiplayer.Determinism
             _tickTask = null;
             LogicOverlapping = false;
             if (task?.Exception != null) Log.Error("DeterministicClock: the tick task failed", task.Exception);
+            _runPhysicsNow = true;
+            try { UpdatePhysicsCall(game); }
+            catch (Exception ex) { Log.Error("DeterministicClock: physics after the tick failed", ex); }
+            finally { _runPhysicsNow = false; }
             // The tick frame's finish (the game's FinishFrame and its queue) waited for the tick: now, before anything of this
             // frame, exactly where it ran when the tick and the frame were one.
             try { FinishFrameCall(game); }
@@ -813,14 +828,21 @@ namespace TABMultiplayer.Determinism
             private static bool Prefix(DXGame __instance)
             {
                 if (!PendingFrame) return true;
+                // The camera reads the mouse (edge scrolling) and keys from the input state. A copy of the live input stands in
+                // for the game's own state during this call, so the next real frame still sees every press and release as new.
+                DXInputState own = __instance.InputState;
                 try
                 {
+                    var now = new DXInputState();
+                    try { __instance.Platform.ReadInputState(now); } catch { now = own; }
+                    __instance.InputState = now;
                     if (DXScene.Current != null) UpdateCameraArea(DXScene.Current);
                     GameOnSetCamera(__instance);
                     foreach (DXSystem system in EnabledSystems(__instance))
                         if (system != null && system.Enabled) system.OnSetCamera(); // the level system moves the camera here
                 }
                 catch (Exception ex) { Log.Error("DeterministicClock: camera of a drawing-only frame failed", ex); }
+                finally { __instance.InputState = own; }
                 return false;
             }
         }
@@ -830,6 +852,18 @@ namespace TABMultiplayer.Determinism
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
             private static void Prefix() => FinishPendingTick();
+        }
+
+        /// <summary>
+        /// No input next to a running tick (2026-12-02: desyncs): clicks, keys and hovers run the game's command and selection
+        /// code, which reads and writes state the tick uses. They wait for the next real frame, which compares with the last
+        /// real frame, so a press that is still held is not lost.
+        /// </summary>
+        [HarmonyPatch(typeof(DXGame), "StartFrame")]
+        private static class PendingStartFramePatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix() => !PendingFrame;
         }
 
         [HarmonyPatch(typeof(DXGame), "FinishFrame")]

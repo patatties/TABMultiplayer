@@ -133,6 +133,7 @@ namespace TABMultiplayer.Determinism
                 if (_state == State.Error) { WriteHeartbeat(); return; }
                 System.Threading.Interlocked.Exchange(ref _lastFrameTicks, Stopwatch.GetTimestamp());
                 WriteHeartbeat();
+                if (DeterministicClock.PendingFrame) return; // test steps act like input: not next to a running tick
                 try
                 {
                     Step(__instance);

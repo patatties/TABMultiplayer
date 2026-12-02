@@ -34,10 +34,12 @@ namespace TABMultiplayer.UI
                 _menu = null;
                 try
                 {
-                    if (!Lockstep.Active || !Lockstep.IsHost || Lockstep.PeerGone) return;
+                    if (!Lockstep.Active) return;
                     DXObject menu = DXModalScreen.CurrentModalObject;
                     DXGridLayout layout = menu?.DescendantsZAscending.OfType<DXGridLayout>().FirstOrDefault();
                     if (layout == null) { Log.Error("SaveButton: game menu layout not found"); return; }
+                    AddExitButton(menu, layout);
+                    if (!Lockstep.IsHost || Lockstep.PeerGone) return;
                     var button = new ZXButtonLink("Save (keep playing)");
                     button.MinTimeBetweenActivations = 5000;
                     ZXButtonLink like = layout.DescendantsZAscending.OfType<ZXButtonLink>().LastOrDefault();
@@ -52,6 +54,34 @@ namespace TABMultiplayer.UI
                     Log.Error("SaveButton: could not add the button", ex);
                 }
             }
+        }
+
+        /// <summary>
+        /// "Exit (no save)" for every player of a session game (user, 2026-12-02: Save and Exit filled the save folder). After a
+        /// yes, back to the main menu the way the game's own Save and Exit leaves, only without the save.
+        /// </summary>
+        private static void AddExitButton(DXObject menu, DXGridLayout layout)
+        {
+            var exit = new ZXButtonLink("Exit (no save)");
+            ZXButtonLink like = layout.DescendantsZAscending.OfType<ZXButtonLink>().LastOrDefault();
+            if (like != null) exit.TextRenderer = like.TextRenderer;
+            exit.Activated += _ =>
+            {
+                try
+                {
+                    ZXMessageBox.AskYesNo("Exit without saving?", Lockstep.IsHost
+                            ? "The game is not saved. The other players go back to the lobby."
+                            : "The game is not saved by you. The host and the others play on without your colony's orders.",
+                        () =>
+                        {
+                            Log.Info("SaveButton: exit without saving at tick " + Determinism.DeterministicClock.Ticks);
+                            try { DXModalScreen.RemoveModal(menu); } catch { }
+                            ZXGame.get_Current().ShowStartScreen(null, showLoadScreen: true);
+                        }, () => { });
+                }
+                catch (Exception ex) { Log.Error("SaveButton: exit failed", ex); }
+            };
+            layout.AddRow(exit);
         }
 
         private static void SaveNow(DXObject menu)

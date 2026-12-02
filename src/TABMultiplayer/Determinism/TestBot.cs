@@ -43,7 +43,7 @@ namespace TABMultiplayer.Determinism
             private static void Postfix()
             {
                 if (EveryMs <= 0 || Timer.ElapsedMilliseconds < EveryMs) return;
-                if (!Net.Lockstep.Active || !DeterminismTest.LevelReady || DeterministicClock.Ticks < 90 || DeterministicClock.HeadlessFrame) return;
+                if (!Net.Lockstep.Active || !DeterminismTest.LevelReady || DeterministicClock.Ticks < 90 || DeterministicClock.HeadlessFrame || DeterministicClock.PendingFrame) return;
                 ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
                 if (level == null || DXVision.GUI.DXModalScreen.IsInModal || DXGame.Current.Paused) return;
                 Timer.Restart();
