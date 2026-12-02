@@ -235,6 +235,8 @@ namespace TABMultiplayer
         public bool TestPendingCull { get; private set; } = true;
         public int TestPhysicsIterations { get; private set; }
         public bool TestPhysicsSleep { get; private set; } = true;
+        /// <summary>Our own build of the physics library (Determinism.OwnPhysics); false = the game's own.</summary>
+        public bool OwnPhysics { get; private set; } = false; // off until the in-game crash with optimised builds is solved (to-do)
         /// <summary>Host's simulation choice (Options > Multiplayer): idle zombies far from every colony think every 2nd tick.</summary>
         public bool PerfFarZombies { get; private set; }
         /// <summary>Host's choice (Options > Multiplayer): every PC records every tick's state (to analyse a desync). Costs speed.</summary>
@@ -551,6 +553,7 @@ RestoreSaveOnStart =
                 config.TestPendingCull = GetBool(values, "TestPendingCull", true);
                 config.TestPhysicsIterations = GetInt(values, "TestPhysicsIterations", 0);
                 config.TestPhysicsSleep = GetBool(values, "TestPhysicsSleep", true);
+                config.OwnPhysics = GetBool(values, "OwnPhysics", false);
                 config.PerfFarZombies = GetBool(values, "PerfFarZombies", false);
                 config.DebugLogs = GetBool(values, "DebugLogs", false);
                 config.TestRejoinAtTick = GetInt(values, "TestRejoinAtTick", 0);

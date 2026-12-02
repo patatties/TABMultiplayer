@@ -13,6 +13,11 @@ $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot "dll-check.ps1")
 if (Get-Process TheyAreBillions -ErrorAction SilentlyContinue) { throw "The game is running; close it before deploying." }
 
+# Our own physics library (native\), embedded into TABMultiplayer.dll by the build: build it first (fixed math mode,
+# the same on every CPU). The build is reproducible, so the mod's build id only changes when the library does.
+& (Join-Path $PSScriptRoot "build-physics.ps1") | Out-Host
+if (-not (Test-Path (Join-Path $root "native\bin\DXPhysicsNative.dll"))) { throw "The physics library was not built (tools\build-physics.ps1)" }
+
 for ($try = 1; $try -le $Tries; $try++) {
     $nonce = if ($try -eq 1) { "" } else { (Get-Date -Format "yyyyMMddHHmmss") + "-$try" }
     dotnet build (Join-Path $root "src\TABMultiplayer") -c Release -p:DeployToGame=true "-p:GameDir=$GameDir" "-p:BuildNonce=$nonce" -v q -nologo | Out-Host

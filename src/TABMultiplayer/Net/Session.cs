@@ -235,6 +235,8 @@ namespace TABMultiplayer.Net
             if (protocol != ProtocolVersion.ToString(CultureInfo.InvariantCulture)) refuse = "Different lobby protocol (" + protocol + ", the host has " + ProtocolVersion + ").";
             else if (_passwordHash.Length > 0 && (p.Length < 5 || p[4] != _passwordHash)) refuse = "Wrong or missing password.";
             else if (build != BuildInfo.Id) refuse = "Different build of TAB Multiplayer. Host: " + BuildInfo.Id + " (" + BuildInfo.BuiltUtc + " UTC), you: " + build + ". Install the same zip as the host.";
+            else if ((p.Length > 5 ? p[5] : "orig") != Determinism.OwnPhysics.Tag)
+                refuse = "Different physics library (host: " + Determinism.OwnPhysics.Tag + ", you: " + (p.Length > 5 ? p[5] : "orig") + "). The mod could not load its own on one PC (Smart App Control?); see the log.";
             else if (Current == Phase.InGame && IsRejoin(name, out Slot back))
             {
                 // Reconnect: a player of this game whose link was lost comes back under the same name. The game is
@@ -698,7 +700,7 @@ namespace TABMultiplayer.Net
             int hostPlayer = 1;
             holder[0] = create(line => Received(gen, () => hostPlayer, _ => { }, holder[0], line), reason => Closed(gen, () => hostPlayer, reason));
             lock (LinksGate) Links[1] = holder[0];
-            holder[0].Send("S.HELLO|" + ProtocolVersion + "|" + BuildInfo.Id + "|" + Clean(name) + "|" + passwordHash);
+            holder[0].Send("S.HELLO|" + ProtocolVersion + "|" + BuildInfo.Id + "|" + Clean(name) + "|" + passwordHash + "|" + Determinism.OwnPhysics.Tag);
         }
 
         /// <summary>Client: connecting did not work. Any thread.</summary>

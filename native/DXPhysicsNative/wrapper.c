@@ -27,6 +27,45 @@
 
 #define EXPORT __declspec(dllexport)
 
+// Diagnostics only (toolsbuild-physics.ps1 -Trace): every export writes its name to a file on entry, so a crash in
+// the game shows the last call. Off in normal builds.
+#ifdef TABMP_TRACE
+static FILE *g_trace;
+#include <windows.h>
+// On an access violation: the thread, the registers and every stack value that points into this DLL (return addresses).
+static LONG CALLBACK TabmpCrash(EXCEPTION_POINTERS *e){
+	{	// every exception, written without the C library (no locks): code, address, thread
+		char line[200];
+		int n = wsprintfA(line, "exception %08lx at %p thread %lu\r\n", (unsigned long)e->ExceptionRecord->ExceptionCode,
+			e->ExceptionRecord->ExceptionAddress, GetCurrentThreadId());
+		HANDLE f = CreateFileA("C:/Mods/chipmunk-build/exceptions.txt", FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS, 0, NULL);
+		if(f != INVALID_HANDLE_VALUE){ DWORD w; WriteFile(f, line, (DWORD)n, &w, NULL); CloseHandle(f); }
+	}
+	if(e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || !g_trace) return EXCEPTION_CONTINUE_SEARCH;
+	HMODULE self = NULL;
+	GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)&TabmpCrash, &self);
+	unsigned long long base = (unsigned long long)self, rip = e->ContextRecord->Rip;
+	CONTEXT *c = e->ContextRecord;
+	fprintf(g_trace, "CRASH thread %lu rip=%llx (ours+%llx) addr=%llx\n  rcx=%llx rdx=%llx r8=%llx r9=%llx rsp=%llx rbp=%llx\n",
+		GetCurrentThreadId(), rip, rip - base, (unsigned long long)e->ExceptionRecord->ExceptionInformation[1],
+		c->Rcx, c->Rdx, c->R8, c->R9, c->Rsp, c->Rbp);
+	fflush(g_trace);
+	ULONG_PTR lo = 0, hi = 0;
+	GetCurrentThreadStackLimits(&lo, &hi);
+	unsigned long long *sp = (unsigned long long *)c->Rsp;
+	for(int i = 0; i < 256 && (ULONG_PTR)(sp + i + 1) <= hi; i++){ unsigned long long v = sp[i]; if(v > base && v < base + 0x60000) fprintf(g_trace, "  stack[%d] ours+%llx\n", i, v - base); }
+	fflush(g_trace);
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+static void TabmpTrace(const char *name){
+	if(!g_trace){ g_trace = fopen("C:/Mods/chipmunk-build/trace.txt", "w"); AddVectoredExceptionHandler(1, TabmpCrash); }
+	if(g_trace){ fprintf(g_trace, "%s (thread %lu)\n", name, GetCurrentThreadId()); fflush(g_trace); }
+}
+#define TRACE(name) TabmpTrace(name)
+#else
+#define TRACE(name)
+#endif
+
 // Callback types used by the game (cdecl = the normal x64 convention).
 typedef cpBool (*CollisionCallback)(void *userDataA, void *userDataB);
 typedef void (*SeparationCallback)(void *userDataA, void *userDataB);
@@ -68,6 +107,7 @@ static void WrapperSeparate(cpArbiter *arb, cpSpace *space, cpDataPointer data)
 // positions are printed. It changes nothing else; the game calls it through Sumar.
 EXPORT void Algo(void)
 {
+	TRACE("Algo");
 	cpSpace *space = cpSpaceNew();
 	space->gravity = cpvzero;
 
@@ -103,6 +143,7 @@ EXPORT void Algo(void)
 // Sumar(1, 1) to check that the library loads.
 EXPORT cpVect Sumar(int a, int b)
 {
+	TRACE("Sumar");
 	Algo();
 	OutputDebugStringA("This is an output");
 	return cpv((cpFloat)a, (cpFloat)b);
@@ -114,12 +155,14 @@ EXPORT cpVect Sumar(int a, int b)
 // 1.0 while the space is locked (inside a step or query), else 0.0.
 EXPORT float Space_IsLocked(cpSpace *space)
 {
+	TRACE("Space_IsLocked");
 	return space->locked > 0 ? 1.0f : 0.0f;
 }
 
 // Advances the simulation by dt seconds.
 EXPORT void Space_Step(cpSpace *space, float dt)
 {
+	TRACE("Space_Step");
 	cpSpaceStep(space, dt);
 }
 
@@ -127,6 +170,7 @@ EXPORT void Space_Step(cpSpace *space, float dt)
 // and one collision handler (type 1 against type 0) that calls the game's callbacks.
 EXPORT cpSpace *Space_Create(float gravityX, float gravityY, int iterations)
 {
+	TRACE("Space_Create");
 	cpSpace *space = (cpSpace *)cpcalloc(1, sizeof(cpSpace));
 	cpSpaceInit(space);
 	space->collisionBias = FloatFromBits(TABMP_COLLISION_BIAS_BITS);
@@ -148,12 +192,14 @@ EXPORT cpSpace *Space_Create(float gravityX, float gravityY, int iterations)
 // Sets the game's collision-begin callback (global; the space argument is ignored).
 EXPORT void Space_SetCollisionCallback(cpSpace *space, CollisionCallback fn)
 {
+	TRACE("Space_SetCollisionCallback");
 	g_onCollision = fn;
 }
 
 // Sets the game's separation callback (global; the space argument is ignored).
 EXPORT void Space_SetSeparationCallback(cpSpace *space, SeparationCallback fn)
 {
+	TRACE("Space_SetSeparationCallback");
 	g_onSeparation = fn;
 }
 
@@ -196,6 +242,7 @@ static void AreaVisit(cpShape *shape, void *fn)
 
 EXPORT void Space_GetBodiesInArea(cpSpace *space, float x1, float y1, float x2, float y2, uint32_t mask, EntityCallback func)
 {
+	TRACE("Space_GetBodiesInArea");
 	RunBoxQuery(space, cpBBNew(x1, y1, x2, y2), mask, AreaVisit, (void *)func);
 }
 
@@ -218,6 +265,7 @@ static void RadiusVisit(cpShape *shape, void *data)
 
 EXPORT void Space_GetBodiesInRadius(cpSpace *space, float x, float y, float r, uint32_t mask, EntityCallback func)
 {
+	TRACE("Space_GetBodiesInRadius");
 	struct RadiusCtx c = {x, y, r*r, func};
 	RunBoxQuery(space, cpBBNew(x - r, y - r, r + x, r + y), mask, RadiusVisit, &c);
 }
@@ -243,6 +291,7 @@ static void RadiusFastVisit(cpShape *shape, void *data)
 
 EXPORT int Space_GetBodiesInRadiusFast(cpSpace *space, float x, float y, float r, uint32_t mask, int maxElements, void **elements)
 {
+	TRACE("Space_GetBodiesInRadiusFast");
 	struct RadiusFastCtx c = {x, y, r*r, (float)maxElements, elements, 0};
 	RunBoxQuery(space, cpBBNew(x - r, y - r, r + x, r + y), mask, RadiusFastVisit, &c);
 	return c.count;
@@ -272,6 +321,7 @@ static void NearestVisit(cpShape *shape, void *data)
 
 EXPORT void *Space_GetNearestBody(cpSpace *space, float x, float y, float r, uint32_t mask)
 {
+	TRACE("Space_GetNearestBody");
 	struct NearestCtx c = {9999999.0f, NULL, x, y};
 	RunBoxQuery(space, cpBBNew(x - r, y - r, (x + r) + r, (y + r) + r), mask, NearestVisit, &c);
 
@@ -295,6 +345,7 @@ EXPORT void *Space_GetNearestBody(cpSpace *space, float x, float y, float r, uin
 // dynamic tree up to the best hit so far). Returns its body's userData, or NULL.
 EXPORT void *Space_RayCast(cpSpace *space, float x1, float y1, float x2, float y2, float radius, uint32_t mask)
 {
+	TRACE("Space_RayCast");
 	cpShapeFilter filter = {0, 0, mask};
 	cpSegmentQueryInfo info;
 	cpShape *shape = cpSpaceSegmentQueryFirst(space, cpv(x1, y1), cpv(x2, y2), radius, filter, &info);
@@ -311,6 +362,7 @@ static void AccumulateWidth(cpShape *shape, cpVect point, cpVect normal, cpFloat
 
 EXPORT float Space_GetAvailableSpace(cpSpace *space, float x1, float y1, float x2, float y2, float radius, uint32_t mask)
 {
+	TRACE("Space_GetAvailableSpace");
 	float acc = 0.0f;
 	cpShapeFilter filter = {0, 0, mask};
 	cpSpaceSegmentQuery(space, cpv(x1, y1), cpv(x2, y2), radius, filter, AccumulateWidth, &acc);
@@ -343,12 +395,14 @@ static void AddMainShape(cpSpace *space, cpShape *shape)
 // A body without any shape (circle moment). Shape-based functions crash on it.
 EXPORT cpBody *Body_Create(cpSpace *space, float mass, float x, float y, float radius)
 {
+	TRACE("Body_Create");
 	return NewBody(space, mass, cpMomentForCircle(mass, 0.0f, radius, cpvzero), x, y);
 }
 
 // A dynamic body with one circle shape of the given radius (the shape adds no mass).
 EXPORT cpBody *Body_CreateCircle(cpSpace *space, float mass, float x, float y, float radius)
 {
+	TRACE("Body_CreateCircle");
 	cpBody *body = NewBody(space, mass, cpMomentForCircle(mass, 0.0f, radius, cpvzero), x, y);
 	AddMainShape(space, cpCircleShapeNew(body, radius, cpvzero));
 	return body;
@@ -357,8 +411,43 @@ EXPORT cpBody *Body_CreateCircle(cpSpace *space, float mass, float x, float y, f
 // A dynamic body with one box shape (centred, rounding radius 0.05).
 EXPORT cpBody *Body_CreateRectangle(cpSpace *space, float mass, float x, float y, float width, float height)
 {
+	TRACE("Body_CreateRectangle");
+#ifdef TABMP_TRACE
+	if(g_trace){
+		ULONG_PTR lo = 0, hi = 0; GetCurrentThreadStackLimits(&lo, &hi); volatile char here = 0;
+		fprintf(g_trace, "  args space=%p mass=%g x=%g y=%g w=%g h=%g | stack left %llu bytes of %llu\n", (void *)space, mass, x, y, width, height,
+			(unsigned long long)((ULONG_PTR)&here - lo), (unsigned long long)(hi - lo));
+		fflush(g_trace);
+	}
+#endif
 	cpBody *body = NewBody(space, mass, cpMomentForBox(mass, width, height), x, y);
-	AddMainShape(space, cpBoxShapeNew(body, width, height, 0.05f));
+	TRACE("  rect: body made");
+#ifdef TABMP_TRACE
+	if(g_trace){ fprintf(g_trace, "  mxcsr=%08x\n", __builtin_ia32_stmxcsr()); fflush(g_trace); }
+#endif
+	cpShape *box = (cpShape *)cpPolyShapeAlloc();
+	TRACE("  rect: shape allocated");
+#ifdef TABMP_TRACE
+	{
+		cpVect verts[4] = { cpv(width*0.5f, -height*0.5f), cpv(width*0.5f, height*0.5f), cpv(-width*0.5f, height*0.5f), cpv(-width*0.5f, -height*0.5f) };
+		if(g_trace){ fprintf(g_trace, "  verts at %p, shape at %p\n", (void *)verts, (void *)box); fflush(g_trace); }
+		{	// the code page of cpMomentForPoly: protection and its first bytes
+			MEMORY_BASIC_INFORMATION mi; VirtualQuery((void *)&cpMomentForPoly, &mi, sizeof(mi));
+			unsigned char *p = (unsigned char *)&cpMomentForPoly;
+			if(g_trace){ fprintf(g_trace, "  cpMomentForPoly at %p protect %lx state %lx bytes %02x %02x %02x %02x | +0xf0: %02x %02x %02x %02x\n", (void *)p,
+				mi.Protect, mi.State, p[0], p[1], p[2], p[3], p[0xf0], p[0xf1], p[0xf2], p[0xf3]); fflush(g_trace); }
+		}
+		cpVect c = cpCentroidForPoly(4, verts);
+		if(g_trace){ fprintf(g_trace, "  centroid %g,%g\n", c.x, c.y); fflush(g_trace); }
+		cpFloat m = cpMomentForPoly(1.0f, 4, verts, cpvneg(c), 0.05f);
+		if(g_trace){ fprintf(g_trace, "  moment %g\n", m); fflush(g_trace); }
+	}
+#endif
+	cpBoxShapeInit((cpPolyShape *)box, body, width, height, 0.05f);
+	TRACE("  rect: box initialised");
+	AddMainShape(space, box);
+	TRACE("  rect: shape added");
+
 	return body;
 }
 
@@ -367,6 +456,7 @@ EXPORT cpBody *Body_CreateRectangle(cpSpace *space, float mass, float x, float y
 // the other Body_* shape functions act on.
 EXPORT cpShape *Body_AddSensor(cpBody *body, int shapeKind, float width, float height, uint32_t categoryMask, uint32_t collisionMask)
 {
+	TRACE("Body_AddSensor");
 	cpShape *shape;
 	if(shapeKind == 1){
 		shape = cpCircleShapeNew(body, width, cpvzero);
@@ -388,6 +478,7 @@ EXPORT cpShape *Body_AddSensor(cpBody *body, int shapeKind, float width, float h
 // that still touches another reports a separation. Aborts if the space is locked.
 EXPORT void Body_Dispose(cpBody *body)
 {
+	TRACE("Body_Dispose");
 	cpShape *shape;
 	while((shape = body->shapeList) != NULL){
 		cpSpaceRemoveShape(body->space, shape);
@@ -403,12 +494,14 @@ EXPORT void Body_Dispose(cpBody *body)
 // The body's head shape.
 EXPORT cpShape *Body_GetShape(cpBody *body)
 {
+	TRACE("Body_GetShape");
 	return body->shapeList;
 }
 
 // The shape's userData.
 EXPORT void *Shape_GetUserData(cpShape *shape)
 {
+	TRACE("Shape_GetUserData");
 	return shape->userData;
 }
 
@@ -417,6 +510,7 @@ EXPORT void *Shape_GetUserData(cpShape *shape)
 // overwrites the box corners again).
 EXPORT void Body_SetSize(cpBody *body, float w, float h)
 {
+	TRACE("Body_SetSize");
 	cpShape *shape = body->shapeList;
 	if(!shape) return;
 	if(shape->klass->type == CP_CIRCLE_SHAPE){
@@ -434,6 +528,7 @@ EXPORT void Body_SetSize(cpBody *body, float w, float h)
 // unrotated box (quirk; the game takes the absolute value). No shape: (0, 0).
 EXPORT cpVect Body_GetSize(cpBody *body)
 {
+	TRACE("Body_GetSize");
 	cpShape *shape = body->shapeList;
 	if(!shape) return cpv(0.0f, 0.0f);
 	if(shape->klass->type == CP_CIRCLE_SHAPE){
@@ -451,6 +546,7 @@ EXPORT cpVect Body_GetSize(cpBody *body)
 // Quirk: the reindex goes to the LAST space made by Space_Create, not the body's space.
 EXPORT void Body_SetAngle(cpBody *body, float angle)
 {
+	TRACE("Body_SetAngle");
 	cpBodySetAngle(body, angle);
 	cpSpaceReindexShapesForBody(g_space, body);
 }
@@ -458,30 +554,35 @@ EXPORT void Body_SetAngle(cpBody *body, float angle)
 // The body's angle in radians.
 EXPORT float Body_GetAngle(cpBody *body)
 {
+	TRACE("Body_GetAngle");
 	return body->a;
 }
 
 // Moves the body (wakes it; no reindex, so a static body keeps its old index box).
 EXPORT void Body_SetPosition(cpBody *body, float x, float y)
 {
+	TRACE("Body_SetPosition");
 	cpBodySetPosition(body, cpv(x, y));
 }
 
 // The body's position.
 EXPORT cpVect Body_GetPosition(cpBody *body)
 {
+	TRACE("Body_GetPosition");
 	return body->p;
 }
 
 // Sets the velocity (wakes the body).
 EXPORT void Body_SetVelocity(cpBody *body, float x, float y)
 {
+	TRACE("Body_SetVelocity");
 	cpBodySetVelocity(body, cpv(x, y));
 }
 
 // The body's velocity.
 EXPORT cpVect Body_GetVelocity(cpBody *body)
 {
+	TRACE("Body_GetVelocity");
 	return body->v;
 }
 
@@ -489,42 +590,49 @@ EXPORT cpVect Body_GetVelocity(cpBody *body)
 // No check for a missing shape, like the original.
 EXPORT void Body_SetCollisionCallbackType(cpBody *body, uint32_t type)
 {
+	TRACE("Body_SetCollisionCallbackType");
 	body->shapeList->type = (cpCollisionType)type;
 }
 
 // Sets the mass (the moment stays). Aborts the process for static or kinematic bodies.
 EXPORT void Body_SetMass(cpBody *body, float mass)
 {
+	TRACE("Body_SetMass");
 	cpBodySetMass(body, mass);
 }
 
 // The body's mass.
 EXPORT float Body_GetMass(cpBody *body)
 {
+	TRACE("Body_GetMass");
 	return body->m;
 }
 
 // Sets the force for the next step (wakes the body; the step resets it to zero).
 EXPORT void Body_SetForce(cpBody *body, float x, float y)
 {
+	TRACE("Body_SetForce");
 	cpBodySetForce(body, cpv(x, y));
 }
 
 // The body's current force.
 EXPORT cpVect Body_GetForce(cpBody *body)
 {
+	TRACE("Body_GetForce");
 	return body->f;
 }
 
 // Applies an impulse at a world point.
 EXPORT void Body_ApplyImpulseAtWorldPoint(cpBody *body, float ix, float iy, float wx, float wy)
 {
+	TRACE("Body_ApplyImpulseAtWorldPoint");
 	cpBodyApplyImpulseAtWorldPoint(body, cpv(ix, iy), cpv(wx, wy));
 }
 
 // Adds a force (and its torque) at a world point.
 EXPORT void Body_ApplyForceAtWorldPoint(cpBody *body, float fx, float fy, float wx, float wy)
 {
+	TRACE("Body_ApplyForceAtWorldPoint");
 	cpBodyApplyForceAtWorldPoint(body, cpv(fx, fy), cpv(wx, wy));
 }
 
@@ -532,6 +640,7 @@ EXPORT void Body_ApplyForceAtWorldPoint(cpBody *body, float fx, float fy, float 
 // 4 dynamic + sensor. Any call first clears the head shape's sensor flag.
 EXPORT void Body_SetType(cpBody *body, uint8_t dxType)
 {
+	TRACE("Body_SetType");
 	if(body->shapeList) body->shapeList->sensor = cpFalse;
 	switch(dxType){
 		case 1: cpBodySetType(body, CP_BODY_TYPE_STATIC); break;
@@ -549,6 +658,7 @@ EXPORT void Body_SetType(cpBody *body, uint8_t dxType)
 // 2 dynamic. Crashes on a body without shapes, like the original.
 EXPORT uint8_t Body_GetType(cpBody *body)
 {
+	TRACE("Body_GetType");
 	if(body->shapeList->sensor == 1) return 4;
 	if(body->sleeping.idleTime == INFINITY) return 1;
 	return body->m == INFINITY ? 3 : 2;
@@ -557,12 +667,14 @@ EXPORT uint8_t Body_GetType(cpBody *body)
 // The body's userData.
 EXPORT void *Body_GetUserData(cpBody *body)
 {
+	TRACE("Body_GetUserData");
 	return body->userData;
 }
 
 // Sets the userData of the body and of its head shape.
 EXPORT void Body_SetUserData(cpBody *body, void *data)
 {
+	TRACE("Body_SetUserData");
 	body->userData = data;
 	if(body->shapeList) body->shapeList->userData = data;
 }
@@ -570,30 +682,35 @@ EXPORT void Body_SetUserData(cpBody *body, void *data)
 // Category bits of the head shape (no check for a missing shape).
 EXPORT uint32_t Body_GetCategoryMask(cpBody *body)
 {
+	TRACE("Body_GetCategoryMask");
 	return body->shapeList->filter.categories;
 }
 
 // Collision mask of the head shape (no check for a missing shape).
 EXPORT uint32_t Body_GetCollisionMask(cpBody *body)
 {
+	TRACE("Body_GetCollisionMask");
 	return body->shapeList->filter.mask;
 }
 
 // Sets the head shape's collision mask.
 EXPORT void Body_SetCollisionMask(cpBody *body, uint32_t mask)
 {
+	TRACE("Body_SetCollisionMask");
 	if(body->shapeList) body->shapeList->filter.mask = mask;
 }
 
 // Sets the head shape's category bits.
 EXPORT void Body_SetCategoryMask(cpBody *body, uint32_t mask)
 {
+	TRACE("Body_SetCategoryMask");
 	if(body->shapeList) body->shapeList->filter.categories = mask;
 }
 
 // Quirk: returns TRUE when the two head shapes do NOT touch (filters ignored).
 EXPORT int Body_Collides(cpBody *body1, cpBody *body2)
 {
+	TRACE("Body_Collides");
 	cpContactPointSet set = cpShapesCollide(body1->shapeList, body2->shapeList);
 	return set.count == 0;
 }

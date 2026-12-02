@@ -26,6 +26,8 @@ namespace TABMultiplayer
             Instance.Claim();
             Log.Init(mod.ModPath);
             ExitWatchdog.Install();
+            Determinism.OwnPhysics.Load(mod.ModPath); // before the game loads its own physics library
+            AppDomain.CurrentDomain.FirstChanceException += (s, e) => { if (e.Exception is AccessViolationException) Log.Error("Access violation (first chance): " + e.Exception.Message + " at " + Environment.StackTrace); };
             // Test scripts map "instance N" to its process through this file (the Steam-started process is not the first one).
             try { System.IO.File.WriteAllText(System.IO.Path.Combine(mod.ModPath, "instance" + Instance.FileSuffix + ".pid"), System.Diagnostics.Process.GetCurrentProcess().Id.ToString()); } catch { }
             try

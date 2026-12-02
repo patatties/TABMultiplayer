@@ -265,6 +265,7 @@ namespace TABMultiplayer.Determinism
 
         public static string State()
         {
+            if (OwnPhysics.Active) return "our own library (no trap)";
             System.IntPtr b = GetModuleHandle("DXPhysicsNative.dll");
             if (b == System.IntPtr.Zero) return "library not loaded";
             byte a = System.Runtime.InteropServices.Marshal.ReadByte(b, 0x3ae30), bb = System.Runtime.InteropServices.Marshal.ReadByte(b, 0x3ae31),

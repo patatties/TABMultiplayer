@@ -14,6 +14,9 @@
 #   CP_USE_DOUBLES=0    cpFloat = float, like the original
 #   NDEBUG              no soft asserts (hard asserts stay, like the original)
 param(
+    [switch]$Trace,
+    [string]$Opt = "-O2",
+    [string[]]$Extra = @(),
     [ValidateSet("fixed", "ucrt")][string]$Math = "fixed",
     [string]$Zig = ""
 )
@@ -40,7 +43,7 @@ $sources = @(Get-ChildItem (Join-Path $native "chipmunk\src") -Filter *.c | Sort
 $sources += @(Get-ChildItem (Join-Path $native "DXPhysicsNative") -Filter *.c | Sort-Object Name | ForEach-Object { $_.FullName })
 $flags = @(
     "cc", "-target", "x86_64-windows-gnu", "-mcpu=x86_64",
-    "-shared", "-O2", "-std=gnu99",
+    "-shared", $Opt, "-std=gnu99",
     "-ffp-contract=off", "-fno-fast-math",
     "-DNDEBUG", "-DCP_USE_DOUBLES=0",
     "-I", (Join-Path $native "chipmunk\include"),
@@ -54,6 +57,8 @@ if ($Math -eq "fixed") {
 } else {
     $flags += "-DTABMP_MATH_UCRT=1"
 }
+if ($Trace) { $flags += "-DTABMP_TRACE=1"; Write-Host "Trace build: every export call goes to C:/Mods/chipmunk-build/trace.txt (diagnostics only, slow)" }
+$flags += $Extra
 & $Zig @flags @sources
 if ($LASTEXITCODE -ne 0) { throw "zig cc failed ($LASTEXITCODE)" }
 

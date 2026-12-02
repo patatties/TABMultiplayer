@@ -53,6 +53,11 @@
     <AssemblyMetadata Include="BuildNonce" Value="$(BuildNonce)" />
   </ItemGroup>
 
+  <!-- Our own physics library (tools\build-physics.ps1), embedded: the mod writes and loads it at start (Determinism\OwnPhysics.cs). -->
+  <ItemGroup Condition="Exists('..\..\native\bin\DXPhysicsNative.dll')">
+    <EmbeddedResource Include="..\..\native\bin\DXPhysicsNative.dll" LogicalName="TABMultiplayer.DXPhysicsNative.dll" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="..\..\mod\ModInfos.json" Link="ModInfos.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
