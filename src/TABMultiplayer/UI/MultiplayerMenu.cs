@@ -269,6 +269,7 @@ namespace TABMultiplayer.UI
             DXObject c = panel.Content;
             float w = panel.ContentWidth, y = U * 5f;
             Label(c, 0, y, w, "Games on your network", title: true);
+            Label(c, 0, y + U * 4f, w, "Your mod: " + BuildInfo.Display(), align: ContentAlignment.MiddleRight).ColorHue = Color.LightGray;
             y += U * 30f;
             float listH = panel.Height - U * 175f;
             _games = List(c, 0, y, w, listH, ("Name", 34f), ("Players", 12f), ("Save / map", 26f), ("Where", 14f), ("Version", 14f));
@@ -361,6 +362,7 @@ namespace TABMultiplayer.UI
             DXObject c = panel.Content;
             float w = panel.ContentWidth, y = U * 5f;
             Label(c, 0, y, w, "Host a game", title: true);
+            Label(c, 0, y + U * 4f, w, "Your mod: " + BuildInfo.Display(), align: ContentAlignment.MiddleRight).ColorHue = Color.LightGray;
             y += U * 35f;
             Label(c, 0, y + U * 2f, U * 150f, "Your name");
             _nameField = Field(c, U * 160f, y, U * 250f, PlayerName(), "name");
@@ -767,7 +769,7 @@ namespace TABMultiplayer.UI
                 else if (Session.Current == Session.Phase.Idle && !string.IsNullOrEmpty(Session.Status)) _findStatus.Text = Session.Status;
 
                 _lobbyTitle.Text = !inLobby ? "Not in a lobby: find or host a game first."
-                    : Session.IsHost ? "Your lobby (port " + Session.TcpPort + (Session.HasPassword ? ", password" : "") + ", build " + BuildInfo.Id + ")"
+                    : Session.IsHost ? "Your lobby (port " + Session.TcpPort + (Session.HasPassword ? ", password" : "") + ", " + (BuildInfo.Release ?? "build " + BuildInfo.Id) + ")"
                     : "Lobby of " + Session.Slots[0].Name + " (you are player " + Session.LocalPlayer + ")";
                 _teamHeader.Visible = Session.SettlementsOn;
                 string more = Session.IsHost ? " >" : ""; // clients see the host's choices, without the "click to change" mark

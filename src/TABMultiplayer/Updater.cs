@@ -53,11 +53,20 @@ namespace TABMultiplayer
                     return false;
                 }
                 string releaseBuild = build.Groups[1].Value;
+                Match tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
+                void RememberRelease(string id)
+                {
+                    // For the UI (BuildInfo.Release): which release this DLL is. Only a tag; never blocks the start.
+                    if (!tag.Success) return;
+                    try { File.WriteAllText(Path.Combine(modPath, BuildInfo.ReleaseFile), tag.Groups[1].Value + " " + id); }
+                    catch { }
+                }
                 DateTime releaseTime = DateTime.Parse(published.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
                 DateTime localTime = File.GetLastWriteTimeUtc(dllPath);
                 if (releaseBuild == BuildInfo.Id)
                 {
                     Log.Info("Updater: up to date (build " + BuildInfo.Id + ", checked " + LatestRelease + ")");
+                    RememberRelease(BuildInfo.Id);
                     return false;
                 }
                 if (releaseTime <= localTime) // your own build is recognised by its id above; this only stops downgrades
@@ -91,6 +100,7 @@ namespace TABMultiplayer
 
                 File.Move(dllPath, dllPath + ".old");
                 File.WriteAllBytes(dllPath, dll);
+                RememberRelease(releaseBuild);
                 Log.Info("Updater: installed build " + releaseBuild + "; restarting the game");
                 Restart(modPath);
                 return true;

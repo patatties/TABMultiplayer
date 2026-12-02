@@ -38,6 +38,7 @@ namespace TABMultiplayer
                 Config config = Config.Load(mod.ModPath); // also writes the default ini on first run
                 Log.Info("Config: " + config);
                 if (Updater.CheckAndUpdate(mod.ModPath, config.AutoUpdate)) return; // a newer build was installed; the game restarts
+                Log.Info("Mod version: " + BuildInfo.Display());
                 Determinism.SaveRestorer.UseTestFolder = config.TestSaveFolder; // fixed for the whole process
                 if (config.TestSaveFolder) Log.Info("TestSaveFolder: saves go to " + Determinism.SaveRestorer.InstanceSavesFolder);
                 Determinism.SaveRestorer.RestoreIfConfigured(mod.ModPath, config);

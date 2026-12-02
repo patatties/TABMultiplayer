@@ -35,6 +35,31 @@ namespace TABMultiplayer
             }
         }
 
+        /// <summary>
+        /// The GitHub release this DLL came from ("build-20261202-1221"), or null for a build that was never released (a
+        /// developer's own). From release.txt next to the DLL ("&lt;tag&gt; &lt;build id&gt;"), written by the updater and by
+        /// tools\release.ps1; it only counts when its build id is this DLL's (user, 2026-12-02: the build was nowhere in the UI).
+        /// </summary>
+        public static string Release
+        {
+            get
+            {
+                try
+                {
+                    string file = Path.Combine(ModEntry.Mod.ModPath, ReleaseFile);
+                    if (!File.Exists(file)) return null;
+                    string[] f = File.ReadAllText(file).Trim().Split(' ');
+                    return f.Length >= 2 && f[1] == Id ? f[0] : null;
+                }
+                catch { return null; }
+            }
+        }
+
+        public const string ReleaseFile = "release.txt";
+
+        /// <summary>For people: "build-20261202-1221 (332304182F28)", or "dev build 9F5A292A125F (2026-12-02 12:22 UTC)".</summary>
+        public static string Display() => Release is string r ? r + " (" + Id + ")" : "dev build " + Id + " (" + BuiltUtc + " UTC)";
+
         /// <summary>"0.1.0.0 build 3F2A9C01B7E4 (2026-11-29 15:40 UTC)"</summary>
         public static string Describe() =>
             typeof(BuildInfo).Assembly.GetName().Version + " build " + Id + " (" + BuiltUtc + " UTC)";

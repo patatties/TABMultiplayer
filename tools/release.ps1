@@ -40,6 +40,9 @@ try {
         "`n`nInstall: unzip into <game>\Mods (see docs/install.md). Installed mods update themselves at game start."
     gh release create $tag $zip --repo $Repo --target $branch --title "TAB Multiplayer build $id" --notes $text
     if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+    # Your own game runs this build: name the release next to it (BuildInfo.Release, shown in the multiplayer screen).
+    $gameMod = Join-Path $(if ($env:TAB_GAMEDIR) { $env:TAB_GAMEDIR } else { "F:\SteamLibrary\steamapps\common\They Are Billions" }) "Mods\TABMultiplayer"
+    if (Test-Path $gameMod) { Set-Content (Join-Path $gameMod "release.txt") "$tag $id" -Encoding ascii }
     Write-Host "Released $tag (build $id). Your own game has this build installed too."
 }
 finally {
