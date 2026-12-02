@@ -243,9 +243,34 @@ namespace TABMultiplayer.Determinism
                 DXVision.DXPhysicWorld.Handle = handle;
                 HarmonyLib.AccessTools.Method(Native, "Space_SetCollisionCallback").Invoke(null, new[] { handle, collision });
                 HarmonyLib.AccessTools.Method(Native, "Space_SetSeparationCallback").Invoke(null, new[] { handle, separation });
-                Log.Info("Physics: a fresh native space for the next level (solver iterations " + iterations + ")");
+                Log.Info("Physics: a fresh native space for the next level (solver iterations " + iterations + "); library check: " + PhysicsTrapWatch.State());
             }
             catch (System.Exception ex) { Log.Error("Physics: could not make a fresh space", ex); }
+        }
+    }
+}
+
+namespace TABMultiplayer.Determinism
+{
+    /// <summary>
+    /// Research (2026-12-02, own physics build): the game's physics library has an anti-tamper check. At every Space_Create it
+    /// checksums the running exe against DXPhysicsNative.cfg; on a mismatch (the mod loader's exe) it arms a trap that, after
+    /// 900 + 300*k steps, runs steps with dt*0.1, dt*0.01 or a bad space pointer, chosen by the local clock's seconds. This
+    /// logs the trap's state from the library's memory every 300 ticks (offsets from the static analysis of this one DLL).
+    /// </summary>
+    internal static class PhysicsTrapWatch
+    {
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern System.IntPtr GetModuleHandle(string name);
+
+        public static string State()
+        {
+            System.IntPtr b = GetModuleHandle("DXPhysicsNative.dll");
+            if (b == System.IntPtr.Zero) return "library not loaded";
+            byte a = System.Runtime.InteropServices.Marshal.ReadByte(b, 0x3ae30), bb = System.Runtime.InteropServices.Marshal.ReadByte(b, 0x3ae31),
+                 c = System.Runtime.InteropServices.Marshal.ReadByte(b, 0x3ae32);
+            int steps = System.Runtime.InteropServices.Marshal.ReadInt32(b, 0x3ae18), threshold = System.Runtime.InteropServices.Marshal.ReadInt32(b, 0x39af0);
+            return "trap A(dt*0.1)=" + a + " B(dt*0.01)=" + bb + " C(bad space)=" + c + ", steps " + steps + ", threshold " + threshold;
         }
     }
 }
