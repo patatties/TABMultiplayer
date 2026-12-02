@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-02
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| Claude | Change | **Released build-20261202-0919** (build C3D76E955881, code of commit ba4980b): the fixes from the first friend game. | User: release it so friends get the fixes via auto-update. |
+
 ## 2026-12-01
 
 | Who | Kind | What | Why |
