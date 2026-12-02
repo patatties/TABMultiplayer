@@ -132,6 +132,7 @@ namespace TABMultiplayer.UI
                 case 222: return shift ? '"' : '\'';
                 case 219: return shift ? '{' : '[';
                 case 221: return shift ? '}' : ']';
+                case 220: return shift ? '|' : '\\';                                         // backslash (folder paths)
             }
             return null;
         }

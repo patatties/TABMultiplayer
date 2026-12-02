@@ -100,6 +100,8 @@ namespace TABMultiplayer
         /// <summary>One zip per multiplayer game in game-zips (Net.GameZip).</summary>
         public bool GameZips { get; private set; } = true;
         public bool TestGameZips { get; private set; }
+        /// <summary>Also copy every game zip to this folder (e.g. a network drive); empty: only Mods\TABMultiplayer\game-zips.</summary>
+        public string GameZipFolder { get; private set; } = "";
 
         /// <summary>Unattended lobby test (Net.AutoSession): off / auto / host / join.</summary>
         public string AutoSession { get; private set; } = "";
@@ -490,6 +492,7 @@ RestoreSaveOnStart =
                 config.AutoUpdate = GetBool(values, "AutoUpdate", true);
                 config.GameZips = GetBool(values, "GameZips", true);
                 config.TestGameZips = GetBool(values, "TestGameZips", false);
+                if (values.TryGetValue("GameZipFolder", out var zipFolder)) config.GameZipFolder = zipFolder.Trim();
                 config.NetPlayers = Math.Max(1, Math.Min(4, GetInt(values, "NetPlayers", 2)));
                 if (values.TryGetValue("AutoSession", out var autoSession) && autoSession.Trim().ToLowerInvariant() != "off") config.AutoSession = autoSession.Trim();
                 config.AutoSessionPlayers = Math.Max(1, Math.Min(4, GetInt(values, "AutoSessionPlayers", 2)));

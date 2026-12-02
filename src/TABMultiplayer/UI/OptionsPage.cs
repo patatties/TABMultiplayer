@@ -170,6 +170,34 @@ namespace TABMultiplayer.UI
             note.Location = new PointF(x2, y2 + hostNote.Height + u * 12f); // the left column is full
             c.AddObject(note);
 
+            // Where game zips are also copied to (user, 2026-12-02: a network drive such as W:\). Saved as typed.
+            float yz = note.Location.Y + note.Height + u * 16f;
+            var zipLabel = new DXTextObject
+            {
+                TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.MiddleLeft),
+                Text = "Copy game zips to",
+                MouseClickInteractionEnabled = false,
+            };
+            zipLabel.Width = labelW;
+            zipLabel.Height = u * 22f;
+            zipLabel.Location = new PointF(x2, yz);
+            c.AddObject(zipLabel);
+            var zipField = new TextField(colW - labelW, u * 22f, Config.Load(ModEntry.Mod.ModPath).GameZipFolder ?? "", "folder, e.g. W:\\ (empty: none)") { MaxLength = 120 };
+            zipField.Object.Location = new PointF(x2 + labelW, yz);
+            c.AddObject(zipField.Object);
+            zipField.ChangedText += f => Config.SetValue(ModEntry.Mod.ModPath, "GameZipFolder", f.Value);
+            var zipNote = new DXTextObject
+            {
+                TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.TopLeft),
+                Text = "Every game zip is kept in Mods\\TABMultiplayer\\game-zips and also copied here (for example a network drive).",
+                MouseClickInteractionEnabled = false,
+                ColorHue = Color.LightGray,
+            };
+            zipNote.Width = colW;
+            zipNote.SetHeightAutomatically();
+            zipNote.Location = new PointF(x2, yz + u * 28f);
+            c.AddObject(zipNote);
+
             Refresh();
         }
     }

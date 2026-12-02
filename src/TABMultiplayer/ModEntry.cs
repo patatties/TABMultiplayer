@@ -22,6 +22,7 @@ namespace TABMultiplayer
             Mod = mod;
             Instance.Claim();
             Log.Init(mod.ModPath);
+            ExitWatchdog.Install();
             // Test scripts map "instance N" to its process through this file (the Steam-started process is not the first one).
             try { System.IO.File.WriteAllText(System.IO.Path.Combine(mod.ModPath, "instance" + Instance.FileSuffix + ".pid"), System.Diagnostics.Process.GetCurrentProcess().Id.ToString()); } catch { }
             try

@@ -159,7 +159,7 @@ namespace TABMultiplayer.Net
             try
             {
                 if (!Ready) return;
-                Log.Info("SteamNet: game exits, closing Steam networking first");
+                ExitWatchdog.Step("closing Steam networking");
                 _stopping = true;
                 try { _receiveThread?.Join(1000); } catch { }
                 ulong[] peers;
