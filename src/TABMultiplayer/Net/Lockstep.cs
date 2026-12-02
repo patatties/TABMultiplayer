@@ -964,38 +964,81 @@ namespace TABMultiplayer.Net
                 detail.Header = "draws ids=" + SimRandom.IdCalls + " random=" + SimRandom.RandomCalls + " scene=" + SimRandom.SceneCalls
                                 + " behaviour=" + SimRandom.BehaviourCalls + (colony == null ? "" : " | wood=" + colony.Wood + " stone=" + colony.Stone
                                 + " iron=" + colony.Iron + " oil=" + colony.Oil + " gold=" + colony.Gold + " colonists=" + colony._Colonists);
-            foreach (DXEntity e in DXGame.Current.Entities)
+            // Speed (2026-12-02): every entity's part on all cores (a sum, so the order does not matter), and the
+            // desync-file rows as raw values: on a 512 map at nightmare the text of ~60,000 rows every 30 ticks was a
+            // spike of tens of milliseconds, and it is only read after a desync.
+            List<DXEntity> list = DXGame.Current.Entities.ToList();
+            int n = list.Count;
+            if (_hashParts.Length < n) _hashParts = new ulong[n * 2];
+            ulong[] parts = _hashParts;
+            HashRow[] rows = detail?.Take(n);
+            Action<int> part = i =>
             {
-                if (e == null || e.Disposed || e.GetType() == typeof(DXEntity)) continue; // plain decoration has no life (speed)
+                parts[i] = 0;
+                if (rows != null) rows[i].Name = null;
+                DXEntity e = list[i];
+                if (e == null || e.Disposed || e.GetType() == typeof(DXEntity)) return; // plain decoration has no life (speed)
                 CLife life = e.GetComponent<CLife>();
-                if (life == null) continue;
+                if (life == null) return;
+                string name = e.Template?.Name ?? e.GetType().Name;
                 ulong h = 14695981039346656037UL;
-                foreach (char c in e.Template?.Name ?? e.GetType().Name) { h ^= c; h *= 1099511628211UL; }
+                foreach (char c in name) { h ^= c; h *= 1099511628211UL; }
                 PointF p = e.Position;
+                float angle = e.Angle;
+                int lifeValue = life.Life;
                 h = Mix(h, BitConverter.ToUInt32(BitConverter.GetBytes(p.X), 0));
                 h = Mix(h, BitConverter.ToUInt32(BitConverter.GetBytes(p.Y), 0));
-                h = Mix(h, BitConverter.ToUInt32(BitConverter.GetBytes(e.Angle), 0));
-                h = Mix(h, (uint)life.Life);
+                h = Mix(h, BitConverter.ToUInt32(BitConverter.GetBytes(angle), 0));
+                h = Mix(h, (uint)lifeValue);
                 CCommandable commandable = e.GetComponent<CCommandable>();
+                ZX.Commands.ZXCommand command = null;
+                int queued = 0;
                 if (commandable != null)
                 {
-                    h = Mix(h, (uint)(commandable.get_Command()?.ID ?? -1));
-                    h = Mix(h, (uint)(commandable.OrdersQueued?.Count ?? 0));
+                    command = commandable.get_Command();
+                    queued = commandable.OrdersQueued?.Count ?? 0;
+                    h = Mix(h, (uint)(command?.ID ?? -1));
+                    h = Mix(h, (uint)queued);
                 }
                 int owner = Settlements.Settlements.OwnerOf(e);
                 if (owner != 0) h = Mix(h, (uint)owner);
-                detail?.Rows.Add(e.ID + " " + (e.Template?.Name ?? e.GetType().Name) + " pos " + p.X.ToString("R", CultureInfo.InvariantCulture)
-                                 + "," + p.Y.ToString("R", CultureInfo.InvariantCulture) + " angle " + e.Angle.ToString("R", CultureInfo.InvariantCulture)
-                                 + " life " + life.Life + (commandable == null ? "" : " command " + (commandable.get_Command()?.GetType().Name ?? "-")
-                                 + " queue " + (commandable.OrdersQueued?.Count ?? 0)) + (owner != 0 ? " settlement " + owner : ""));
+                if (rows != null)
+                    rows[i] = new HashRow
+                    {
+                        Id = e.ID, Name = name, P = p, Angle = angle, Life = lifeValue, HasCommandable = commandable != null,
+                        Command = command?.GetType().Name, Queue = queued, Owner = owner,
+                    };
                 ulong z = h;
                 z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL;
                 z = (z ^ (z >> 27)) * 0x94d049bb133111ebUL;
-                sum += z ^ (z >> 31);
-            }
+                parts[i] = z ^ (z >> 31);
+            };
+            if (Determinism.ParallelZombies.Enabled && n >= 4096) Determinism.ParallelZombies.For(n, part);
+            else for (int i = 0; i < n; i++) part(i);
+            for (int i = 0; i < n; i++) sum += parts[i];
             return sum;
         }
 
+        private static ulong[] _hashParts = new ulong[0];
+
+        /// <summary>One entity's part of the state hash, as raw values; made into text only for a desync file.</summary>
+        private struct HashRow
+        {
+            public ulong Id;
+            public string Name;
+            public PointF P;
+            public float Angle;
+            public int Life;
+            public bool HasCommandable;
+            public string Command;
+            public int Queue;
+            public int Owner;
+
+            public string Text() =>
+                Id + " " + Name + " pos " + P.X.ToString("R", CultureInfo.InvariantCulture) + "," + P.Y.ToString("R", CultureInfo.InvariantCulture)
+                + " angle " + Angle.ToString("R", CultureInfo.InvariantCulture) + " life " + Life
+                + (HasCommandable ? " command " + (Command ?? "-") + " queue " + Queue : "") + (Owner != 0 ? " settlement " + Owner : "");
+        }
 
         // ---------------- desync details ----------------
 
@@ -1003,8 +1046,25 @@ namespace TABMultiplayer.Net
         private sealed class HashDetail
         {
             public string Header;
-            public readonly List<string> Rows = new List<string>();
+            public HashRow[] Rows;
+            public int Count;
+
+            /// <summary>Room for <paramref name="n"/> rows (an array of an older detail when one is free).</summary>
+            public HashRow[] Take(int n)
+            {
+                lock (RowPool) Rows = RowPool.Count > 0 && RowPool.Peek().Length >= n ? RowPool.Pop() : null;
+                if (Rows == null) Rows = new HashRow[n + n / 4];
+                Count = n;
+                return Rows;
+            }
+
+            public IEnumerable<string> Lines()
+            {
+                for (int i = 0; i < Count; i++) if (Rows[i].Name != null) yield return Rows[i].Text();
+            }
         }
+
+        private static readonly Stack<HashRow[]> RowPool = new Stack<HashRow[]>();
 
         private static readonly Dictionary<long, HashDetail> Details = new Dictionary<long, HashDetail>();
         private static int _detailFiles;
@@ -1014,7 +1074,13 @@ namespace TABMultiplayer.Net
             lock (Details)
             {
                 Details[tick] = d;
-                foreach (long old in Details.Keys.Where(t => t < tick - HashInterval * 20).ToList()) Details.Remove(old);
+                // The last few hashes only (a remote hash arrives within a second or two): each holds a row per entity.
+                foreach (long old in Details.Keys.Where(t => t < tick - HashInterval * 4).ToList())
+                {
+                    HashRow[] rows = Details[old].Rows;
+                    Details.Remove(old);
+                    if (rows != null) lock (RowPool) if (RowPool.Count < 6) RowPool.Push(rows);
+                }
             }
         }
 
@@ -1028,7 +1094,7 @@ namespace TABMultiplayer.Net
                 string dir = System.IO.Path.Combine(ModEntry.Mod.ModPath, "runs");
                 System.IO.Directory.CreateDirectory(dir);
                 string file = System.IO.Path.Combine(dir, "desync-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-tick" + tick + "-p" + LocalPlayer + ".txt");
-                System.IO.File.WriteAllLines(file, new[] { d.Header }.Concat(d.Rows.OrderBy(r => r, StringComparer.Ordinal)));
+                System.IO.File.WriteAllLines(file, new[] { d.Header }.Concat(d.Lines().OrderBy(r => r, StringComparer.Ordinal)));
                 Log.Info("Lockstep: state hash parts of tick " + tick + " written to " + file);
             }
             catch (Exception ex) { Log.Error("Lockstep: could not write the desync details", ex); }

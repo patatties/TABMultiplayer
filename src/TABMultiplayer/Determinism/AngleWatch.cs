@@ -21,6 +21,10 @@ namespace TABMultiplayer.Determinism
     internal static class AngleWatch
     {
         private static HashSet<ulong> _ids = new HashSet<ulong>();
+
+        /// <summary>Set at start (ModEntry) from the ini: the setter patches exist only when WatchEntities names entities (speed,
+        /// 2026-12-02: angles are set very often; no patch at all is cheaper than a patch that returns at once).</summary>
+        public static bool PatchWanted;
         private static StreamWriter _out;
         private static readonly object Gate = new object();
 
@@ -81,6 +85,8 @@ namespace TABMultiplayer.Determinism
         [HarmonyPatch(typeof(DXEntity), nameof(DXEntity.Angle), MethodType.Setter)]
         private static class AnglePatch
         {
+            [HarmonyPrepare] private static bool Prepare() => PatchWanted;
+
             [HarmonyPrefix]
             private static void Prefix(DXEntity __instance, float value)
             {
@@ -93,6 +99,8 @@ namespace TABMultiplayer.Determinism
         [HarmonyPatch(typeof(CMovable), nameof(CMovable.TargetAngle), MethodType.Setter)]
         private static class TargetAnglePatch
         {
+            [HarmonyPrepare] private static bool Prepare() => PatchWanted;
+
             [HarmonyPrefix]
             private static void Prefix(CMovable __instance, float value)
             {
