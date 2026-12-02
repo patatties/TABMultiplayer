@@ -236,7 +236,7 @@ namespace TABMultiplayer.Determinism
             _occupiedTick = tick;
         }
 
-        private static bool IsFar(DXEntity e)
+        internal static bool IsFar(DXEntity e)
         {
             int bx = e.Cell.X / Block, by = e.Cell.Y / Block;
             if (bx < 0 || by < 0 || bx >= _blocksW || by >= _blocksH) return false;

@@ -105,6 +105,7 @@ namespace TABMultiplayer.Determinism
             lock (DXPhysicWorld.Sync)
             {
                 DXGame.Current.OnStartPhysics();
+                PhysicsSleep.Update(bodies); // far zombies at rest lose their body (queued: runs in the line below)
                 PostMethods().ExecuteAll();
                 for (int i = 0; i < bodies.Count; i++)
                 {
@@ -203,6 +204,48 @@ namespace TABMultiplayer.Determinism
                 }
             }
             catch (System.Exception ex) { Log.Error("PhysicsIterationsPatch failed", ex); }
+        }
+    }
+}
+
+namespace TABMultiplayer.Determinism
+{
+    /// <summary>
+    /// A fresh native physics space at every level load (2026-12-02). The game creates the space once at program start and
+    /// at a level change only disposes the bodies, so the native library's inner state (its spatial tree, reused memory,
+    /// contact cache) carried the history of earlier games. At a resync the PCs stop at different ticks, so that history
+    /// differed, and after the reload the same bodies were solved in a slightly different order: a desync about 30 ticks
+    /// later (found with physics sleep, which creates and removes many bodies). Now every PC starts each level with a new
+    /// space, the same callbacks and the same solver iterations.
+    /// </summary>
+    [HarmonyLib.HarmonyPatch(typeof(DXVision.DXPhysicWorld), nameof(DXVision.DXPhysicWorld.Clear))]
+    internal static class FreshPhysicsSpacePatch
+    {
+        private static readonly System.Type Native = HarmonyLib.AccessTools.TypeByName("DXVision.DXPhysicsNative");
+
+        [HarmonyLib.HarmonyPostfix]
+        private static void Postfix()
+        {
+            try
+            {
+                if (!DXVision.DXPhysicWorld.Initialized || DXVision.DXPhysicWorld.Handle == System.IntPtr.Zero) return;
+                if (DXVision.DXPhysicWorld.Bodies != null && DXVision.DXPhysicWorld.Bodies.Count > 0)
+                {
+                    Log.Info("Physics: " + DXVision.DXPhysicWorld.Bodies.Count + " body/bodies left after the clear; keeping the space");
+                    return;
+                }
+                int iterations = 10;
+                try { int wanted = Config.Load(ModEntry.Mod.ModPath).TestPhysicsIterations; if (wanted > 0) iterations = wanted; } catch { }
+                object collision = HarmonyLib.AccessTools.Field(typeof(DXVision.DXPhysicWorld), "CollisionCallback").GetValue(null);
+                object separation = HarmonyLib.AccessTools.Field(typeof(DXVision.DXPhysicWorld), "SeparationCallback").GetValue(null);
+                // The library has no Space_Dispose (the import exists, the export not): the old space, empty now, stays (a few KB).
+                var handle = (System.IntPtr)HarmonyLib.AccessTools.Method(Native, "Space_Create").Invoke(null, new object[] { 0f, 0f, iterations });
+                DXVision.DXPhysicWorld.Handle = handle;
+                HarmonyLib.AccessTools.Method(Native, "Space_SetCollisionCallback").Invoke(null, new[] { handle, collision });
+                HarmonyLib.AccessTools.Method(Native, "Space_SetSeparationCallback").Invoke(null, new[] { handle, separation });
+                Log.Info("Physics: a fresh native space for the next level (solver iterations " + iterations + ")");
+            }
+            catch (System.Exception ex) { Log.Error("Physics: could not make a fresh space", ex); }
         }
     }
 }
