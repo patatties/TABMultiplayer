@@ -8,6 +8,7 @@ Last updated: 2026-12-01 (phase C decisions).
 
 ## Now
 
+- [ ] **Zombie phase uses only ~4 of 16 cores** (found 2026-12-02 with performance mode: halving the updated zombies saved only ~20% of the phase). Something in the game's zombie update contends (locks, shared caches) or the per-zombie fixed costs dominate. Profile per worker (time per zombie, waiting) before changing anything.
 - [ ] **Desync when the first zombie was engaged** (user, friend game 2026-12-02 09:25, build C3D76E955881, co-op 2 players, new map Frozen Highlands Giant 512, seed 564145604, infected medium). Lockstep DESYNC from tick 3540 on, every check after it. Client file: `runs\desync-20261202-092537-tick3540-p2.txt` (on the laptop, player 2); the host's p1 file is on the host PC. Debug logs were off.
 - [ ] **Host cannot chat in the game** (user, 2026-12-02), so also no /resync. The client can. ChatTest passes, but it calls OnKeyDown directly and skips the engine's keyboard routing (keyboard-interactive objects first). Needs the host's log.
 - [ ] **Build menu: the category buttons disappear on mouse over, only for the host** (user, 2026-12-02). Player 2 does not have it. Likely cause, fixed 2026-12-02 but not reproduced: the second ProcessInputEvents of a frame (end of FinishFrame, where hover events fire) ran with the simulation's last settlement loaded, not our own. The new HoverTest (run-tests `Hover-x-y`) showed 0 wrong-settlement passes in tests, also with the fix off (`TestOldInputContext=true`) and bots. Check in the next friend game; a screenshot would help.

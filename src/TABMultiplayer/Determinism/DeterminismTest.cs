@@ -46,6 +46,8 @@ namespace TABMultiplayer.Determinism
                 _config = Config.Load(ModEntry.Mod.ModPath);
                 Settlements.ResourceBoost.Off(); // single player: the game's own economy
                 bool sessionGame = Net.Session.TakePendingGame();
+                ParallelZombies.PerformanceMode = sessionGame && Net.Session.PerformanceMode; // the host's lobby option, the same on every PC
+                if (ParallelZombies.PerformanceMode) Log.Info("ParallelZombies: performance mode on (idle zombies far from every colony think every 2nd tick)");
                 if (sessionGame)
                 {
                     _config.ForSession(keepTestSettings: Net.AutoSession.Enabled || (Net.Replay.Playing && !string.IsNullOrEmpty(_config.AutoRun)), debugLogs: Net.Session.DebugLogs);

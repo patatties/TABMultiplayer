@@ -123,6 +123,7 @@ namespace TABMultiplayer.Determinism
                     _active = new bool[size];
                 }
                 Settlements.SwarmTargets.Warm(); // a per-tick cache: fill it before many threads read it
+                if (PerformanceMode) UpdateOccupied(DeterministicClock.Ticks);
 
                 long t0 = Stopwatch.GetTimestamp();
                 long tick = DeterministicClock.Ticks;
@@ -179,6 +180,9 @@ namespace TABMultiplayer.Determinism
             DXEntity e = Collected[i];
             _active[i] = false;
             if (e == null || e.Disposed || FreeingToPool(e)) return;
+            // Performance mode: a zombie far from every colony thinks on every 2nd tick only (see UpdateOccupied). Checked
+            // first: the cheap test spares the resting ones the active check too (2026-12-02: that check was most of the cost).
+            if (PerformanceMode && ((DXGame.Current.IAIterationInt + e.HashCode) & 1) != 0 && IsFar(e)) { Interlocked.Increment(ref _skipped); return; }
             if (IsActive(e)) { _active[i] = true; return; }
             Interlocked.Increment(ref _quiet);
             List<Action> buffer = _buffers[i] ?? (_buffers[i] = new List<Action>(2));
@@ -194,6 +198,49 @@ namespace TABMultiplayer.Determinism
             try { Isolated(e); }
             catch (Exception ex) { Interlocked.Increment(ref _faults); Log.Error("ParallelZombies: zombie #" + e.ID + " failed in the parallel phase", ex); }
             finally { _ctx = null; ctx.Entity = null; ctx.Buffer = null; }
+        }
+
+        // ---------------- performance mode (user, 2026-12-02: host's lobby option, off by default) ----------------
+
+        /// <summary>
+        /// On: a quiet zombie (not active, see IsActive) more than <see cref="NearCells"/> cells from every unit and building of
+        /// the players runs its update only on ticks where (tick + its hash) is even, so half of them per tick. A reaction comes
+        /// at most one tick (33 ms) later; checks the game makes every N ticks keep their moments (even N) or come half as often
+        /// (odd N), only for such zombies. Everything is decided from the simulation, so the same on every PC.
+        /// </summary>
+        public static bool PerformanceMode;
+        private const int NearCells = 32, Block = 8;
+        private static bool[] _occupied = new bool[0];
+        private static int _blocksW, _blocksH;
+        private static long _occupiedTick = long.MinValue, _skipped;
+
+        /// <summary>Every 30 ticks: the 8x8-cell blocks within NearCells of a player's unit or building.</summary>
+        private static void UpdateOccupied(long tick)
+        {
+            if (tick >= _occupiedTick && tick < _occupiedTick + 30 && _occupied.Length > 0) return;
+            List<DXEntity>[,] grid = DeterministicClock.EntitiesAtCell();
+            if (grid == null) return;
+            _blocksW = (grid.GetLength(0) + Block - 1) / Block;
+            _blocksH = (grid.GetLength(1) + Block - 1) / Block;
+            if (_occupied.Length != _blocksW * _blocksH) _occupied = new bool[_blocksW * _blocksH];
+            else Array.Clear(_occupied, 0, _occupied.Length);
+            int r = (NearCells + Block - 1) / Block;
+            foreach (DXEntity e in DXGame.Current.Entities)
+            {
+                if (!(e is ZXEntity z) || z.Disposed || z._Team != ZXTeamType.Player) continue;
+                int bx = z.Cell.X / Block, by = z.Cell.Y / Block;
+                for (int x = Math.Max(0, bx - r); x <= Math.Min(_blocksW - 1, bx + r); x++)
+                for (int y = Math.Max(0, by - r); y <= Math.Min(_blocksH - 1, by + r); y++)
+                    _occupied[x * _blocksH + y] = true;
+            }
+            _occupiedTick = tick;
+        }
+
+        private static bool IsFar(DXEntity e)
+        {
+            int bx = e.Cell.X / Block, by = e.Cell.Y / Block;
+            if (bx < 0 || by < 0 || bx >= _blocksW || by >= _blocksH) return false;
+            return !_occupied[bx * _blocksH + by];
         }
 
         [ThreadStatic] private static long _tick;
@@ -478,7 +525,8 @@ namespace TABMultiplayer.Determinism
                      + (_activeCount / _ticks) + " active zombies; phase A " + ms(_phaseATicks).ToString("0.00") + " ms, phase B "
                      + ms(_phaseBTicks).ToString("0.00") + " ms; deferred " + _deferred + " (" + kinds + "); paths " + (_paths / Math.Max(1, _ticks))
                      + "/tick (" + _pathsFailed + " failed, " + ms(_pathTicks).ToString("0.0") + " ms/tick summed over workers); own IDs " + _ids
-                     + "; faults " + _faults);
+                     + "; faults " + _faults + (PerformanceMode ? "; performance mode: " + (_skipped / Math.Max(1, _ticks)) + " far idle zombies rested per tick" : ""));
+            _skipped = 0;
             _quiet = _activeCount = _phaseATicks = _phaseBTicks = _ticks = _paths = _pathsFailed = _pathTicks = 0;
         }
     }
