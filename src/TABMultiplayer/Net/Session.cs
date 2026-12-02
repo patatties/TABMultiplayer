@@ -345,7 +345,7 @@ namespace TABMultiplayer.Net
             if (!IsHost || Current != Phase.Lobby) return;
             foreach (Slot s in Slots) if (s.Player != 1) s.Ready = false; // settings changed: everyone confirms again
             BroadcastLobby();
-            Notify("Resources " + Settlements.ResourceBoost.Label(ResourceFactor) + ", debug logs " + (DebugLogs ? "on" : "off") + ", performance mode " + (PerformanceMode ? "on" : "off"));
+            Notify("Resources " + Settlements.ResourceBoost.Label(ResourceFactor) + ", debug logs " + (DebugLogs ? "on" : "off") + ", far zombies " + (PerformanceMode ? "every 2nd tick" : "every tick"));
         }
 
         /// <summary>The chosen save of a settlement game (mode, settlements, who played which), or null.</summary>

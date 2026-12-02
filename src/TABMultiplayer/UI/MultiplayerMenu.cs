@@ -400,7 +400,7 @@ namespace TABMultiplayer.UI
             Button(c, 0, y, U * 160f, "Create lobby", () =>
             {
                 TextField.ClearFocus();
-                Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs, _performance);
+                PushGameOptions(force: true);
                 if (Session.Host(PlayerName(), ParsePort(_hostPortField), _hostOnNetwork, _hostPasswordField.Value))
                 {
                     SteamNet.HostLobby(SteamNet.Ready ? _steamKind : SteamNet.LobbyKind.Off);
@@ -448,7 +448,7 @@ namespace TABMultiplayer.UI
             _optStart = Option(x1, 1, "Start", PickStart);
             _optResources = Option(x1, 2, "Resources", i => { _resourceChoice = i; PushGameOptions(); });
             _optDebug = Option(x1, 3, "Debug logs", i => { _debugLogs = i == 1; PushGameOptions(); });
-            _optPerformance = Option(x1, 4, "Performance", i => { _performance = i == 1; PushGameOptions(); });
+            _optPerformance = Option(x1, 4, "Performance", _ => SelectPage(PageOptions)); // shown here, chosen on the Options tab
             _optMap = Option(x2, 0, "Map", i => ChangeMap(m => m.Theme = NewMapGame.Themes()[i]));
             _optSize = Option(x2, 1, "Size", i => ChangeMap(m => m.Size = i));
             _optDays = Option(x2, 2, "Days", i => ChangeMap(m => m.Duration = i));
@@ -477,13 +477,18 @@ namespace TABMultiplayer.UI
         }
 
         private static OptionBox _optMode, _optStart, _optResources, _optDebug, _optPerformance, _optMap, _optSize, _optDays, _optInfected;
-        private static bool _performance;
+        private const int PageOptions = 3;
 
-        /// <summary>Host: the resource multiplier, debug logs and performance mode to the session (and from there to everyone).</summary>
-        private static void PushGameOptions()
+        /// <summary>
+        /// Host: the resource multiplier and debug logs (lobby) and the simulation choices of Options > Multiplayer (far zombies,
+        /// physics every 2nd tick) to the session, and from there to everyone.
+        /// </summary>
+        internal static void PushGameOptions(bool force = false)
         {
-            if (!Session.IsHost) return;
-            Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs, _performance);
+            if (!force && !Session.IsHost) return;
+            Config c = Config.Load(ModEntry.Mod.ModPath);
+            Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs, c.PerfFarZombies);
+            Refresh();
         }
 
         private static void PickStart(int i)
@@ -720,9 +725,9 @@ namespace TABMultiplayer.UI
                     : "Income, storage, food, energy, workers and start stock x" + Factor(Session.ResourceFactor) + ".");
             _optDebug.Set(new[] { "Off (least load)", "On (records every tick)" }, Session.DebugLogs ? 1 : 0, host, inLobby,
                 Session.DebugLogs ? "Records every tick, to find bugs afterwards. Costs speed." : "No recording per tick: the lightest load.");
-            _optPerformance.Set(new[] { "Off (as the game)", "On (faster big maps)" }, Session.PerformanceMode ? 1 : 0, host, inLobby,
-                Session.PerformanceMode ? "Idle zombies far from every colony think every 2nd tick: big maps run faster; they react up to 1/30 s later."
-                    : "Every zombie thinks every tick, exactly as in the game.");
+            _optPerformance.Set(new[] { Session.PerformanceMode ? "On [FASTER]" : "Off [STABLE]" }, 0, false, inLobby,
+                (Session.PerformanceMode ? "Idle zombies far from every colony think every 2nd tick. " : "Every zombie thinks every tick. ")
+                + (host ? "Chosen on the Options tab." : "The host's choice."));
             bool mapRows = inLobby && newMap;
             _optMap.Set(themes.Select(NewMapGame.ThemeName).ToList(), Math.Max(0, themes.IndexOf(m.Theme)), host, mapRows, NewMapGame.ThemeDescription(m.Theme));
             _optSize.Set(NewMapGame.Sizes.Select(s => s.Label + " (" + s.Cells + ")").ToList(), size, host, mapRows,
@@ -760,7 +765,7 @@ namespace TABMultiplayer.UI
                     int i = Array.IndexOf(Settlements.ResourceBoost.Choices, Session.ResourceFactor);
                     if (i >= 0) _resourceChoice = i;
                     _debugLogs = Session.DebugLogs;
-                    _performance = Session.PerformanceMode;
+
                 }
                 bool inLobby = Session.Current == Session.Phase.Lobby;
                 if (Session.Current == Session.Phase.Connecting) _findStatus.Text = Session.Status;

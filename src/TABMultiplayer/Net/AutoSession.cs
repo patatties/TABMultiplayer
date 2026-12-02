@@ -55,7 +55,7 @@ namespace TABMultiplayer.Net
             {
                 if (!_opened)
                 {
-                    try { Config cfg = Config.Load(ModEntry.Mod.ModPath); Session.SetGameOptions(cfg.AutoSessionResources, true, cfg.AutoSessionPerformance); } catch { }
+                    try { Config cfg = Config.Load(ModEntry.Mod.ModPath); Session.SetGameOptions(cfg.AutoSessionResources, true, cfg.AutoSessionPerformance || cfg.PerfFarZombies); } catch { }
                     _opened = Session.Host("Instance " + Instance.Id, _port, bindAll: false);
                     // "newmap[:theme,duration,infected]" starts on a new random map instead of a save game.
                     if (_opened && _save.StartsWith("newmap")) Session.SetNewMap(NewMapGame.Settings.Parse(_save.Length > 7 ? _save.Substring(7) : ""));

@@ -228,6 +228,8 @@ namespace TABMultiplayer
         /// <summary>Test: physics on the tick thread next to drawing-only frames (DeterministicClock.PhysicsOnTickThread).</summary>
         public bool TestPhysicsOnTickThread { get; private set; }
         public bool TestPendingCull { get; private set; } = true;
+        /// <summary>Host's simulation choice (Options > Multiplayer): idle zombies far from every colony think every 2nd tick.</summary>
+        public bool PerfFarZombies { get; private set; }
 
         /// <summary>Test only: at this tick instance 2 loses its connection to the host and joins again 3 s later.</summary>
         public int TestRejoinAtTick { get; private set; }
@@ -533,6 +535,7 @@ RestoreSaveOnStart =
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
                 config.TestPhysicsOnTickThread = GetBool(values, "TestPhysicsOnTickThread", false);
                 config.TestPendingCull = GetBool(values, "TestPendingCull", true);
+                config.PerfFarZombies = GetBool(values, "PerfFarZombies", false);
                 config.TestRejoinAtTick = GetInt(values, "TestRejoinAtTick", 0);
                 config.Profile = GetBool(values, "Profile", false);
                 config.TestMayorAutoVote = GetBool(values, "TestMayorAutoVote", false);

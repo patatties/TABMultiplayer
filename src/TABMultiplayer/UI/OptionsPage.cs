@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Drawing;
 using DXVision;
 using DXVision.GUI;
@@ -44,60 +46,122 @@ namespace TABMultiplayer.UI
 
         private static void AddPage(ZXWindowTab window) => Build(window.AddPage("Multiplayer").Panel);
 
+        /// <summary>One setting: an ini key, its choices (ini value, label, what it does).</summary>
+        private sealed class Row
+        {
+            public string Label, Key;
+            public (string Value, string Text, string Description)[] Choices;
+            public Func<Config, int> Current;
+        }
+
+        // [STABLE]: tested in sync, as the game. [FASTER]: more frames or ticks, and says what it risks.
+        private static readonly Row[] ThisPc =
+        {
+            new Row { Label = "Drawing", Key = "DecoupledDrawing", Current = c => c.DecoupledDrawing ? 1 : 0, Choices = new[] {
+                ("false", "Tied to the tick [STABLE]", "STABLE: every frame waits for its tick, so frames per second = ticks per second."),
+                ("true", "Apart from the tick [FASTER]", "FASTER: frames are drawn while a slow tick runs (more frames). Experimental: can still desync.") } },
+            new Row { Label = "Physics thread", Key = "TestPhysicsOnTickThread", Current = c => c.TestPhysicsOnTickThread ? 1 : 0, Choices = new[] {
+                ("false", "Main thread [STABLE]", "STABLE. Only with drawing apart from the tick: physics runs in the next frame (a slower frame)."),
+                ("true", "Tick thread [FASTER]", "FASTER: smoother frames (34 -> 53 fps measured). Only with drawing apart from the tick. Experimental.") } },
+            new Row { Label = "Off-screen units", Key = "TestPendingCull", Current = c => c.TestPendingCull ? 0 : 1, Choices = new[] {
+                ("true", "Skip [FASTER]", "FASTER: frames between two ticks skip units off screen. Only with drawing apart from the tick."),
+                ("false", "Draw all [STABLE]", "STABLE: frames between two ticks go through every unit, as the game does.") } },
+            new Row { Label = "Extra frames", Key = "PendingFrameMs", Current = c => c.PendingFrameMs > 0 ? 0 : 1, Choices = new[] {
+                ("25", "Max 40/s [MORE TICKS]", "More time for the tick. Only with drawing apart from the tick."),
+                ("0", "Unlimited [MORE FPS]", "As many frames as the PC can draw; a little less time for the tick.") } },
+            new Row { Label = "Smooth units", Key = "SmoothDrawing", Current = c => c.SmoothDrawing ? 0 : 1, Choices = new[] {
+                ("true", "On [RECOMMENDED]", "Units are drawn between two ticks, so they move smoothly at any frame rate."),
+                ("false", "Off", "Units are drawn where the last tick left them (small steps). Not faster.") } },
+            new Row { Label = "Auto update", Key = "AutoUpdate", Current = c => c.AutoUpdate ? 0 : 1, Choices = new[] {
+                ("true", "On [RECOMMENDED]", "At game start the mod installs a newer release by itself."),
+                ("false", "Off", "No automatic updates: a game with friends on a newer build is refused.") } },
+        };
+
+        private static readonly Row[] Simulation =
+        {
+            new Row { Label = "Far zombies", Key = "PerfFarZombies", Current = c => c.PerfFarZombies ? 1 : 0, Choices = new[] {
+                ("false", "Every tick [STABLE]", "STABLE: every zombie thinks every tick, as the game."),
+                ("true", "Every 2nd tick [FASTER]", "FASTER on big maps: idle zombies more than 32 cells from every colony think every 2nd tick (react up to 1/30 s later).") } },
+        };
+
         /// <summary>The settings rows on a tab page: in the game's Options window and in the Multiplayer window (user, 2026-12-02).</summary>
         internal static void Build(DXScrollablePanel panel)
         {
             DXObject c = panel.Content;
-            float u = DXScene.ScreenVirtualUnit, w = panel.ContentWidth, y = u * 5f;
+            float u = DXScene.ScreenVirtualUnit, w = panel.ContentWidth;
+            float colW = w * 0.48f, x2 = w * 0.52f, labelW = colW * 0.36f, rowH = u * 22f, descH = u * 30f, step = rowH + descH + u * 8f;
 
-            var title = new DXTextObject
+            void Title(string text, float x, float y)
             {
-                TextRenderer = TextTemplates.Interface.get_TitleSmall().GetNewStyle(null, ContentAlignment.MiddleLeft),
-                Text = "How multiplayer runs on this PC",
-                MouseClickInteractionEnabled = false,
-            };
-            title.Width = w;
-            title.SetHeightAutomatically();
-            title.Location = new PointF(0, y);
-            c.AddObject(title);
-            y += u * 32f;
+                var t = new DXTextObject
+                {
+                    TextRenderer = TextTemplates.Interface.get_TitleSmall().GetNewStyle(null, ContentAlignment.MiddleLeft),
+                    Text = text,
+                    MouseClickInteractionEnabled = false,
+                };
+                t.Width = colW;
+                t.SetHeightAutomatically();
+                t.Location = new PointF(x, y);
+                c.AddObject(t);
+            }
 
-            float rowW = w * 0.75f, labelW = rowW * 0.38f, rowH = u * 22f, descH = u * 28f, step = rowH + descH + u * 10f;
-
-            OptionBox drawing = null, smooth = null, update = null;
+            var boxes = new List<(OptionBox Box, Row Row)>();
             void Refresh()
             {
                 Config now = Config.Load(ModEntry.Mod.ModPath);
-                drawing.Set(new[] { "Tied to the tick (stable)", "Apart from the tick (experimental)" }, now.DecoupledDrawing ? 1 : 0, true, true,
-                    now.DecoupledDrawing
-                        ? "Frames are drawn while a slow tick still runs: more frames per second on busy maps. Experimental: it can still desync now and then."
-                        : "Every frame waits for its tick: frames per second follow the game's speed. The tested, safe setting.");
-                smooth.Set(new[] { "On", "Off" }, now.SmoothDrawing ? 0 : 1, true, true,
-                    now.SmoothDrawing ? "Units are drawn between two ticks, so they move smoothly at any frame rate."
-                                      : "Units are drawn where the last tick left them (they move in small steps).");
-                update.Set(new[] { "On", "Off" }, now.AutoUpdate ? 0 : 1, true, true,
-                    now.AutoUpdate ? "At game start the mod installs a newer release by itself (friends stay on the same build)."
-                                   : "No automatic updates: a game with friends on a newer build is refused.");
+                foreach ((OptionBox box, Row row) in boxes)
+                {
+                    int i = Math.Max(0, Math.Min(row.Choices.Length - 1, row.Current(now)));
+                    box.Set(row.Choices.Select(ch => ch.Text).ToList(), i, true, true, row.Choices[i].Description);
+                }
             }
-            void Pick(string key, string value) { Config.SetValue(ModEntry.Mod.ModPath, key, value); Refresh(); }
+            float Column(Row[] rows, float x, float y)
+            {
+                foreach (Row row in rows)
+                {
+                    Row r = row;
+                    var box = new OptionBox(c, x, y, colW, labelW, rowH, r.Label, i =>
+                    {
+                        Config.SetValue(ModEntry.Mod.ModPath, r.Key, r.Choices[i].Value);
+                        Refresh();
+                        if (rows == Simulation && Net.Session.IsHost && Net.Session.Current == Net.Session.Phase.Lobby)
+                            MultiplayerMenu.PushGameOptions(); // the open lobby gets the host's new choice at once
+                    }, descH);
+                    boxes.Add((box, r));
+                    y += step;
+                }
+                return y;
+            }
 
-            drawing = new OptionBox(c, 0, y, rowW, labelW, rowH, "Drawing", i => Pick("DecoupledDrawing", i == 1 ? "true" : "false"), descH);
-            y += step;
-            smooth = new OptionBox(c, 0, y, rowW, labelW, rowH, "Smooth units", i => Pick("SmoothDrawing", i == 0 ? "true" : "false"), descH);
-            y += step;
-            update = new OptionBox(c, 0, y, rowW, labelW, rowH, "Auto update", i => Pick("AutoUpdate", i == 0 ? "true" : "false"), descH);
-            y += step;
+            float top = u * 5f;
+            Title("This PC", 0, top);
+            Title("Simulation (host's choice)", x2, top);
+            float y1 = Column(ThisPc, 0, top + u * 32f);
+            float y2 = Column(Simulation, x2, top + u * 32f);
+
+            var hostNote = new DXTextObject
+            {
+                TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.TopLeft),
+                Text = "These change the simulation, so they must be the same for everyone: when you host, yours go to every player "
+                       + "of the game. A joining player's own choice here does not count.",
+                MouseClickInteractionEnabled = false,
+                ColorHue = Color.LightGray,
+            };
+            hostNote.Width = colW;
+            hostNote.SetHeightAutomatically();
+            hostNote.Location = new PointF(x2, y2);
+            c.AddObject(hostNote);
 
             var note = new DXTextObject
             {
                 TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.TopLeft),
-                Text = "Changes apply from the next game. Lobby settings (map, mode, resources, performance) are chosen by the host in the lobby.",
+                Text = "Changes apply from the next game. Map, mode and resources are chosen by the host in the lobby.",
                 MouseClickInteractionEnabled = false,
                 ColorHue = Color.LightGray,
             };
             note.Width = w;
             note.SetHeightAutomatically();
-            note.Location = new PointF(0, y);
+            note.Location = new PointF(0, Math.Max(y1, y2));
             c.AddObject(note);
 
             Refresh();
