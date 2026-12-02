@@ -212,6 +212,10 @@ namespace TABMultiplayer
 
         /// <summary>Replay to play from the main menu: a folder name under Mods\TABMultiplayer\replays (or a full path). Empty = none.</summary>
         public string PlayReplay { get; private set; } = "";
+        /// <summary>Replay playback: up to this many ticks per drawn frame (1 = normal speed).</summary>
+        public int FastForwardSpeed { get; private set; } = 1;
+        /// <summary>Replay playback: compare the recorded state hashes and stop at the first difference (default on).</summary>
+        public bool VerifyDeterminism { get; private set; } = true;
 
         /// <summary>Test only: at this tick instance 2 alone gets 1 gold more (a deliberate desync).</summary>
         public int TestDesyncAtTick { get; private set; }
@@ -500,6 +504,8 @@ RestoreSaveOnStart =
                 config.TestPickupAtTick = GetInt(values, "TestPickupAtTick", 0);
                 config.TestOldInputContext = GetBool(values, "TestOldInputContext", false);
                 if (values.TryGetValue("PlayReplay", out var playReplay)) config.PlayReplay = playReplay.Trim();
+                config.FastForwardSpeed = Math.Max(1, Math.Min(50, GetInt(values, "FastForwardSpeed", 1)));
+                config.VerifyDeterminism = GetBool(values, "VerifyDeterminism", true);
                 config.TestDesyncAtTick = GetInt(values, "TestDesyncAtTick", 0);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
                 config.TestRejoinAtTick = GetInt(values, "TestRejoinAtTick", 0);

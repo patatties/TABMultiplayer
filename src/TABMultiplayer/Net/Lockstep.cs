@@ -903,8 +903,10 @@ namespace TABMultiplayer.Net
         /// <summary>End of a logic tick (logic thread): exchange a state hash every HashInterval ticks.</summary>
         public static void OnTickEnd(long tick)
         {
-            if (!Active || PeerGone || tick % HashInterval != 0) return;
-            if (tick % (HashInterval * 10) == 0 && Settlements.Settlements.Active)
+            if (!Active || tick % HashInterval != 0) return;
+            bool exchange = !PeerGone, replay = Replay.WantsHashes; // a replay records or verifies its hashes, also alone
+            if (!exchange && !replay) return;
+            if (exchange && tick % (HashInterval * 10) == 0 && Settlements.Settlements.Active)
             {
                 Log.Info("Economy at tick " + tick + ": " + Settlements.Economy.Describe());
                 Log.Info("Energy at tick " + tick + ": " + Settlements.EnergyGrids.Describe());
@@ -913,6 +915,8 @@ namespace TABMultiplayer.Net
             var detail = new HashDetail();
             ulong h = ComputeStateHash(detail);
             KeepDetail(tick, detail);
+            if (replay) Replay.OnHash(tick, h, detail.Header ?? "", TemplateSummary(detail));
+            if (!exchange) return;
             List<int> compareWith;
             lock (Sync)
             {
@@ -1020,6 +1024,24 @@ namespace TABMultiplayer.Net
         }
 
         private static ulong[] _hashParts = new ulong[0];
+
+        /// <summary>Per entity type: "Name=count:hash;..." (sorted), from the hash just computed (replay verification).</summary>
+        private static string TemplateSummary(HashDetail detail)
+        {
+            var per = new SortedDictionary<string, (int Count, ulong Sum)>(StringComparer.Ordinal);
+            ulong[] parts = _hashParts;
+            for (int i = 0; i < detail.Count && i < parts.Length; i++)
+            {
+                string name = detail.Rows[i].Name;
+                if (name == null) continue;
+                per.TryGetValue(name, out var v);
+                per[name] = (v.Count + 1, v.Sum + parts[i]);
+            }
+            return string.Join(";", per.Select(kv => kv.Key + "=" + kv.Value.Count + ":" + kv.Value.Sum.ToString("x16")));
+        }
+
+        /// <summary>Replay verification: write this tick's rows now (the same file as a lockstep desync).</summary>
+        public static void WriteDetailNow(long tick) => System.Threading.ThreadPool.QueueUserWorkItem(_ => WriteDetail(tick));
 
         /// <summary>One entity's part of the state hash, as raw values; made into text only for a desync file.</summary>
         private struct HashRow

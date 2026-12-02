@@ -146,11 +146,18 @@ namespace TABMultiplayer.Net
             var header = new Dictionary<string, string>();
             var slots = new List<(int Player, int Color, string Name)>();
             var orders = new List<(long, int, int, InputCapture.InputEvent)>();
+            var hashes = new Dictionary<long, (string, string, string)>();
             bool inOrders = false;
             foreach (string line in File.ReadAllLines(file))
             {
                 if (inOrders)
                 {
+                    if (line.StartsWith("H	", StringComparison.Ordinal))
+                    {
+                        string[] hf = line.Split(new[] { '	' }, 5);
+                        if (hf.Length >= 3) hashes[long.Parse(hf[1], CultureInfo.InvariantCulture)] = (hf[2], hf.Length > 3 ? hf[3] : "", hf.Length > 4 ? hf[4] : "");
+                        continue;
+                    }
                     string[] f = line.Split(new[] { '\t' }, 4);
                     if (f.Length < 4) continue;
                     orders.Add((long.Parse(f[0], CultureInfo.InvariantCulture), int.Parse(f[1], CultureInfo.InvariantCulture),
@@ -190,6 +197,14 @@ namespace TABMultiplayer.Net
                      + ", up to tick " + (orders.Count > 0 ? orders.Max(o => o.Item1) : 0));
             Session.BeginReplay(start, players, settlements, slots); // leaves any lobby first (that ends a playback)
             _toPlay = orders;
+            Config cfg = Config.Load(ModEntry.Mod.ModPath);
+            _hashes = hashes;
+            _lastHashTick = hashes.Count > 0 ? hashes.Keys.Max() : 0;
+            _checked = _desyncs = 0;
+            _verified = false;
+            _verify = cfg.VerifyDeterminism;
+            _fastForward = cfg.FastForwardSpeed;
+            Log.Info("Replay: " + hashes.Count + " recorded state hash(es) up to tick " + _lastHashTick + (_verify && hashes.Count > 0 ? ", verifying" : ", not verifying") + ", fast forward x" + _fastForward);
             Playing = true; // before the level loads: the save comes from the session folder, lockstep runs alone
         }
 
@@ -201,10 +216,87 @@ namespace TABMultiplayer.Net
             Log.Info("Replay: " + _toPlay.Count + " order(s) scheduled");
         }
 
+
+        // ================= state hashes: recording and verifying (fast regression tests on one PC) =================
+
+        /// <summary>Lockstep should compute its state hash: this game is recorded, or a playback verifies it.</summary>
+        public static bool WantsHashes
+        {
+            get { lock (Gate) return _writer != null || (Playing && _verify && _hashes != null && _hashes.Count > 0); }
+        }
+
+        /// <summary>Playback: ticks per drawn frame (ini FastForwardSpeed; 1 when not playing).</summary>
+        public static int FastForward => Playing ? _fastForward : 1;
+
+        private static Dictionary<long, (string Hash, string Header, string Templates)> _hashes;
+        private static long _lastHashTick;
+        private static int _checked, _desyncs;
+        private static bool _verify = true, _verified;
+        private static int _fastForward = 1;
+
+        /// <summary>
+        /// Every state hash (every 30 ticks, logic thread): recording writes it into replay.txt, also with debug logs off,
+        /// with the seeded draw counters, the stocks and a hash per entity type; playback compares it.
+        /// </summary>
+        public static void OnHash(long tick, ulong hash, string header, string templates)
+        {
+            string h = hash.ToString("x16");
+            if (!Playing)
+            {
+                lock (Gate)
+                {
+                    if (_writer == null) return;
+                    try { _writer.WriteLine("H\t" + tick.ToString(CultureInfo.InvariantCulture) + "\t" + h + "\t" + header + "\t" + templates); }
+                    catch (Exception ex) { Log.Error("Replay: write failed", ex); _writer = null; }
+                }
+                return;
+            }
+            if (!_verify || _hashes == null || _desyncs > 0 || !_hashes.TryGetValue(tick, out var want)) return;
+            _checked++;
+            if (want.Hash == h)
+            {
+                if (tick >= _lastHashTick && !_verified)
+                {
+                    _verified = true;
+                    Log.Info("REPLAY VERIFIED: 0 DESYNCS (" + _checked + " state hashes compared, up to tick " + tick + ")");
+                    Session.Post(() => ShowOnScreen("Replay verified: 0 desyncs (" + _checked + " hashes, tick " + tick + ")", System.Drawing.Color.LightGreen));
+                }
+                return;
+            }
+            _desyncs++;
+            var sb = new System.Text.StringBuilder();
+            sb.Append("REPLAY DESYNC AT TICK ").Append(tick).Append(" (hash ").Append(h).Append(", recorded ").Append(want.Hash).Append(')');
+            if (want.Header != header) sb.Append("\n  draws/stocks now:      ").Append(header).Append("\n  draws/stocks recorded: ").Append(want.Header);
+            Dictionary<string, string> Parse(string s) => (s ?? "").Split(';').Where(x => x.Contains("=")).ToDictionary(x => x.Substring(0, x.IndexOf('=')), x => x.Substring(x.IndexOf('=') + 1));
+            var now = Parse(templates);
+            var rec = Parse(want.Templates);
+            foreach (string t in now.Keys.Union(rec.Keys).OrderBy(x => x, StringComparer.Ordinal))
+            {
+                now.TryGetValue(t, out string a);
+                rec.TryGetValue(t, out string b);
+                if (a != b) sb.Append("\n  entity type ").Append(t).Append(": now ").Append(a ?? "none").Append(", recorded ").Append(b ?? "none").Append(" (count:hash)");
+            }
+            sb.Append("\n  this playback's rows of that tick: runs/desync-...-tick").Append(tick).Append("-p1.txt (diff with the original game's desync files to find the object)");
+            Log.Error(sb.ToString());
+            Lockstep.WriteDetailNow(tick);
+            Session.Post(() =>
+            {
+                try { PauseVote.SetPausedDirect(DXGame.Current, true); } catch { }
+                ShowOnScreen("REPLAY DESYNC AT TICK " + tick + " (details in TABMultiplayer.log)", System.Drawing.Color.OrangeRed);
+            });
+        }
+
+        private static void ShowOnScreen(string text, System.Drawing.Color color)
+        {
+            try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, color, 30000); } catch { }
+        }
+
         /// <summary>The replay's game ended (back to the menu).</summary>
         public static void Stop()
         {
             if (!Playing) return;
+            if (_verify && _hashes != null && _hashes.Count > 0 && !_verified && _desyncs == 0)
+                Log.Info("REPLAY ENDED EARLY: " + _checked + " state hashes compared, 0 desyncs; the recording goes on to tick " + _lastHashTick);
             Playing = false;
             _toPlay = null;
             Log.Info("Replay: playback ended");

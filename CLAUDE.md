@@ -30,7 +30,18 @@ The user talks to you in Dutch. Answer in Dutch.
   - Announce before launching, and make sure the user is not playing. Once, the user's real Steam session ran in a test window and desynced.
   - Test scripts must restore the player's ini. The normal play ini has `AutoRun` empty, `NetMode=off` and `RecordTicks=0`.
 - **Ask before changing anything in the game folder** other than deploying the mod.
-- The user does not want automatic desync *correction* as the solution. Desyncs must stay loud and be fixed at the cause.
+- Desyncs are fixed at the cause. Since 2026-12-02 the host reloads everyone automatically after a desync (at most 3 per 10 minutes), but the desync stays visible in the log and its diagnostics files are always written.
+
+## Determinism rules (strict)
+
+Every PC must compute exactly the same simulation. Code that runs in the simulation (the logic tick, physics, order application, the frame queues, a level load) must follow these rules. UI, logging, networking and file names may do anything, as long as they never write simulation state.
+
+- **No unseeded or local sources** in simulation paths: no `new System.Random()` without a fixed seed, no `Guid.NewGuid()`, `DateTime.Now/UtcNow`, `Environment.TickCount`, `Stopwatch` or frame time. Use the game's seeded random (SimRandom routes `DXRandom` on the logic tick), `DeterministicClock.Ticks` or `GameTime`. A fixed-seed `System.Random` from simulation data is fine (e.g. ExtraCommandCenters, Mayors).
+- **Ordered iteration only.** Never let the iteration order of a `Dictionary` or `HashSet` decide a result (which entity first, which target, the order of effects). Sort by a stable key (entity ID) first, or iterate an ordered list. Sums, counts and per-key assignments are order-free and fine.
+- **Threads.** Simulation state is written only on the logic tick, the physics step, or between ticks on the main thread. Parallel work (`ParallelZombies.For`, `Parallel.For`) may only touch the item of its own index, and results that touch shared state are applied afterwards in list order. Never read or write simulation state from UI, network or timer threads. Next to a running tick (`DeterministicClock.LogicOverlapping`, `PendingFrame`): no input, no orders, no frame queues, no economy switch, and no physics (2026-12-02: physics next to drawing desynced).
+- **No per-frame simulation.** Anything that runs per drawn frame (render updates, camera, UI) must not change simulation state: frame counts differ per PC. The render's position writes are display-only (RenderPosition).
+- **State that survives a level load** (statics of the game or the mod) must be reset at every game start (example: the colonists' round-robin counter, 2026-12-02).
+- **Test before committing** any change to the clock, the simulation or the frame order: run-tests with two windows (fuzz with bots, latency and a slow window 2, plus a resync test), and a replay with `VerifyDeterminism`.
 
 ## Useful commands
 
@@ -41,6 +52,8 @@ dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + depl
 .\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also UiTest, SaveTest, ChatTest, PingTest, Close, Shot, Freeze, Kill, PauseKey
 .\tools\release.ps1
 ```
+
+- **Replay verification (fast regression test on one PC).** Every session game records `replays\<date>-<name>\replay.txt` with its orders and, every 30 ticks, its state hash (also with debug logs off). Play it back with the ini keys `PlayReplay=<folder name>`, `FastForwardSpeed=10` (up to 10 ticks per drawn frame) and `VerifyDeterminism=true` (the default). The log then ends with `REPLAY VERIFIED: 0 DESYNCS`, or stops at `REPLAY DESYNC AT TICK …` with the differing entity types, draw counters and stocks, and writes that tick's rows to `runs\desync-…`.
 
 - `-Save "<name>"` needs a copy of that save in `<game>\Mods\TABMultiplayer\pinned-saves`. For new-map tests use `-Save newmap` with `RestoreSaveOnStart=` in `-Extra`.
 - Test windows save into `Documents\My Games\They Are Billions\Saves.tests[.iN]` (`TestSaveFolder`), never into the Steam Cloud folder `Saves`.

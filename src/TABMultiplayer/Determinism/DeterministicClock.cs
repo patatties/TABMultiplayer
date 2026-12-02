@@ -429,6 +429,7 @@ namespace TABMultiplayer.Determinism
                     }
 
                     _backlogMs = Math.Min(MaxBacklogMs, _backlogMs + frameMs * __instance.GameSpeed);
+                    if (Net.Replay.FastForward > 1 && _backlogMs < TickMs) _backlogMs = TickMs; // replay fast forward: a tick every frame
                     if (_backlogMs < TickMs) return;
 
                     // The previous logic task must be done before GameTime moves.
@@ -564,19 +565,22 @@ namespace TABMultiplayer.Determinism
                 if (!Active || !CatchUp || HeadlessFrame || !_prepared) return;
                 try
                 {
-                    for (int i = 0; i < MaxExtraTicksPerFrame; i++)
+                    int fastForward = Net.Replay.FastForward; // replay playback (ini FastForwardSpeed): N ticks per drawn frame
+                    int maxExtra = fastForward > 1 ? fastForward - 1 : MaxExtraTicksPerFrame;
+                    for (int i = 0; i < maxExtra; i++)
                     {
+                        if (fastForward > 1) _backlogMs = Math.Max(_backlogMs, TickMs);
                         // Only when clearly behind (speed, 2026-12-01): a frame that draws runs its tick next to the
                         // drawing, so one tick per drawn frame is the smooth steady state; catching up on every small
                         // shortfall traded most frames for a slightly faster game (27 ticks/s at 9 frames/s).
-                        if (_backlogMs < TickMs * CatchUpBehindTicks || __instance.Paused || DXGame.LastGameTimeIAUpdate == 0.0) break;
+                        if ((fastForward <= 1 && _backlogMs < TickMs * CatchUpBehindTicks) || __instance.Paused || DXGame.LastGameTimeIAUpdate == 0.0) break;
                         if (!(DXScene.Current?.RootObject is DXIsometricGridObject)) break;
                         // Keep a minimum frame rate (speed, 2026-12-02): only catch up while this frame plus one more tick
                         // stays within the budget. A PC that cannot keep up then plays a little slower, but keeps drawing
                         // (solo 512 nightmare: 2 frames/s with catch-up after every frame). Lockstep is not affected: every
                         // PC runs the same ticks, only when.
                         double spent = RealTime.Elapsed.TotalMilliseconds - _frameStartMs;
-                        if (FrameBudgetMs > 0 && spent + _headlessTickMs > FrameBudgetMs) break;
+                        if (fastForward <= 1 && FrameBudgetMs > 0 && spent + _headlessTickMs > FrameBudgetMs) break;
                         if (Net.Lockstep.Active && !Net.Lockstep.NextTickReady()) break;
                         long before = Ticks;
                         double t0 = RealTime.Elapsed.TotalMilliseconds;
@@ -837,9 +841,9 @@ namespace TABMultiplayer.Determinism
                     try { __instance.Platform.ReadInputState(now); } catch { now = own; }
                     __instance.InputState = now;
                     if (DXScene.Current != null) UpdateCameraArea(DXScene.Current);
-                    GameOnSetCamera(__instance);
-                    foreach (DXSystem system in EnabledSystems(__instance))
-                        if (system != null && system.Enabled) system.OnSetCamera(); // the level system moves the camera here
+                    // Only the level system: it moves the camera. The other systems' camera-time work (sounds of units on screen,
+                    // minimap...) ran before the tick before; next to a running tick it desynced (2026-12-02, camera on units).
+                    ZX.ZXSystem_GameLevel.get_Current()?.OnSetCamera();
                 }
                 catch (Exception ex) { Log.Error("DeterministicClock: camera of a drawing-only frame failed", ex); }
                 finally { __instance.InputState = own; }
