@@ -831,7 +831,7 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
             private static bool Prefix(DXGame __instance)
             {
-                if (!PendingFrame) return true;
+                if (!PendingFrame) { if (DecoupledDrawing) PendingRenderKeep.NewRealFrame(); return true; }
                 // The camera reads the mouse (edge scrolling) and keys from the input state. A copy of the live input stands in
                 // for the game's own state during this call, so the next real frame still sees every press and release as new.
                 DXInputState own = __instance.InputState;
@@ -844,6 +844,7 @@ namespace TABMultiplayer.Determinism
                     // Only the level system: it moves the camera. The other systems' camera-time work (sounds of units on screen,
                     // minimap...) ran before the tick before; next to a running tick it desynced (2026-12-02, camera on units).
                     ZX.ZXSystem_GameLevel.get_Current()?.OnSetCamera();
+                    PendingRenderKeep.SwitchOnAgain(); // floors, selection circles: switched on per scene update (display only)
                 }
                 catch (Exception ex) { Log.Error("DeterministicClock: camera of a drawing-only frame failed", ex); }
                 finally { __instance.InputState = own; }
