@@ -246,6 +246,7 @@ namespace TABMultiplayer
 
         /// <summary>Test: the host's resource multiplier (1 = the game's own).</summary>
         public float AutoSessionResources { get; private set; } = 1f;
+        public bool AutoSessionPerformance { get; private set; }
 
         /// <summary>
         /// The level load of a Steam session game: always deterministic, never paused by the recorder,
@@ -465,6 +466,7 @@ RestoreSaveOnStart =
                 config.TestBotEveryMs = GetInt(values, "TestBotEveryMs", 0);
                 config.Settlements = GetBool(values, "Settlements", false);
                 if (values.TryGetValue("AutoSessionMode", out var asm)) config.AutoSessionMode = asm.Trim();
+                config.AutoSessionPerformance = GetBool(values, "AutoSessionPerformance", false);
                 if (values.TryGetValue("AutoSessionResources", out var asr) && float.TryParse(asr.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float asrv)) config.AutoSessionResources = asrv;
                 config.TestSelectAnyInstance2 = GetBool(values, "TestSelectAnyInstance2", false);
                 config.TestRich = GetBool(values, "TestRich", false);

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -57,23 +58,21 @@ namespace TABMultiplayer.UI
 
         // Host
         private static TextField _nameField, _hostPortField, _hostPasswordField;
-        private static ZXButtonScreen _scopeButton, _steamButton, _inviteButton;
+        private static OptionBox _scopeBox, _steamBox;
+        private static ZXButtonScreen _inviteButton;
         private static bool _hostOnNetwork = true;
         private static SteamNet.LobbyKind _steamKind = SteamNet.LobbyKind.FriendsOnly;
 
         // Lobby
-        private static DXTextObject _lobbyTitle, _lobbyStatus, _saveText, _mapDetails, _teamHeader, _modeLabel;
-        private static ZXButtonScreen _modeButton;
+        private static DXTextObject _lobbyTitle, _lobbyStatus, _saveText, _mapDetails, _teamHeader;
         private static readonly DXTextObject[] _slotName = new DXTextObject[4], _slotReady = new DXTextObject[4];
-        private static readonly ZXButtonScreen[] _slotColor = new ZXButtonScreen[4], _slotTeam = new ZXButtonScreen[4], _slotAction = new ZXButtonScreen[4];
+        private static readonly OptionBox[] _slotColor = new OptionBox[4], _slotTeam = new OptionBox[4];
+        private static readonly ZXButtonScreen[] _slotAction = new ZXButtonScreen[4];
         private static DXListView _saves;
         private static List<string> _saveNames = new List<string>();
-        private static readonly DXTextObject[] _optionDesc = new DXTextObject[8]; // per option row: what the choice means
-        private static ZXButtonScreen _newMapButton, _themeButton, _durationButton, _infectedButton, _sizeButton, _lobbyResourcesButton, _lobbyDebugButton;
-        private static readonly DXTextObject[] _mapRowLabels = new DXTextObject[4];
         private static readonly DXTextObject[] _chatLines = new DXTextObject[4];
         private static TextField _chatField;
-        private static ZXButtonScreen _readyStartButton, _leaveButton;
+        private static ZXButtonSteam _readyStartButton, _leaveButton; // in the window's own button bar: always visible
 
         // ================= main menu button =================
 
@@ -124,6 +123,11 @@ namespace TABMultiplayer.UI
                 CreateHostPage(_window.AddPage("Host game").Panel);
                 CreateLobbyPage(_window.AddPage("Lobby").Panel);
                 _window.AddButton(ZXWindow.TButtonPosition.Left, "Close", null, DXKeys.Escape, -120).Activated += _ => Close(leave: true);
+                // Lobby: Ready / Start and Leave in the window's button bar, so they never scroll away (user, 2026-12-02).
+                _leaveButton = _window.AddButton(ZXWindow.TButtonPosition.Center, "Leave", null, DXKeys.None, 0);
+                _leaveButton.Activated += _ => Session.Leave("left the lobby");
+                _readyStartButton = _window.AddButton(ZXWindow.TButtonPosition.Right, "Ready", null, DXKeys.None, 0);
+                _readyStartButton.Activated += _ => ReadyOrStart();
                 _lastPhase = Session.Current;
                 Session.Changed += Refresh;
                 _window.Show(null, ZXWindowAnimationType.Blend);
@@ -353,7 +357,6 @@ namespace TABMultiplayer.UI
 
         // ================= Host game =================
 
-        private static ZXButtonScreen _resourcesButton, _debugButton;
         private static int _resourceChoice;   // index in ResourceBoost.Choices (x1 by default)
         private static bool _debugLogs;       // off by default: the least load (user, 2026-12-01)
 
@@ -373,38 +376,20 @@ namespace TABMultiplayer.UI
             _hostPortField.Allowed = char.IsDigit;
             _hostPortField.MaxLength = 5;
             y += U * 32f;
-            Label(c, 0, y + U * 2f, U * 150f, "Who can join");
-            _scopeButton = Button(c, U * 160f, y, U * 250f, "", () => { _hostOnNetwork = !_hostOnNetwork; Refresh(); });
+            _scopeBox = new OptionBox(c, 0, y, U * 410f, U * 160f, U * 22f, "Who can join", i => { _hostOnNetwork = i == 0; Refresh(); });
             y += U * 32f;
             Label(c, 0, y + U * 2f, U * 150f, "Password");
             _hostPasswordField = Field(c, U * 160f, y, U * 250f, "", "optional: leave empty for an open game");
             _hostPasswordField.MaxLength = 32;
             _hostPasswordField.Masked = true;
             y += U * 32f;
-            Label(c, 0, y + U * 2f, U * 150f, "Steam lobby");
-            _steamButton = Button(c, U * 160f, y, U * 250f, "", () =>
+            _steamBox = new OptionBox(c, 0, y, U * 410f, U * 160f, U * 22f, "Steam lobby", i =>
             {
-                _steamKind = _steamKind == SteamNet.LobbyKind.Off ? SteamNet.LobbyKind.FriendsOnly
-                    : _steamKind == SteamNet.LobbyKind.FriendsOnly ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.Off;
+                _steamKind = i == 0 ? SteamNet.LobbyKind.FriendsOnly : i == 1 ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.Off;
                 Refresh();
             });
             y += U * 32f;
-            // Game options of the host (also while the lobby is open): resources and debug logs.
-            Label(c, 0, y + U * 2f, U * 150f, "Resources");
-            _resourcesButton = Button(c, U * 160f, y, U * 250f, "", () =>
-            {
-                _resourceChoice = (_resourceChoice + 1) % Settlements.ResourceBoost.Choices.Length;
-                Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs);
-                Refresh();
-            });
-            y += U * 32f;
-            Label(c, 0, y + U * 2f, U * 150f, "Debug logs");
-            _debugButton = Button(c, U * 160f, y, U * 250f, "", () =>
-            {
-                _debugLogs = !_debugLogs;
-                Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs);
-                Refresh();
-            });
+            Label(c, 0, y + U * 2f, w, "Map, mode, resources, debug logs and performance are set in the lobby.").ColorHue = Color.LightGray;
             y += U * 40f;
             Label(c, 0, y, w,
                 "LAN / internet: players on your network find the game under Find game. Over the internet they connect to your\n" +
@@ -414,7 +399,7 @@ namespace TABMultiplayer.UI
             Button(c, 0, y, U * 160f, "Create lobby", () =>
             {
                 TextField.ClearFocus();
-                Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs);
+                Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs, _performance);
                 if (Session.Host(PlayerName(), ParsePort(_hostPortField), _hostOnNetwork, _hostPasswordField.Value))
                 {
                     SteamNet.HostLobby(SteamNet.Ready ? _steamKind : SteamNet.LobbyKind.Off);
@@ -430,105 +415,99 @@ namespace TABMultiplayer.UI
             DXObject c = panel.Content;
             float w = panel.ContentWidth, y = U * 5f;
             _lobbyTitle = Label(c, 0, y, w, "Not in a lobby", title: true);
-            y += U * 32f;
-            // Columns as fractions of the page width: # | player | colour | team | ready | host action
-            float cNum = 0, cName = w * 0.05f, cColor = w * 0.40f, cTeam = w * 0.56f, cReady = w * 0.70f, cAction = w * 0.82f;
-            Label(c, cNum, y, w * 0.05f, "#");
-            Label(c, cName, y, w * 0.34f, "Player");
+            y += U * 30f;
+            // Players: # | player | colour | settlement | ready | host action (fractions of the page width).
+            float cNum = 0, cName = w * 0.04f, cColor = w * 0.36f, cTeam = w * 0.53f, cReady = w * 0.69f, cAction = w * 0.81f;
+            Label(c, cNum, y, w * 0.04f, "#");
+            Label(c, cName, y, w * 0.31f, "Player");
             Label(c, cColor, y, w * 0.15f, "Colour");
-            _teamHeader = Label(c, cTeam, y, w * 0.13f, "Settlement");
+            _teamHeader = Label(c, cTeam, y, w * 0.15f, "Settlement");
             Label(c, cReady, y, w * 0.11f, "Ready");
-            y += U * 26f;
+            y += U * 22f;
             for (int i = 0; i < 4; i++)
             {
                 int slot = i + 1;
-                Label(c, cNum, y + U * 2f, w * 0.05f, slot.ToString());
-                _slotName[i] = Label(c, cName, y + U * 2f, w * 0.34f, "");
-                _slotColor[i] = Button(c, cColor, y, w * 0.15f, "", () => CycleColor(slot));
-                _slotTeam[i] = Button(c, cTeam, y, w * 0.13f, "", () => CycleTeam(slot));
+                Label(c, cNum, y + U * 2f, w * 0.04f, slot.ToString());
+                _slotName[i] = Label(c, cName, y + U * 2f, w * 0.31f, "");
+                _slotColor[i] = new OptionBox(c, cColor, y, w * 0.15f, 0, U * 22f, "", pick => PickColor(slot, pick));
+                _slotTeam[i] = new OptionBox(c, cTeam, y, w * 0.14f, 0, U * 22f, "", pick => PickTeam(slot, pick));
                 _slotReady[i] = Label(c, cReady, y + U * 2f, w * 0.11f, "");
-                _slotAction[i] = Button(c, cAction, y, w * 0.18f, "", () => SlotAction(slot));
-                y += U * 28f;
+                _slotAction[i] = Button(c, cAction, y, w * 0.19f, "", () => SlotAction(slot));
+                y += U * 24f;
             }
             y += U * 6f;
-            float half = w * 0.66f - U * 5f; // options and their descriptions; the map preview and chat get the rest
-            float bottom = panel.Height - U * 32f;
-            // Game options as rows: a label and one wide button each (user, 2026-12-01: the squeezed buttons were unreadable).
-            // The host clicks them; clients see the same rows without the ">" and can't change them.
-            // Behind each button a short description of the current choice (user, 2026-12-02: a name alone says too little).
-            float row = U * 25f, lx = 0f, lw = half * 0.16f, bx = half * 0.17f, bw = half * 0.30f, y0 = y;
-            float dx = bx + bw + U * 6f, dw = half - dx;
-            DXTextObject RowLabel(int r, string text)
-            {
-                var d = new DXTextObject
-                {
-                    TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.MiddleLeft),
-                    Text = " ",
-                    Clip = true,
-                    MouseClickInteractionEnabled = false,
-                    ColorHue = Color.FromArgb(255, 200, 200, 180),
-                };
-                d.Size = new SizeF(dw, row - U * 1f);
-                d.Location = new PointF(dx, y0 + r * row);
-                c.AddObject(d);
-                _optionDesc[r] = d;
-                return Label(c, lx, y0 + r * row + U * 2f, lw, text);
-            }
-            RowLabel(0, "Mode");
-            _modeButton = Button(c, bx, y0, bw, "", CycleMode);
-            _modeLabel = Label(c, bx, y0, 1, ""); // (kept for older refresh code; unused)
-            RowLabel(1, "Start");
-            _newMapButton = Button(c, bx, y0 + row, bw, "", ToggleNewMapOrSave);
-            _mapRowLabels[0] = RowLabel(2, "Map");
-            _themeButton = Button(c, bx, y0 + 2 * row, bw, "", () => ChangeMap(m =>
-            {
-                List<ZXMapThemeType> themes = NewMapGame.Themes();
-                m.Theme = themes[(themes.IndexOf(m.Theme) + 1) % themes.Count];
-            }));
-            _mapRowLabels[1] = RowLabel(3, "Size");
-            _sizeButton = Button(c, bx, y0 + 3 * row, bw, "", () => ChangeMap(m => m.Size = (Math.Max(0, m.Size) + 1) % NewMapGame.Sizes.Length));
-            _mapRowLabels[2] = RowLabel(4, "Days");
-            _durationButton = Button(c, bx, y0 + 4 * row, bw, "", () => ChangeMap(m => m.Duration = (m.Duration + 1) % NewMapGame.Durations.Length));
-            _mapRowLabels[3] = RowLabel(5, "Infected");
-            _infectedButton = Button(c, bx, y0 + 5 * row, bw, "", () => ChangeMap(m => m.Infected = (m.Infected + 1) % NewMapGame.InfectedLevels.Length));
-            // A save instead of a new map: the list takes the place of the four map rows (host); clients read its name.
-            _saveText = Label(c, 0, y0 + 2 * row + U * 2f, half, "");
-            _mapDetails = Label(c, 0, y0 + 3 * row + U * 2f, half, "");
-            _saves = List(c, 0, y0 + 2 * row, half, 4 * row - U * 3f, ("Multiplayer saves", 100f));
+            // Game settings (user, 2026-12-02: more information than fitted; drop-downs; descriptions not cut off): two
+            // columns of drop-downs, each with a line under it about the current choice. Right: map preview and chat. The
+            // page scrolls when a small screen needs it.
+            float rightW = w * 0.29f, optW = w - rightW - U * 10f, gap = U * 12f, colW = (optW - gap) / 2f;
+            float rowH = U * 22f, descH = U * 25f, step = rowH + descH + U * 4f, labelW = colW * 0.34f, y0 = y;
+            float x1 = 0, x2 = colW + gap;
+            OptionBox Option(float x, int row, string label, Action<int> pick) => new OptionBox(c, x, y0 + row * step, colW, labelW, rowH, label, pick, descH, smallLabel: true);
+            _optMode = Option(x1, 0, "Mode", i => { if (Session.IsHost) Session.SetGameMode((Session.GameMode)i); });
+            _optStart = Option(x1, 1, "Start", PickStart);
+            _optResources = Option(x1, 2, "Resources", i => { _resourceChoice = i; PushGameOptions(); });
+            _optDebug = Option(x1, 3, "Debug logs", i => { _debugLogs = i == 1; PushGameOptions(); });
+            _optPerformance = Option(x1, 4, "Performance", i => { _performance = i == 1; PushGameOptions(); });
+            _optMap = Option(x2, 0, "Map", i => ChangeMap(m => m.Theme = NewMapGame.Themes()[i]));
+            _optSize = Option(x2, 1, "Size", i => ChangeMap(m => m.Size = i));
+            _optDays = Option(x2, 2, "Days", i => ChangeMap(m => m.Duration = i));
+            _optInfected = Option(x2, 3, "Infected", i => ChangeMap(m => m.Infected = i));
+            // A save instead of a new map: the host's list takes the place of the four map settings; clients read its name.
+            _saveText = Label(c, x2, y0 + U * 2f, colW, "");
+            _mapDetails = Label(c, x2, y0 + U * 26f, colW, "");
+            _saves = List(c, x2, y0, colW, 4 * step - U * 8f, ("Multiplayer saves", 100f));
             _saves.SelectedItemChanged += _ =>
             {
                 int i = _saves.SelectedIndex;
                 if (Session.IsHost && i >= 0 && i < _saveNames.Count && _saveNames[i] != Session.SaveName) Session.SetSave(_saveNames[i]);
             };
-            RowLabel(6, "Resources");
-            _lobbyResourcesButton = Button(c, bx, y0 + 6 * row, bw, "", () =>
-            {
-                if (!Session.IsHost) return;
-                _resourceChoice = (_resourceChoice + 1) % Settlements.ResourceBoost.Choices.Length;
-                Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs);
-            });
-            RowLabel(7, "Debug logs");
-            _lobbyDebugButton = Button(c, bx, y0 + 7 * row, bw, "", () =>
-            {
-                if (!Session.IsHost) return;
-                _debugLogs = !_debugLogs;
-                Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs);
-            });
             // Right: the map preview on top, the chat below it.
-            float rx = half + U * 10f, rw = w - rx, previewH = U * 96f;
-            MapPreview.Create(c, new RectangleF(rx, y0, rw, previewH), new RectangleF(rx, y0, rw, previewH));
-            float chatTop = y0 + previewH + U * 4f;
-            for (int i = 0; i < _chatLines.Length; i++) _chatLines[i] = Label(c, rx, chatTop + i * U * 19f, rw, "");
-            float chatY = Math.Min(bottom - U * 30f, chatTop + _chatLines.Length * U * 19f + U * 4f);
-            _chatField = Field(c, rx, chatY, rw, "", "message, Enter sends");
+            float rx = w - rightW, previewH = U * 96f;
+            MapPreview.Create(c, new RectangleF(rx, y0, rightW, previewH), new RectangleF(rx, y0, rightW, previewH));
+            float chatTop = y0 + previewH + U * 6f;
+            for (int i = 0; i < _chatLines.Length; i++) _chatLines[i] = Label(c, rx, chatTop + i * U * 19f, rightW, "");
+            _chatField = Field(c, rx, chatTop + _chatLines.Length * U * 19f + U * 4f, rightW, "", "message, Enter sends");
             _chatField.MaxLength = 120;
             _chatField.Submitted += f => { Session.Chat(f.Value); f.SetValue(""); };
-            // Bottom row as fractions of the page width: Ready/Start | Leave | Invite Steam friends | status
-            _readyStartButton = Button(c, 0, bottom, w * 0.21f, "", ReadyOrStart);
-            _leaveButton = Button(c, w * 0.23f, bottom, w * 0.14f, "Leave", () => Session.Leave("left the lobby"));
-            _inviteButton = Button(c, w * 0.39f, bottom, w * 0.25f, "Invite Steam friends", SteamNet.Invite);
-            _lobbyStatus = Label(c, w * 0.66f, bottom + U * 2f, w * 0.34f, "");
+            // Bottom row: Ready/Start | Leave | Invite Steam friends | status; at the page bottom, or under the settings.
+            float bottom = Math.Max(panel.Height - U * 28f, y0 + 5 * step);
+            _inviteButton = Button(c, 0, bottom, w * 0.25f, "Invite Steam friends", SteamNet.Invite);
+            _lobbyStatus = Label(c, w * 0.27f, bottom + U * 2f, w * 0.73f, "");
         }
+
+        private static OptionBox _optMode, _optStart, _optResources, _optDebug, _optPerformance, _optMap, _optSize, _optDays, _optInfected;
+        private static bool _performance;
+
+        /// <summary>Host: the resource multiplier, debug logs and performance mode to the session (and from there to everyone).</summary>
+        private static void PushGameOptions()
+        {
+            if (!Session.IsHost) return;
+            Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs, _performance);
+        }
+
+        private static void PickStart(int i)
+        {
+            if (!Session.IsHost || (i == 0) == (Session.Mode == "newmap")) return;
+            ToggleNewMapOrSave();
+        }
+
+        private static void PickColor(int slot, int color)
+        {
+            if (slot != Session.LocalPlayer) return;
+            Session.Slot s = Session.Slots[slot - 1];
+            if (Session.Slots.Any(o => o != s && o.Taken && o.Color == color)) { _lobbyStatus.Text = Session.ColorNames[color] + " is taken."; Refresh(); return; }
+            Session.SetColorTeam(color, s.Team);
+        }
+
+        private static void PickTeam(int slot, int index)
+        {
+            if (slot != Session.LocalPlayer) return;
+            Session.SetColorTeam(Session.Slots[slot - 1].Color, index + 1);
+        }
+
+        /// <summary>Settlement numbers 1..players in the lobby (at least 2), or the save's settlements.</summary>
+        private static int SettlementChoices() =>
+            Math.Max(Math.Max(2, Session.Slots.Count(o => o.Taken)), Session.Mode == "save" && Session.SaveInfo != null ? Session.SaveInfo.Count : 0);
 
         /// <summary>Host: start on a new map, or continue a multiplayer save (the newest one; the list picks another).</summary>
         private static void ToggleNewMapOrSave()
@@ -696,6 +675,14 @@ namespace TABMultiplayer.UI
                 case "steam": _steamKind = arg == "off" ? SteamNet.LobbyKind.Off : arg == "public" ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.FriendsOnly; Refresh(); break;
                 case "invite": SteamNet.Invite(); break;
                 case "pw": _joinPasswordField?.SetValue(arg); break;
+                case "probe":
+                case "click":
+                case "tap":
+                {
+                    string[] xy = arg.Split(' ');
+                    HoverTest.Probe(float.Parse(xy[0], CultureInfo.InvariantCulture), float.Parse(xy[1], CultureInfo.InvariantCulture), p[0] != "probe", p[0] == "tap");
+                    break;
+                }
             }
         }
 
@@ -708,31 +695,38 @@ namespace TABMultiplayer.UI
             "Each settlement is its own colony, and the settlements fight each other as well.",
         };
 
-        private static void SetOptionDescriptions(bool inLobby, bool newMap)
+        /// <summary>The lobby's game settings: items, current choices, who may change them, and what each choice means.</summary>
+        private static void RefreshOptions(bool inLobby, bool newMap)
         {
+            bool host = inLobby && Session.IsHost;
             NewMapGame.Settings m = Session.MapSettings;
             int size = m.Size < 0 ? 1 : m.Size;
             int cells = NewMapGame.Sizes[size].Cells;
-            string[] text =
-            {
-                ModeDescriptions[Math.Max(0, Math.Min(ModeDescriptions.Length - 1, (int)Session.Kind))],
-                newMap ? "A new random map, made from the rows below." : "Continue a game from the multiplayer save folder.",
-                NewMapGame.ThemeDescription(m.Theme),
-                cells + " x " + cells + " cells" + (size == 0 ? ", the game's own size." : size == 1 ? ": room for every settlement." : ": the largest map, the heaviest for the PC."),
-                "The final swarm comes at the end of day " + NewMapGame.Durations[m.Duration].Label.Split(' ')[0] + ".",
-                "Zombies on the map: " + (NewMapGame.InfectedLevels[m.Infected].Factor * 100f).ToString("0") + "% of the game's base number (\"high\" = 100%).",
+            List<ZXMapThemeType> themes = NewMapGame.Themes();
+            float[] choices = Settlements.ResourceBoost.Choices;
+            int resources = Math.Max(0, Array.IndexOf(choices, Session.ResourceFactor));
+            string Factor(float f) => f.ToString("0.#", CultureInfo.InvariantCulture);
+
+            _optMode.Set(Session.GameModeNames, (int)Session.Kind, host, inLobby,
+                ModeDescriptions[Math.Max(0, Math.Min(ModeDescriptions.Length - 1, (int)Session.Kind))]);
+            _optStart.Set(new[] { "New map", "Continue a save" }, newMap ? 0 : 1, host, inLobby,
+                newMap ? "A new random map, made from the settings on the right." : "Continue a game from the multiplayer save folder (list on the right).");
+            _optResources.Set(choices.Select(f => Settlements.ResourceBoost.Label(f) + (f == 1f ? " (the game's own)" : "")).ToList(), resources, host, inLobby,
                 Session.ResourceFactor == 1f ? "Income, storage and start stock as in the game."
-                    : "Income, storage, food, energy, workers and start stock x" + Session.ResourceFactor.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + ".",
-                Session.DebugLogs ? "Records every tick, to find bugs afterwards. Costs speed." : "No recording per tick: the lightest load.",
-            };
-            for (int r = 0; r < _optionDesc.Length; r++)
-            {
-                if (_optionDesc[r] == null) continue;
-                bool mapRow = r >= 2 && r <= 5;
-                _optionDesc[r].Visible = inLobby && (!mapRow || newMap);
-                string t = text[r] ?? "";
-                if (_optionDesc[r].Text != t) _optionDesc[r].Text = t.Length == 0 ? " " : t;
-            }
+                    : "Income, storage, food, energy, workers and start stock x" + Factor(Session.ResourceFactor) + ".");
+            _optDebug.Set(new[] { "Off (least load)", "On (records every tick)" }, Session.DebugLogs ? 1 : 0, host, inLobby,
+                Session.DebugLogs ? "Records every tick, to find bugs afterwards. Costs speed." : "No recording per tick: the lightest load.");
+            _optPerformance.Set(new[] { "Off (as the game)", "On (faster big maps)" }, Session.PerformanceMode ? 1 : 0, host, inLobby,
+                Session.PerformanceMode ? "Idle zombies far from every colony think every 2nd tick: big maps run faster; they react up to 1/30 s later."
+                    : "Every zombie thinks every tick, exactly as in the game.");
+            bool mapRows = inLobby && newMap;
+            _optMap.Set(themes.Select(NewMapGame.ThemeName).ToList(), Math.Max(0, themes.IndexOf(m.Theme)), host, mapRows, NewMapGame.ThemeDescription(m.Theme));
+            _optSize.Set(NewMapGame.Sizes.Select(s => s.Label + " (" + s.Cells + ")").ToList(), size, host, mapRows,
+                cells + " x " + cells + " cells" + (size == 0 ? ", the game's own size." : size == 1 ? ": room for every settlement." : ": the largest map, the heaviest for the PC."));
+            _optDays.Set(NewMapGame.Durations.Select(d => d.Label).ToList(), m.Duration, host, mapRows,
+                "The final swarm comes at the end of day " + NewMapGame.Durations[m.Duration].Label.Split(' ')[0] + ".");
+            _optInfected.Set(NewMapGame.InfectedLevels.Select(l => l.Label).ToList(), m.Infected, host, mapRows,
+                "Zombies on the map: " + (NewMapGame.InfectedLevels[m.Infected].Factor * 100f).ToString("0") + "% of the game's base number (\"high\" = 100%).");
         }
 
         private static void Refresh()
@@ -753,17 +747,17 @@ namespace TABMultiplayer.UI
                     _statusBeforeSearch = string.IsNullOrEmpty(Session.Status) ? "" : Session.Status.TrimEnd('.') + ". ";
                     Search();
                 }
-                SetText(_scopeButton, _hostOnNetwork ? "LAN / internet" : "This PC only");
-                SetText(_steamButton, !SteamNet.Ready ? "Steam not available" : _steamKind == SteamNet.LobbyKind.Off ? "Off" : _steamKind == SteamNet.LobbyKind.Public ? "Public (anyone can find it)" : "Friends only");
+                _scopeBox.Set(new[] { "LAN / internet", "This PC only" }, _hostOnNetwork ? 0 : 1, true, true);
+                _steamBox.Set(SteamNet.Ready ? new[] { "Friends only", "Public (anyone can find it)", "Off" } : new[] { "Steam not available" },
+                    !SteamNet.Ready ? 0 : _steamKind == SteamNet.LobbyKind.FriendsOnly ? 0 : _steamKind == SteamNet.LobbyKind.Public ? 1 : 2, SteamNet.Ready, true);
                 _inviteButton.Visible = Session.Current == Session.Phase.Lobby && SteamNet.InLobby;
-                if (Session.IsHost) // a chosen save sets its own multiplier
+                if (Session.IsHost) // a chosen save sets its own multiplier; the lobby shows the session's options
                 {
                     int i = Array.IndexOf(Settlements.ResourceBoost.Choices, Session.ResourceFactor);
                     if (i >= 0) _resourceChoice = i;
+                    _debugLogs = Session.DebugLogs;
+                    _performance = Session.PerformanceMode;
                 }
-                SetText(_resourcesButton,Settlements.ResourceBoost.Label(Settlements.ResourceBoost.Choices[_resourceChoice])
-                                          + (_resourceChoice == 0 ? " (the game's own)" : " (income, capacity, start)") + " >");
-                SetText(_debugButton, _debugLogs ? "On (records every tick) >" : "Off (least load) >");
                 bool inLobby = Session.Current == Session.Phase.Lobby;
                 if (Session.Current == Session.Phase.Connecting) _findStatus.Text = Session.Status;
                 else if (Session.Current == Session.Phase.Idle && !string.IsNullOrEmpty(Session.Status)) _findStatus.Text = Session.Status;
@@ -772,25 +766,17 @@ namespace TABMultiplayer.UI
                     : Session.IsHost ? "Your lobby (port " + Session.TcpPort + (Session.HasPassword ? ", password" : "") + ", " + (BuildInfo.Release ?? "build " + BuildInfo.Id) + ")"
                     : "Lobby of " + Session.Slots[0].Name + " (you are player " + Session.LocalPlayer + ")";
                 _teamHeader.Visible = Session.SettlementsOn;
-                string more = Session.IsHost ? " >" : ""; // clients see the host's choices, without the "click to change" mark
-                _modeButton.Visible = inLobby;
-                SetText(_modeButton, Session.GameModeNames[(int)Session.Kind] + more);
-                _modeLabel.Text = "";
-                _lobbyResourcesButton.Visible = inLobby;
-                SetText(_lobbyResourcesButton, Settlements.ResourceBoost.Label(Session.ResourceFactor)
-                                               + (Session.ResourceFactor == 1f ? " (the game's own)" : " (income, capacity, start)") + more);
-                _lobbyDebugButton.Visible = inLobby;
-                SetText(_lobbyDebugButton, (Session.DebugLogs ? "On (records every tick)" : "Off (least load)") + more);
+                int settlements = SettlementChoices();
                 for (int i = 0; i < 4; i++)
                 {
                     Session.Slot s = Session.Slots[i];
                     bool me = inLobby && s.Player == Session.LocalPlayer;
                     _slotName[i].Text = !inLobby ? "" : s.Taken ? s.Name + (me ? " (you)" : "") + (s.Player == 1 ? " [host]" : "") : s.Open ? "(open)" : "(closed)";
                     _slotName[i].ColorHue = s.Taken ? SlotColors[s.Color % SlotColors.Length] : Color.Gray;
-                    _slotColor[i].Visible = inLobby && s.Taken;
-                    _slotTeam[i].Visible = inLobby && s.Taken && Session.SettlementsOn; // phase C: same number = shared settlement
-                    SetText(_slotColor[i], Session.ColorNames[s.Color % Session.ColorNames.Length] + (me ? " >" : ""));
-                    SetText(_slotTeam[i], "No. " + s.Team + (me ? " >" : ""));
+                    _slotColor[i].Set(Session.ColorNames, s.Color % Session.ColorNames.Length, me, inLobby && s.Taken);
+                    // Phase C: the same number = a shared settlement.
+                    _slotTeam[i].Set(Enumerable.Range(1, Math.Max(settlements, s.Team)).Select(n => "No. " + n).ToList(), Math.Max(0, s.Team - 1), me,
+                        inLobby && s.Taken && Session.SettlementsOn);
                     _slotReady[i].Text = inLobby && s.Taken ? (s.Player == 1 ? "host" : s.Ready ? "ready" : "not ready") : "";
                     _slotReady[i].ColorHue = s.Ready ? Color.LightGreen : Color.Salmon;
                     bool hostAction = inLobby && Session.IsHost && s.Player != 1;
@@ -799,16 +785,8 @@ namespace TABMultiplayer.UI
                 }
                 bool newMap = Session.Mode == "newmap";
                 bool hostControls = inLobby && Session.IsHost;
-                // New map: four rows (map, size, days, infected). A save: the host's list in their place, or its name for clients.
-                _newMapButton.Visible = inLobby;
-                SetText(_newMapButton, (newMap ? "New map" : "Continue a save") + more);
-                foreach (ZXButtonScreen b in new[] { _themeButton, _sizeButton, _durationButton, _infectedButton }) b.Visible = inLobby && newMap;
-                foreach (DXTextObject l in _mapRowLabels) l.Visible = inLobby && newMap;
-                SetText(_themeButton, NewMapGame.ThemeName(Session.MapSettings.Theme) + more);
-                SetText(_sizeButton, NewMapGame.SizeLabel(Session.MapSettings.Size < 0 ? 1 : Session.MapSettings.Size) + more);
-                SetText(_durationButton, NewMapGame.Durations[Session.MapSettings.Duration].Label + more);
-                SetText(_infectedButton, NewMapGame.InfectedLevels[Session.MapSettings.Infected].Label + more);
-                SetOptionDescriptions(inLobby, newMap);
+                // New map: four settings (map, size, days, infected). A save: the host's list in their place, or its name for clients.
+                RefreshOptions(inLobby, newMap);
                 _saveText.Text = inLobby && !newMap && !hostControls ? "Save: " + (string.IsNullOrEmpty(Session.SaveName) ? "(none chosen)" : Session.SaveName) : "";
                 _mapDetails.Text = "";
                 _saves.Visible = hostControls && !newMap;
@@ -833,13 +811,13 @@ namespace TABMultiplayer.UI
                     if (Session.IsHost)
                     {
                         string why = Session.CannotStartReason();
-                        SetText(_readyStartButton, "Start game");
+                        _readyStartButton.Text = "Start game";
                         _lobbyStatus.Text = why ?? "Everyone is ready.";
                     }
                     else
                     {
                         bool ready = Session.Slots[Session.LocalPlayer - 1].Ready;
-                        SetText(_readyStartButton, ready ? "Not ready" : "Ready");
+                        _readyStartButton.Text = ready ? "Not ready" : "Ready";
                         _lobbyStatus.Text = ready ? "Waiting for the host to start." : "Press Ready when you are.";
                     }
                 }

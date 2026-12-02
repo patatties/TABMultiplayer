@@ -314,29 +314,38 @@ namespace TABMultiplayer.Net
         /// <summary>Debug logs (user, 2026-12-01): every tick's state and the entity dumps are recorded. Off = least load.</summary>
         public static bool DebugLogs { get; private set; }
 
+        /// <summary>
+        /// Performance mode (user, 2026-12-02; host's lobby option, off by default): idle zombies far from every player's units and
+        /// buildings think every 2nd tick (ParallelZombies), spread over the ticks by ID. A big map runs faster; such a zombie
+        /// reacts up to one tick (33 ms) later. The same on every PC: it is part of the game's start.
+        /// </summary>
+        public static bool PerformanceMode { get; private set; }
+
         /// <summary>The running session game started on a new map (not a save).</summary>
         public static bool GameIsNewMap => (_gameStartArg ?? "").StartsWith("NEW:", StringComparison.Ordinal);
 
-        public static string OptionsText() => (DebugLogs ? "1" : "0") + "," + ResourceFactor.ToString("0.##", CultureInfo.InvariantCulture);
+        public static string OptionsText() => (DebugLogs ? "1" : "0") + "," + ResourceFactor.ToString("0.##", CultureInfo.InvariantCulture) + "," + (PerformanceMode ? "1" : "0");
 
         public static void ApplyOptionsText(string text)
         {
             string[] f = (text ?? "").Split(',');
             if (f.Length > 0) DebugLogs = f[0] == "1";
             if (f.Length > 1 && float.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float r) && r > 0) ResourceFactor = r;
+            PerformanceMode = f.Length > 2 && f[2] == "1";
         }
 
         /// <summary>Host: the game options (host page, also while the lobby is open).</summary>
-        public static void SetGameOptions(float resourceFactor, bool debugLogs)
+        public static void SetGameOptions(float resourceFactor, bool debugLogs, bool performanceMode)
         {
             if (Current >= Phase.Starting) return;
-            if (Math.Abs(resourceFactor - ResourceFactor) < 0.001f && debugLogs == DebugLogs) return;
+            if (Math.Abs(resourceFactor - ResourceFactor) < 0.001f && debugLogs == DebugLogs && performanceMode == PerformanceMode) return;
             ResourceFactor = resourceFactor > 0 ? resourceFactor : 1f;
             DebugLogs = debugLogs;
+            PerformanceMode = performanceMode;
             if (!IsHost || Current != Phase.Lobby) return;
             foreach (Slot s in Slots) if (s.Player != 1) s.Ready = false; // settings changed: everyone confirms again
             BroadcastLobby();
-            Notify("Resources " + Settlements.ResourceBoost.Label(ResourceFactor) + ", debug logs " + (DebugLogs ? "on" : "off"));
+            Notify("Resources " + Settlements.ResourceBoost.Label(ResourceFactor) + ", debug logs " + (DebugLogs ? "on" : "off") + ", performance mode " + (PerformanceMode ? "on" : "off"));
         }
 
         /// <summary>The chosen save of a settlement game (mode, settlements, who played which), or null.</summary>
@@ -1083,7 +1092,7 @@ namespace TABMultiplayer.Net
                     SaveName = ms.Length > 1 ? ms[1] : "";
                     if (ms.Length > 2) MapSettings = NewMapGame.Settings.Parse(ms[2]);
                     Kind = ms.Length > 3 ? (GameMode)Math.Max(0, Math.Min(2, ParseInt(ms[3], 0))) : GameMode.One;
-                    if (ms.Length > 5) ApplyOptionsText(ms[4] + "," + ms[5]);
+                    if (ms.Length > 5) ApplyOptionsText(string.Join(",", ms.Skip(4)));
                     for (int i = 0; i < MaxPlayers && i + 2 < p.Length; i++)
                     {
                         string[] f = p[i + 2].Split(',');

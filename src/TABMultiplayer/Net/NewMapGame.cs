@@ -95,8 +95,8 @@ namespace TABMultiplayer.Net
                 string d = (t._Description ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
                 int end = d.IndexOf(". ", StringComparison.Ordinal); // the first sentence fits the lobby row
                 if (end > 0) d = d.Substring(0, end + 1);
-                if (d.Length > 80) { int cut = d.LastIndexOf(' ', 78); d = d.Substring(0, cut > 40 ? cut : 78) + "..."; }
-                return (d.Length > 0 ? d + " " : "") + "Score x" + t._ScoreFactor.ToString("0.##", CultureInfo.InvariantCulture) + ".";
+                if (d.Length > 80) { int cut = d.LastIndexOf(' ', 78); d = d.Substring(0, cut > 40 ? cut : 78).TrimEnd(',', ' ') + "..."; }
+                return (d.Length > 0 ? d + " " : "") + "(score x" + t._ScoreFactor.ToString("0.##", CultureInfo.InvariantCulture) + ")";
             }
             catch { return ""; }
         }
