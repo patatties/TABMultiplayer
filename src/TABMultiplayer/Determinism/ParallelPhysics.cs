@@ -82,13 +82,23 @@ namespace TABMultiplayer.Determinism
                     b.Velocity = b.PhysicVelocity;
                     b.LastPositionComputed = b.PositionComputed;
                     b.PositionComputed = physic;
+                    if (DeterministicClock.StaysInCell(e, physic)) { e.Position = physic; return; } // own fields only (see there)
                     moved[i] = true;
                 });
+                long setStart = Stopwatch.GetTimestamp();
                 for (int i = 0; i < n; i++)
                 {
                     if (!moved[i]) continue;
                     DXPhysicBody b = bodies[i];
                     b.GameEntity.Position = b.PositionComputed;
+                }
+                if (Profiler.Enabled)
+                {
+                    int c = 0;
+                    for (int i = 0; i < n; i++) if (moved[i]) c++;
+                    Profiler.Add("physics: after the step: set one by one", Stopwatch.GetTimestamp() - setStart);
+                    Profiler.Count("bodies moved", c);
+                    Profiler.Count("bodies", n);
                 }
             }
             finally

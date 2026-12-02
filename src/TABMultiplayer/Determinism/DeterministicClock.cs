@@ -163,10 +163,15 @@ namespace TABMultiplayer.Determinism
                 try
                 {
                     PointF p = body.InterpolatedPosition;
-                    if (p != e.Position) { newPos[i] = p; moved[i] = true; }
+                    if (p == e.Position) return;
+                    // Speed (2026-12-02): staying in its grid cell, the setter only writes the entity's own fields: here.
+                    if (StaysInCell(e, p)) e.Position = p;
+                    else { newPos[i] = p; moved[i] = true; }
                 }
                 catch { moved[i] = true; newPos[i] = PointF.Empty; } // let the one-by-one pass meet the failure, as before
             });
+            long setStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            int setCount = 0;
             for (int i = 0; i < n; i++)
             {
                 if (!moved[i]) continue;
@@ -174,7 +179,21 @@ namespace TABMultiplayer.Determinism
                 try { list[i].Position = newPos[i]; }
                 catch { /* same as the game's own render update, which ignores failures here */ }
             }
+            if (Profiler.Enabled)
+            {
+                for (int i = 0; i < n; i++) if (moved[i]) setCount++;
+                Profiler.Add("mod:clock step positions: set one by one", System.Diagnostics.Stopwatch.GetTimestamp() - setStart);
+                Profiler.Count("positions set", setCount);
+                Profiler.Count("entities scanned", n);
+            }
         }
+
+        /// <summary>
+        /// True when setting <paramref name="p"/> keeps a one-cell entity in its grid cell: the Position setter then writes only
+        /// the entity's own _Cell (unchanged) and _Position, and touches no shared cell list, so it may run on any thread
+        /// in any order. Cell changes move the entity between shared lists and stay one by one in list order.
+        /// </summary>
+        internal static bool StaysInCell(DXEntity e, PointF p) => e.IsOneCellSize && DXWorldGrid.CellFromPoint(p) == e.Cell;
 
         private static PointF[] _newPos = new PointF[0];
         private static bool[] _pulled = new bool[0];
@@ -491,6 +510,10 @@ namespace TABMultiplayer.Determinism
 
         /// <summary>Catch-up starts when this PC is this many ticks behind real time (ini CatchUpBehindTicks).</summary>
         public static int CatchUpBehindTicks = 3;
+
+        /// <summary>ini CatchUpFrameBudgetMs (default 40 = at least ~25 frames/s): catch-up only while a frame stays within it; 0 = no limit.</summary>
+        public static int FrameBudgetMs = 40;
+        private static double _frameStartMs, _headlessTickMs;
         private static readonly Stopwatch CatchUpLog = Stopwatch.StartNew();
         private static long _catchUpLogged;
 
@@ -517,6 +540,7 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static void Prefix()
             {
+                if (!HeadlessFrame) _frameStartMs = RealTime.Elapsed.TotalMilliseconds;
                 if (TestSlowFramesMs > 0 && Active && !HeadlessFrame) Thread.Sleep(TestSlowFramesMs);
             }
 
@@ -533,9 +557,17 @@ namespace TABMultiplayer.Determinism
                         // shortfall traded most frames for a slightly faster game (27 ticks/s at 9 frames/s).
                         if (_backlogMs < TickMs * CatchUpBehindTicks || __instance.Paused || DXGame.LastGameTimeIAUpdate == 0.0) break;
                         if (!(DXScene.Current?.RootObject is DXIsometricGridObject)) break;
+                        // Keep a minimum frame rate (speed, 2026-12-02): only catch up while this frame plus one more tick
+                        // stays within the budget. A PC that cannot keep up then plays a little slower, but keeps drawing
+                        // (solo 512 nightmare: 2 frames/s with catch-up after every frame). Lockstep is not affected: every
+                        // PC runs the same ticks, only when.
+                        double spent = RealTime.Elapsed.TotalMilliseconds - _frameStartMs;
+                        if (FrameBudgetMs > 0 && spent + _headlessTickMs > FrameBudgetMs) break;
                         if (Net.Lockstep.Active && !Net.Lockstep.NextTickReady()) break;
                         long before = Ticks;
+                        double t0 = RealTime.Elapsed.TotalMilliseconds;
                         RunHeadlessFrame(__instance);
+                        _headlessTickMs = _headlessTickMs * 0.8 + (RealTime.Elapsed.TotalMilliseconds - t0) * 0.2;
                         if (Ticks == before) break;
                         CatchUpTicks++;
                     }

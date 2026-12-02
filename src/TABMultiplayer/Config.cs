@@ -169,6 +169,7 @@ namespace TABMultiplayer
 
         /// <summary>Catch-up (extra ticks without drawing) only when this many ticks behind real time.</summary>
         public int CatchUpBehindTicks { get; private set; } = 3;
+        public int CatchUpFrameBudgetMs { get; private set; } = 40;
 
         /// <summary>Profiler: also time every update method of zombies (costly; research only).</summary>
         public bool ProfileZombieParts { get; private set; }
@@ -479,6 +480,7 @@ RestoreSaveOnStart =
                 config.OverlapDrawing = GetBool(values, "OverlapDrawing", true);
                 config.SmoothDrawing = GetBool(values, "SmoothDrawing", true);
                 config.CatchUpBehindTicks = Math.Max(1, GetInt(values, "CatchUpBehindTicks", 3));
+                config.CatchUpFrameBudgetMs = Math.Max(0, GetInt(values, "CatchUpFrameBudgetMs", 40));
                 config.ProfileZombieParts = GetBool(values, "ProfileZombieParts", false);
                 config.ParallelWorkers = GetInt(values, "ParallelWorkers", 0);
                 config.TestParallelWorkersInstance2 = GetInt(values, "TestParallelWorkersInstance2", 0);

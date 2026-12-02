@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
@@ -284,6 +285,97 @@ namespace TABMultiplayer.Determinism
             return false;
         }
 
+        /// <summary>
+        /// Hot setters and body calls (speed, 2026-12-02): the generic patch below takes object[] __args and the original
+        /// method, so Harmony built an array, boxed the arguments and looked the method up on every call, also outside
+        /// phase A where nothing is deferred (512 nightmare: tens of thousands per tick from positions and physics, and
+        /// slow on many threads at once). One plain prefix per method instead; they allocate only when they defer.
+        /// </summary>
+        internal static readonly HashSet<string> TypedBodyMethods = new HashSet<string>
+        {
+            "set_LastPositionComputed", "set_PositionComputed", "set_Velocity", "set_PhysicPosition", "set_PhysicVelocity",
+            "set_PhysicForce", "TeleportTo", "ApplyImpulseAtWorldPoint", "ApplyForceAtWorldPoint",
+        };
+
+        [HarmonyPatch(typeof(DXEntity), nameof(DXEntity.Position), MethodType.Setter)]
+        private static class DeferPositionPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXEntity __instance, PointF value) => _ctx == null || Defer(() => __instance.Position = value, "DXEntity.set_Position");
+        }
+
+        [HarmonyPatch(typeof(DXEntity), nameof(DXEntity.Cell), MethodType.Setter)]
+        private static class DeferCellPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXEntity __instance, Point value) => _ctx == null || Defer(() => __instance.Cell = value, "DXEntity.set_Cell");
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.LastPositionComputed), MethodType.Setter)]
+        private static class DeferBodyLastPositionComputedPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.LastPositionComputed = value, "DXPhysicBody.set_LastPositionComputed");
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.PositionComputed), MethodType.Setter)]
+        private static class DeferBodyPositionComputedPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.PositionComputed = value, "DXPhysicBody.set_PositionComputed");
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.Velocity), MethodType.Setter)]
+        private static class DeferBodyVelocityPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.Velocity = value, "DXPhysicBody.set_Velocity");
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.PhysicPosition), MethodType.Setter)]
+        private static class DeferBodyPhysicPositionPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.PhysicPosition = value, "DXPhysicBody.set_PhysicPosition");
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.PhysicVelocity), MethodType.Setter)]
+        private static class DeferBodyPhysicVelocityPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.PhysicVelocity = value, "DXPhysicBody.set_PhysicVelocity");
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.PhysicForce), MethodType.Setter)]
+        private static class DeferBodyPhysicForcePatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.PhysicForce = value, "DXPhysicBody.set_PhysicForce");
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.TeleportTo))]
+        private static class DeferBodyTeleportPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, PointF pos) => _ctx == null || Defer(() => __instance.TeleportTo(pos), "DXPhysicBody.TeleportTo");
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.ApplyImpulseAtWorldPoint))]
+        private static class DeferBodyImpulsePatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, PointF impulse, PointF worldPoint) =>
+                _ctx == null || Defer(() => __instance.ApplyImpulseAtWorldPoint(impulse, worldPoint), "DXPhysicBody.ApplyImpulseAtWorldPoint");
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.ApplyForceAtWorldPoint))]
+        private static class DeferBodyForcePatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, PointF Force, PointF worldPoint) =>
+                _ctx == null || Defer(() => __instance.ApplyForceAtWorldPoint(Force, worldPoint), "DXPhysicBody.ApplyForceAtWorldPoint");
+        }
+
         /// <summary>Generic: a void method, replayed with the same arguments through reflection (rare calls only).</summary>
         [HarmonyPatch]
         private static class DeferVoidPatch
@@ -303,8 +395,6 @@ namespace TABMultiplayer.Determinism
                     AccessTools.Method(typeof(BData), nameof(BData.ConsumeFutureDamage)),
                     AccessTools.Method(typeof(BData), nameof(BData.SettleFutureDamage)),
                     AccessTools.PropertySetter(typeof(Unit), nameof(Unit.AttackCommandCenter)),
-                    AccessTools.PropertySetter(typeof(DXEntity), nameof(DXEntity.Position)),
-                    AccessTools.PropertySetter(typeof(DXEntity), nameof(DXEntity.Cell)),
                 };
                 // Effects (they draw random numbers and IDs, and add objects) and sounds.
                 foreach (MethodInfo m in AccessTools.GetDeclaredMethods(typeof(VisualEffects)))
@@ -313,11 +403,14 @@ namespace TABMultiplayer.Determinism
                     if (m.IsPublic && m.ReturnType == typeof(void) && Plain(m)) list.Add(m);
                 // Physics bodies: native, not made for many threads.
                 foreach (MethodInfo m in AccessTools.GetDeclaredMethods(typeof(DXPhysicBody)))
-                    if (!m.IsStatic && m.ReturnType == typeof(void) && Plain(m)) list.Add(m);
+                    if (!m.IsStatic && m.ReturnType == typeof(void) && Plain(m) && !IsTyped(m)) list.Add(m);
                 return list.Where(m => m != null).Distinct();
             }
 
-            private static bool Plain(MethodInfo m) =>
+            // Bodies' calls with one or two PointF arguments, or one Point, have typed patches above.
+            private static bool IsTyped(MethodInfo m) => TypedBodyMethods.Contains(m.Name);
+
+            internal static bool Plain(MethodInfo m) =>
                 !m.IsAbstract && !m.IsGenericMethodDefinition && !m.ContainsGenericParameters && m.GetMethodBody() != null
                 && m.GetParameters().All(p => !p.ParameterType.IsByRef);
 

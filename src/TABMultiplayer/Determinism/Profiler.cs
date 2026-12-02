@@ -141,6 +141,14 @@ namespace TABMultiplayer.Determinism
             lock (Gate) Buckets[bucket] = (Buckets.TryGetValue(bucket, out long t) ? t : 0) + ticks;
         }
 
+        /// <summary>A count per tick (e.g. how many entities moved), reported as the average per tick.</summary>
+        public static void Count(string name, long n)
+        {
+            lock (Gate) Counts[name] = (Counts.TryGetValue(name, out long c) ? c : 0) + n;
+        }
+
+        private static readonly Dictionary<string, long> Counts = new Dictionary<string, long>();
+
         /// <summary>Logic thread, end of a tick.</summary>
         public static void OnTickEnd(long tick)
         {
@@ -151,10 +159,13 @@ namespace TABMultiplayer.Determinism
             TimeSpan cpu = Process.GetCurrentProcess().TotalProcessorTime;
             double cores = wallMs > 0 ? (cpu - _cpuAtStart).TotalMilliseconds / wallMs : 0;
             List<KeyValuePair<string, long>> top;
+            List<KeyValuePair<string, long>> counts;
             lock (Gate)
             {
                 top = Buckets.OrderByDescending(kv => kv.Value).Take(30).ToList();
                 Buckets.Clear();
+                counts = Counts.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToList();
+                Counts.Clear();
             }
             var sb = new StringBuilder();
             sb.Append("Profiler at tick ").Append(tick).Append(": ").Append((n * 1000.0 / Math.Max(1, wallMs)).ToString("0.0"))
@@ -163,6 +174,11 @@ namespace TABMultiplayer.Determinism
               .Append(DXGame.Current?.Entities?.Count() ?? 0).Append(", ").Append(ZombieCensus()).Append(" | ms per tick:");
             foreach (var kv in top)
                 sb.Append(' ').Append(kv.Key).Append('=').Append((kv.Value * 1000.0 / Stopwatch.Frequency / n).ToString("0.00"));
+            if (counts.Count > 0)
+            {
+                sb.Append(" | per tick:");
+                foreach (var kv in counts) sb.Append(' ').Append(kv.Key).Append('=').Append((kv.Value / (double)n).ToString("0"));
+            }
             sb.Append(ZombieParts.Report(n));
             Log.Info(sb.ToString());
             Wall.Restart();
