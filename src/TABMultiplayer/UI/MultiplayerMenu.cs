@@ -676,6 +676,7 @@ namespace TABMultiplayer.UI
                 case "steam": _steamKind = arg == "off" ? SteamNet.LobbyKind.Off : arg == "public" ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.FriendsOnly; Refresh(); break;
                 case "invite": SteamNet.Invite(); break;
                 case "options": OptionsPage.ShowForTest(); break; // the game's Options window on its Multiplayer tab
+                case "telescope": TelescopeWarning.Ask(() => Log.Info("UI: telescope warning answered yes")); break;
                 case "exitdesktop": Log.Info("UI: test exit to desktop (as the main menu button)"); DXGame.Current.Dispose(); break;
                 case "pw": _joinPasswordField?.SetValue(arg); break;
                 case "probe":
