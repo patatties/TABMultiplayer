@@ -24,6 +24,20 @@ namespace TABMultiplayer.Determinism
             AccessTools.StaticFieldRefAccess<DXPostMethodManager>(AccessTools.Field(typeof(DXPhysicWorld), "PostMethods"));
 
         private static bool[] _moved = new bool[0];
+        private static long _collisions, _separations;
+
+        // Profiler only: how often the native step calls back into managed code.
+        [HarmonyPatch(typeof(DXPhysicWorld), "OnBodyCollision")]
+        private static class CollisionCountPatch
+        {
+            [HarmonyPrefix] private static void Prefix() { if (Profiler.Enabled) _collisions++; }
+        }
+
+        [HarmonyPatch(typeof(DXPhysicWorld), "OnBodySeparation")]
+        private static class SeparationCountPatch
+        {
+            [HarmonyPrefix] private static void Prefix() { if (Profiler.Enabled) _separations++; }
+        }
 
         [HarmonyPatch(typeof(DXPhysicWorld), nameof(DXPhysicWorld.UpdateDefaultTime))]
         private static class StepPatch
@@ -54,7 +68,15 @@ namespace TABMultiplayer.Determinism
                 }
                 long t1 = Stopwatch.GetTimestamp();
                 if (Profiler.Enabled) Profiler.Add("physics: before the step (forces)", t1 - t0);
+                long nativeStart = Stopwatch.GetTimestamp();
+                _collisions = 0; _separations = 0;
                 DXPhysicWorld.Step(1.0 / 12.0);
+                if (Profiler.Enabled)
+                {
+                    Profiler.Add("physics: native step (measured)", Stopwatch.GetTimestamp() - nativeStart);
+                    Profiler.Count("collision callbacks", _collisions);
+                    Profiler.Count("separation callbacks", _separations);
+                }
                 DXGame.Current.OnFinishPhysics();
             }
             long t2 = Stopwatch.GetTimestamp();
