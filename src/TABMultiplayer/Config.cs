@@ -163,6 +163,8 @@ namespace TABMultiplayer
 
         /// <summary>The logic tick runs while the frame is drawn (DeterministicClock.OverlapDrawing).</summary>
         public bool OverlapDrawing { get; private set; } = true;
+        /// <summary>Frames draw on while a slow tick still runs (DeterministicClock.DecoupledDrawing).</summary>
+        public bool DecoupledDrawing { get; private set; } = false;
 
         /// <summary>Moving units are drawn at a draw time between two ticks (DeterministicClock.SmoothDrawing).</summary>
         public bool SmoothDrawing { get; private set; } = true;
@@ -480,6 +482,7 @@ RestoreSaveOnStart =
                 config.ParallelZombies = GetBool(values, "ParallelZombies", true);
                 config.FlowFields = GetBool(values, "FlowFields", true);
                 config.OverlapDrawing = GetBool(values, "OverlapDrawing", true);
+                config.DecoupledDrawing = GetBool(values, "DecoupledDrawing", false); // opt-in: see the to-do (physics desync after a reload, 2 of 5 runs)
                 config.SmoothDrawing = GetBool(values, "SmoothDrawing", true);
                 config.CatchUpBehindTicks = Math.Max(1, GetInt(values, "CatchUpBehindTicks", 3));
                 config.CatchUpFrameBudgetMs = Math.Max(0, GetInt(values, "CatchUpFrameBudgetMs", 40));

@@ -185,6 +185,7 @@ namespace TABMultiplayer.Settlements
         private static void EnterUi()
         {
             if (!Ready || _ui) return;
+            if (Determinism.DeterministicClock.LogicOverlapping) return; // a tick runs next to this frame: the live values are the simulation's
             int own = Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
             if (own == 0) return;
             lock (Gate)

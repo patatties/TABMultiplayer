@@ -87,6 +87,7 @@ namespace TABMultiplayer.Determinism
                 TestBot.Reset(_config.TestBotEveryMs);
                 Profiler.Reset(_config.Profile, _config.ProfileZombieParts);
                 DeterministicClock.OverlapDrawing = _config.OverlapDrawing;
+                DeterministicClock.DecoupledDrawing = _config.DecoupledDrawing && _config.OverlapDrawing;
                 DeterministicClock.SmoothDrawing = _config.SmoothDrawing;
                 DeterministicClock.CatchUpBehindTicks = _config.CatchUpBehindTicks;
                 DeterministicClock.FrameBudgetMs = _config.CatchUpFrameBudgetMs;

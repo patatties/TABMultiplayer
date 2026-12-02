@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Threading;
+using System.Threading.Tasks;
 using DXVision;
 using HarmonyLib;
 using ZX.Behaviours;
@@ -64,6 +65,7 @@ namespace TABMultiplayer.Determinism
 
         public static void Reset(bool enabled, int seed)
         {
+            WaitForPendingTick(); // a new level never meets a running tick
             Enabled = enabled;
             _seed = seed;
             _prepared = false;
@@ -406,7 +408,7 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static void Prefix(DXGame __instance)
             {
-                if (!Active) return;
+                if (!Active || PendingFrame) return;
                 try
                 {
                     // Physics may have been started before deterministic mode was switched on.
@@ -486,7 +488,7 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static void Prefix()
             {
-                if (!Active) return;
+                if (!Active || PendingFrame) return; // next to a running tick: the orders wait for the frame after it
                 if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || DXGame.LastGameTimeIAUpdate == 0.0) return;
                 try
                 {
@@ -546,8 +548,9 @@ namespace TABMultiplayer.Determinism
         private static class CatchUpPatch
         {
             [HarmonyPrefix]
-            private static void Prefix()
+            private static void Prefix(DXGame __instance)
             {
+                if (!HeadlessFrame && Active) CheckPendingTick(__instance);
                 if (!HeadlessFrame) _frameStartMs = RealTime.Elapsed.TotalMilliseconds;
                 if (TestSlowFramesMs > 0 && Active && !HeadlessFrame) Thread.Sleep(TestSlowFramesMs);
             }
@@ -555,6 +558,8 @@ namespace TABMultiplayer.Determinism
             [HarmonyPostfix]
             private static void Postfix(DXGame __instance)
             {
+                if (!HeadlessFrame) PendingFrame = false; // only inside a frame
+                if (_tickPending) return; // no catch-up next to a running tick
                 if (!Active || !CatchUp || HeadlessFrame || !_prepared) return;
                 try
                 {
@@ -679,12 +684,166 @@ namespace TABMultiplayer.Determinism
         {
             if (!_physicsPending) return;
             _physicsPending = false;
+            if (DecoupledDrawing && !HeadlessFrame && Active)
+            {
+                // Do not wait: the tick (and then physics) finishes on a task while the next frames only draw.
+                _tickPending = true;
+                PendingFrame = true; // the rest of this frame (finish frame, its queue) waits too
+                // Its own thread, above normal priority: the drawing frames must not slow the tick down (on the thread pool the
+                // physics step took ~40% longer next to 55 drawn frames per second).
+                var done = new TaskCompletionSource<bool>();
+                _tickTask = done.Task;
+                var thread = new Thread(() =>
+                {
+                    try
+                    {
+                        WaitForGameLogic(game);
+                        _runPhysicsNow = true;
+                        try { UpdatePhysicsCall(game); }
+                        catch (Exception ex) { Log.Error("DeterministicClock: physics after the tick failed", ex); }
+                        finally { _runPhysicsNow = false; }
+                    }
+                    finally { done.TrySetResult(true); }
+                }) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "TABMP tick finish" };
+                thread.Start();
+                return;
+            }
             try { WaitForGameLogic(game); }
             finally { LogicOverlapping = false; }
             _runPhysicsNow = true;
             try { UpdatePhysicsCall(game); }
             catch (Exception ex) { Log.Error("DeterministicClock: physics after the drawing failed", ex); }
             finally { _runPhysicsNow = false; }
+        }
+
+        // ---------------- drawing apart from the tick (1b) ----------------
+
+        /// <summary>
+        /// ini DecoupledDrawing (default OFF for now, opt-in; user, 2026-12-02): a slow tick no longer holds the drawing back. The frame that
+        /// starts a tick hands "wait for the logic, then physics" to a task and goes on; until that task is done, frames only
+        /// read input, move the camera (the game's OnSetCamera) and draw the scene as it is. They apply no orders, run none of
+        /// the game's frame queues and start no tick: all of that waits for the first frame after the task, which first runs
+        /// the finish-frame queue the tick frame left, then the frame as usual. So the order of everything that touches the
+        /// simulation is the same on every PC, whatever its frame rate. Units are drawn where the last finished tick left
+        /// them, the camera moves at the full frame rate.
+        /// </summary>
+        public static bool DecoupledDrawing = false;
+
+        /// <summary>True while this frame draws next to a tick that is still running (see DecoupledDrawing).</summary>
+        public static bool PendingFrame { get; private set; }
+
+        private static Task _tickTask;
+        private const double PendingFrameMs = 25;
+        private static double _lastPendingFrameMs;
+        private static volatile bool _tickPending;
+
+        private static readonly Func<DXGame, DXSystem[]> EnabledSystems =
+            AccessTools.MethodDelegate<Func<DXGame, DXSystem[]>>(AccessTools.Method(typeof(DXGame), "SnapshotEnabledSystems"));
+        private static readonly Action<DXScene> UpdateCameraArea =
+            AccessTools.MethodDelegate<Action<DXScene>>(AccessTools.Method(typeof(DXScene), "UpdateCameraArea"));
+        private static readonly Action<DXGame> GameOnSetCamera =
+            AccessTools.MethodDelegate<Action<DXGame>>(AccessTools.Method(typeof(DXGame), "OnSetCamera"));
+
+        /// <summary>Frame start: is the last tick done? Then its leftovers first; otherwise this frame only draws.</summary>
+        private static void CheckPendingTick(DXGame game)
+        {
+            PendingFrame = false;
+            if (!_tickPending) return;
+            if (!_tickTask.IsCompleted)
+            {
+                // At most ~40 drawing-only frames per second: more frames add little, but take time from the tick.
+                double since = RealTime.Elapsed.TotalMilliseconds - _lastPendingFrameMs;
+                if (since < PendingFrameMs) Thread.Sleep(Math.Max(0, (int)(PendingFrameMs - since)));
+                _lastPendingFrameMs = RealTime.Elapsed.TotalMilliseconds;
+                if (!_tickTask.IsCompleted) { PendingFrame = true; return; }
+            }
+            CompletePendingTick(game);
+        }
+
+        private static void CompletePendingTick(DXGame game)
+        {
+            Task task = _tickTask;
+            _tickPending = false;
+            _tickTask = null;
+            LogicOverlapping = false;
+            if (task?.Exception != null) Log.Error("DeterministicClock: the tick task failed", task.Exception);
+            // The tick frame's finish (the game's FinishFrame and its queue) waited for the tick: now, before anything of this
+            // frame, exactly where it ran when the tick and the frame were one.
+            try { FinishFrameCall(game); }
+            catch (Exception ex) { Log.Error("DeterministicClock: finish frame after the tick failed", ex); }
+            try { ExecutePostMethods(game, game.PostMethods_OnFinishFrame, "OnFinishFrame"); }
+            catch (Exception ex) { Log.Error("DeterministicClock: finish-frame queue after the tick failed", ex); }
+        }
+
+        /// <summary>
+        /// Before a level is unloaded (a resync, a load, the end of a game): finish the running tick completely, its finish
+        /// frame and queue included, as a frame without drawing-only frames would have. Otherwise the queue kept the old level's
+        /// actions and they ran in the next level, only on the PC that had a tick running (2026-12-02: desync after a resync).
+        /// </summary>
+        public static void FinishPendingTick()
+        {
+            if (!_tickPending) return;
+            Log.Info("DeterministicClock: finishing the running tick before the level unloads");
+            try { _tickTask?.Wait(); } catch (Exception ex) { Log.Error("DeterministicClock: the tick task failed", ex); }
+            PendingFrame = false;
+            DXGame game = DXGame.Current;
+            if (game != null) CompletePendingTick(game);
+            else { _tickPending = false; _tickTask = null; LogicOverlapping = false; }
+        }
+
+        /// <summary>A level load or unload must never meet a running tick.</summary>
+        public static void WaitForPendingTick()
+        {
+            if (!_tickPending) return;
+            try { _tickTask?.Wait(); } catch (Exception ex) { Log.Error("DeterministicClock: the tick task failed", ex); }
+            // A new level is loading: the old level's finish-frame actions must not run in it (they would only on this PC).
+            try { DXGame.Current?.PostMethods_OnFinishFrame.Clear(); } catch { }
+            Log.Info("DeterministicClock: a running tick was finished at a level load; its finish-frame actions were dropped");
+            _tickPending = false;
+            _tickTask = null;
+            LogicOverlapping = false;
+            PendingFrame = false;
+        }
+
+        /// <summary>A frame next to a running tick: camera and the game's camera-time work only, no simulation.</summary>
+        [HarmonyPatch(typeof(DXGame), "SetCamera")]
+        private static class PendingSetCameraPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXGame __instance)
+            {
+                if (!PendingFrame) return true;
+                try
+                {
+                    if (DXScene.Current != null) UpdateCameraArea(DXScene.Current);
+                    GameOnSetCamera(__instance);
+                    foreach (DXSystem system in EnabledSystems(__instance))
+                        if (system != null && system.Enabled) system.OnSetCamera(); // the level system moves the camera here
+                }
+                catch (Exception ex) { Log.Error("DeterministicClock: camera of a drawing-only frame failed", ex); }
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(ZX.ZXSystem_GameLevel), nameof(ZX.ZXSystem_GameLevel.UnLoadLevel))]
+        private static class UnloadWaitsPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static void Prefix() => FinishPendingTick();
+        }
+
+        [HarmonyPatch(typeof(DXGame), "FinishFrame")]
+        private static class PendingFinishFramePatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix() => !PendingFrame;
+        }
+
+        [HarmonyPatch(typeof(DXGame), "ExecutePostMethods")]
+        private static class PendingPostMethodsPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix() => !PendingFrame;
         }
     }
 }
