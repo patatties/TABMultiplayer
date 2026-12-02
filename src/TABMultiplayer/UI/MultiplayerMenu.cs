@@ -68,6 +68,7 @@ namespace TABMultiplayer.UI
         private static readonly ZXButtonScreen[] _slotColor = new ZXButtonScreen[4], _slotTeam = new ZXButtonScreen[4], _slotAction = new ZXButtonScreen[4];
         private static DXListView _saves;
         private static List<string> _saveNames = new List<string>();
+        private static readonly DXTextObject[] _optionDesc = new DXTextObject[8]; // per option row: what the choice means
         private static ZXButtonScreen _newMapButton, _themeButton, _durationButton, _infectedButton, _sizeButton, _lobbyResourcesButton, _lobbyDebugButton;
         private static readonly DXTextObject[] _mapRowLabels = new DXTextObject[4];
         private static readonly DXTextObject[] _chatLines = new DXTextObject[4];
@@ -163,6 +164,9 @@ namespace TABMultiplayer.UI
                 TextRenderer = (title ? TextTemplates.Interface.get_TitleSmall() : TextTemplates.Interface.get_NormalBig()).GetNewStyle(null, align),
                 Text = text,
                 Clip = true,
+                // Labels take no clicks: an empty one lay over the middle of the Map and Size buttons, so those buttons
+                // only reacted at their top and bottom edge (user, 2026-12-02).
+                MouseClickInteractionEnabled = false,
             };
             t.Width = w;
             t.SetHeightAutomatically();
@@ -445,12 +449,29 @@ namespace TABMultiplayer.UI
                 y += U * 28f;
             }
             y += U * 6f;
-            float half = w * 0.5f - U * 5f;
+            float half = w * 0.66f - U * 5f; // options and their descriptions; the map preview and chat get the rest
             float bottom = panel.Height - U * 32f;
             // Game options as rows: a label and one wide button each (user, 2026-12-01: the squeezed buttons were unreadable).
             // The host clicks them; clients see the same rows without the ">" and can't change them.
-            float row = U * 25f, lx = 0f, lw = half * 0.30f, bx = half * 0.31f, bw = half * 0.69f, y0 = y;
-            DXTextObject RowLabel(int r, string text) => Label(c, lx, y0 + r * row + U * 2f, lw, text);
+            // Behind each button a short description of the current choice (user, 2026-12-02: a name alone says too little).
+            float row = U * 25f, lx = 0f, lw = half * 0.16f, bx = half * 0.17f, bw = half * 0.30f, y0 = y;
+            float dx = bx + bw + U * 6f, dw = half - dx;
+            DXTextObject RowLabel(int r, string text)
+            {
+                var d = new DXTextObject
+                {
+                    TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.MiddleLeft),
+                    Text = " ",
+                    Clip = true,
+                    MouseClickInteractionEnabled = false,
+                    ColorHue = Color.FromArgb(255, 200, 200, 180),
+                };
+                d.Size = new SizeF(dw, row - U * 1f);
+                d.Location = new PointF(dx, y0 + r * row);
+                c.AddObject(d);
+                _optionDesc[r] = d;
+                return Label(c, lx, y0 + r * row + U * 2f, lw, text);
+            }
             RowLabel(0, "Mode");
             _modeButton = Button(c, bx, y0, bw, "", CycleMode);
             _modeLabel = Label(c, bx, y0, 1, ""); // (kept for older refresh code; unused)
@@ -492,15 +513,14 @@ namespace TABMultiplayer.UI
                 Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs);
             });
             // Right: the map preview on top, the chat below it.
-            float rx = half + U * 10f, rw = half - U * 10f, previewH = U * 96f;
+            float rx = half + U * 10f, rw = w - rx, previewH = U * 96f;
             MapPreview.Create(c, new RectangleF(rx, y0, rw, previewH), new RectangleF(rx, y0, rw, previewH));
             float chatTop = y0 + previewH + U * 4f;
             for (int i = 0; i < _chatLines.Length; i++) _chatLines[i] = Label(c, rx, chatTop + i * U * 19f, rw, "");
             float chatY = Math.Min(bottom - U * 30f, chatTop + _chatLines.Length * U * 19f + U * 4f);
-            _chatField = Field(c, rx, chatY, rw - U * 80f, "", "type a message, Enter to send");
+            _chatField = Field(c, rx, chatY, rw, "", "message, Enter sends");
             _chatField.MaxLength = 120;
             _chatField.Submitted += f => { Session.Chat(f.Value); f.SetValue(""); };
-            Button(c, w - U * 75f, chatY, U * 75f, "Send", () => { Session.Chat(_chatField.Value); _chatField.SetValue(""); });
             // Bottom row as fractions of the page width: Ready/Start | Leave | Invite Steam friends | status
             _readyStartButton = Button(c, 0, bottom, w * 0.21f, "", ReadyOrStart);
             _leaveButton = Button(c, w * 0.23f, bottom, w * 0.14f, "Leave", () => Session.Leave("left the lobby"));
@@ -679,6 +699,40 @@ namespace TABMultiplayer.UI
 
         // ================= refresh =================
 
+        private static readonly string[] ModeDescriptions =
+        {
+            "Everyone plays one shared colony: one economy, army and research.",
+            "Each settlement is its own colony (own economy, army, research); all against the zombies.",
+            "Each settlement is its own colony, and the settlements fight each other as well.",
+        };
+
+        private static void SetOptionDescriptions(bool inLobby, bool newMap)
+        {
+            NewMapGame.Settings m = Session.MapSettings;
+            int size = m.Size < 0 ? 1 : m.Size;
+            int cells = NewMapGame.Sizes[size].Cells;
+            string[] text =
+            {
+                ModeDescriptions[Math.Max(0, Math.Min(ModeDescriptions.Length - 1, (int)Session.Kind))],
+                newMap ? "A new random map, made from the rows below." : "Continue a game from the multiplayer save folder.",
+                NewMapGame.ThemeDescription(m.Theme),
+                cells + " x " + cells + " cells" + (size == 0 ? ", the game's own size." : size == 1 ? ": room for every settlement." : ": the largest map, the heaviest for the PC."),
+                "The final swarm comes at the end of day " + NewMapGame.Durations[m.Duration].Label.Split(' ')[0] + ".",
+                "Zombies on the map: " + (NewMapGame.InfectedLevels[m.Infected].Factor * 100f).ToString("0") + "% of the game's base number (\"high\" = 100%).",
+                Session.ResourceFactor == 1f ? "Income, storage and start stock as in the game."
+                    : "Income, storage, food, energy, workers and start stock x" + Session.ResourceFactor.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + ".",
+                Session.DebugLogs ? "Records every tick, to find bugs afterwards. Costs speed." : "No recording per tick: the lightest load.",
+            };
+            for (int r = 0; r < _optionDesc.Length; r++)
+            {
+                if (_optionDesc[r] == null) continue;
+                bool mapRow = r >= 2 && r <= 5;
+                _optionDesc[r].Visible = inLobby && (!mapRow || newMap);
+                string t = text[r] ?? "";
+                if (_optionDesc[r].Text != t) _optionDesc[r].Text = t.Length == 0 ? " " : t;
+            }
+        }
+
         private static void Refresh()
         {
             if (_window == null) return;
@@ -752,6 +806,7 @@ namespace TABMultiplayer.UI
                 SetText(_sizeButton, NewMapGame.SizeLabel(Session.MapSettings.Size < 0 ? 1 : Session.MapSettings.Size) + more);
                 SetText(_durationButton, NewMapGame.Durations[Session.MapSettings.Duration].Label + more);
                 SetText(_infectedButton, NewMapGame.InfectedLevels[Session.MapSettings.Infected].Label + more);
+                SetOptionDescriptions(inLobby, newMap);
                 _saveText.Text = inLobby && !newMap && !hostControls ? "Save: " + (string.IsNullOrEmpty(Session.SaveName) ? "(none chosen)" : Session.SaveName) : "";
                 _mapDetails.Text = "";
                 _saves.Visible = hostControls && !newMap;

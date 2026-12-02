@@ -116,6 +116,12 @@ public struct RECT { public int L, T, R, B; }
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "pausekey$suffix.trigger") ""
             }
+            { $_ -match '^Hover-(\d+)-(\d+)$' } { # file trigger read by the mod (UI/HoverTest.cs): mouse at x%,y% for 4 s
+                # (the game reads the real cursor, and only in a focused window; the mod stands in for it)
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                $pct = $a.What -split '-' # $Matches of the switch condition does not reach this block
+                Set-Content (Join-Path $mod "hovertest$suffix.trigger") "$($pct[1]),$($pct[2])"
+            }
             default { Write-Note "ACTION unknown: $($a.What)"; continue }
         }
         Write-Note ("ACTION at {0:N0} s: {1} on instance {2} (pid {3})" -f $sinceRunning, $a.What, $a.Instance, $proc.Id)

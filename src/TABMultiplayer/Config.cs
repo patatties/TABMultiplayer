@@ -205,6 +205,7 @@ namespace TABMultiplayer
 
         /// <summary>Test only: at this tick a unit of the last settlement takes the first gold item on the map.</summary>
         public int TestPickupAtTick { get; private set; }
+        public bool TestOldInputContext { get; private set; }
 
         /// <summary>Replay to play from the main menu: a folder name under Mods\TABMultiplayer\replays (or a full path). Empty = none.</summary>
         public string PlayReplay { get; private set; } = "";
@@ -490,6 +491,7 @@ RestoreSaveOnStart =
                 config.TestWaveAtTick = GetInt(values, "TestWaveAtTick", 0);
                 config.TestWaveLast = GetBool(values, "TestWaveLast", false);
                 config.TestPickupAtTick = GetInt(values, "TestPickupAtTick", 0);
+                config.TestOldInputContext = GetBool(values, "TestOldInputContext", false);
                 if (values.TryGetValue("PlayReplay", out var playReplay)) config.PlayReplay = playReplay.Trim();
                 config.TestDesyncAtTick = GetInt(values, "TestDesyncAtTick", 0);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);

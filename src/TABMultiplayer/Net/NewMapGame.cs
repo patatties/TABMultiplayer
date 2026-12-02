@@ -86,6 +86,21 @@ namespace TABMultiplayer.Net
             return name.StartsWith("The ", StringComparison.OrdinalIgnoreCase) ? name.Substring(4) : name;
         }
 
+        /// <summary>The game's own description of the theme and its score factor, for the lobby.</summary>
+        public static string ThemeDescription(ZXMapThemeType theme)
+        {
+            try
+            {
+                if (!ZXMapTheme.get_AllThemes().TryGetValue(theme, out ZXMapTheme t)) return "";
+                string d = (t._Description ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+                int end = d.IndexOf(". ", StringComparison.Ordinal); // the first sentence fits the lobby row
+                if (end > 0) d = d.Substring(0, end + 1);
+                if (d.Length > 80) { int cut = d.LastIndexOf(' ', 78); d = d.Substring(0, cut > 40 ? cut : 78) + "..."; }
+                return (d.Length > 0 ? d + " " : "") + "Score x" + t._ScoreFactor.ToString("0.##", CultureInfo.InvariantCulture) + ".";
+            }
+            catch { return ""; }
+        }
+
         /// <summary>Host, at the start: a fresh seed and a name the host can find back in the save list.</summary>
         public static Settings ForStart(Settings lobby)
         {

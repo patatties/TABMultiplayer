@@ -540,5 +540,28 @@ namespace TABMultiplayer.Settlements
         {
             [HarmonyPrefix] private static void Prefix() => EnterSim();
         }
+
+        /// <summary>
+        /// Local mouse and keys: always with our own settlement. FinishFrame ends with a second ProcessInputEvents, after
+        /// its prefix (above) loaded the simulation's settlement; a hover over the build menu there re-checked the
+        /// buttons against the last simulated settlement (friend game 2026-12-02: the host's build categories vanished
+        /// on mouse over, player 2's did not, as settlement 2 is usually the last one simulated).
+        /// </summary>
+        /// <summary>ini TestOldInputContext=true turns this off (to see the old behaviour in a test).</summary>
+        public static bool InputWithOwnSettlement = true;
+
+        [HarmonyPatch(typeof(DXGame), nameof(DXGame.ProcessInputEvents))]
+        private static class InputEventsPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(out bool __state)
+            {
+                __state = InputWithOwnSettlement && !_ui && !Determinism.DeterministicClock.LogicOverlapping;
+                if (__state) EnterUi();
+            }
+
+            [HarmonyFinalizer]
+            private static void Finalizer(bool __state) { if (__state) EnterSim(); }
+        }
     }
 }

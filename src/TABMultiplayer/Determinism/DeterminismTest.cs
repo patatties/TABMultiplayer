@@ -88,6 +88,7 @@ namespace TABMultiplayer.Determinism
                 DeterministicClock.SmoothDrawing = _config.SmoothDrawing;
                 DeterministicClock.CatchUpBehindTicks = _config.CatchUpBehindTicks;
                 FlowFields.Enabled = _config.FlowFields;
+                Settlements.Economy.InputWithOwnSettlement = !_config.TestOldInputContext;
                 ParallelZombies.Reset(_config.DeterministicMode && _config.ParallelZombies, SimRandom.Seed,
                     Instance.Id == 2 && _config.TestParallelWorkersInstance2 > 0 ? _config.TestParallelWorkersInstance2 : _config.ParallelWorkers);
                 TABMultiplayer.Settlements.Settlements.TestSelectAny = Instance.Id == 2 && _config.TestSelectAnyInstance2;

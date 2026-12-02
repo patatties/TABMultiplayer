@@ -12,6 +12,8 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 | Who | Kind | What | Why |
 |---|---|---|---|
+| Claude | Change | **Lobby: buttons click everywhere, and each option says what it means.** Empty text labels lay over the middle of the Map and Size buttons (clicks only worked at the top and bottom edge); labels now take no clicks. Each option row shows a short description of the current choice: the mode, new map or save, the game's own theme description and score factor, map cells, the final-swarm day, the zombie percentage, the resource multiplier and the debug logs. The option column is wider; the map preview and chat are narrower; the Send button is gone (Enter sends). Checked on host and client screenshots. | User, 2026-12-02. |
+| Claude | Change | **Local mouse and keys always use the own settlement** ([Economy.cs](src/TABMultiplayer/Settlements/Economy.cs)): the second input pass of a frame (end of FinishFrame, where hover events fire) ran with the simulation's last settlement loaded. Probable cause of the host's build categories vanishing on mouse over; not reproduced in tests (to-do). New test hook HoverTest (run-tests action `Hover-x-y`, ini `TestOldInputContext`). | User's report from the friend game. |
 | Claude | Change | **Released build-20261202-0919** (build C3D76E955881, code of commit ba4980b): the fixes from the first friend game. | User: release it so friends get the fixes via auto-update. |
 
 ## 2026-12-01
