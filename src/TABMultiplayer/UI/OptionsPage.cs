@@ -75,10 +75,16 @@ namespace TABMultiplayer.UI
             new Row { Label = "Auto update", Key = "AutoUpdate", Current = c => c.AutoUpdate ? 0 : 1, Choices = new[] {
                 ("true", "On [RECOMMENDED]", "At game start the mod installs a newer release by itself."),
                 ("false", "Off", "No automatic updates: a game with friends on a newer build is refused.") } },
+            new Row { Label = "Game zip", Key = "GameZips", Current = c => c.GameZips ? 0 : 1, Choices = new[] {
+                ("true", "On [RECOMMENDED]", "After every game: one zip (replay + logs) in game-zips."),
+                ("false", "Off", "No zip after a game (the replay and logs are still kept).") } },
         };
 
         private static readonly Row[] Simulation =
         {
+            new Row { Label = "Debug logs", Key = "DebugLogs", Current = c => c.DebugLogs ? 1 : 0, Choices = new[] {
+                ("false", "Off [FASTER]", "FASTER: no recording per tick, the lightest load. The game zip still has the replay and logs."),
+                ("true", "On [RECORDS EVERY TICK]", "Every PC records every tick's state, to find the cause of a desync afterwards. Costs speed.") } },
             new Row { Label = "Far zombies", Key = "PerfFarZombies", Current = c => c.PerfFarZombies ? 1 : 0, Choices = new[] {
                 ("false", "Every tick [STABLE]", "STABLE: every zombie thinks every tick, as the game."),
                 ("true", "Every 2nd tick [FASTER]", "FASTER on big maps: idle zombies more than 32 cells from every colony think every 2nd tick (react up to 1/30 s later).") } },
@@ -135,14 +141,14 @@ namespace TABMultiplayer.UI
 
             float top = u * 5f;
             Title("This PC", 0, top);
-            Title("Simulation (host's choice)", x2, top);
+            Title("Game (host's choice)", x2, top);
             float y1 = Column(ThisPc, 0, top + u * 32f);
             float y2 = Column(Simulation, x2, top + u * 32f);
 
             var hostNote = new DXTextObject
             {
                 TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.TopLeft),
-                Text = "These change the simulation, so they must be the same for everyone: when you host, yours go to every player "
+                Text = "These must be the same for everyone: when you host, yours go to every player "
                        + "of the game. A joining player's own choice here does not count.",
                 MouseClickInteractionEnabled = false,
                 ColorHue = Color.LightGray,
@@ -159,9 +165,9 @@ namespace TABMultiplayer.UI
                 MouseClickInteractionEnabled = false,
                 ColorHue = Color.LightGray,
             };
-            note.Width = w;
+            note.Width = colW;
             note.SetHeightAutomatically();
-            note.Location = new PointF(0, Math.Max(y1, y2));
+            note.Location = new PointF(x2, y2 + hostNote.Height + u * 12f); // the left column is full
             c.AddObject(note);
 
             Refresh();

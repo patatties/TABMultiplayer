@@ -801,6 +801,7 @@ namespace TABMultiplayer.Net
             _lockstepAttached = false;
             while (GameBuffer.TryDequeue(out _)) { }
             Replay.EndRecording();
+            GameZip.Finish("left: " + reason);
             Replay.Stop();
             if (wasActive) Notify("Left the lobby (" + reason + ")");
         }
@@ -1166,6 +1167,7 @@ namespace TABMultiplayer.Net
             _gamePlayers = players;
             NewMapGame.Settings map = save.StartsWith("NEW:") ? NewMapGame.Settings.Parse(save.Substring(4)) : null;
             SaveName = map != null ? map.Name : save;
+            GameZip.Begin(gameId, _gameStart, SaveName);
             Current = Phase.Starting;
             _pendingLevel = true;
             _unpausePending = true;

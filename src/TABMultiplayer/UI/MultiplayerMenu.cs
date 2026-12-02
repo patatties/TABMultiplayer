@@ -359,7 +359,6 @@ namespace TABMultiplayer.UI
         // ================= Host game =================
 
         private static int _resourceChoice;   // index in ResourceBoost.Choices (x1 by default)
-        private static bool _debugLogs;       // off by default: the least load (user, 2026-12-01)
 
         private static void CreateHostPage(DXScrollablePanel panel)
         {
@@ -447,8 +446,7 @@ namespace TABMultiplayer.UI
             _optMode = Option(x1, 0, "Mode", i => { if (Session.IsHost) Session.SetGameMode((Session.GameMode)i); });
             _optStart = Option(x1, 1, "Start", PickStart);
             _optResources = Option(x1, 2, "Resources", i => { _resourceChoice = i; PushGameOptions(); });
-            _optDebug = Option(x1, 3, "Debug logs", i => { _debugLogs = i == 1; PushGameOptions(); });
-            _optPerformance = Option(x1, 4, "Performance", _ => SelectPage(PageOptions)); // shown here, chosen on the Options tab
+            _optPerformance = Option(x1, 3, "Performance", _ => SelectPage(PageOptions)); // shown here, chosen on the Options tab
             _optMap = Option(x2, 0, "Map", i => ChangeMap(m => m.Theme = NewMapGame.Themes()[i]));
             _optSize = Option(x2, 1, "Size", i => ChangeMap(m => m.Size = i));
             _optDays = Option(x2, 2, "Days", i => ChangeMap(m => m.Duration = i));
@@ -476,7 +474,7 @@ namespace TABMultiplayer.UI
             _lobbyStatus = Label(c, w * 0.27f, bottom + U * 2f, w * 0.73f, "");
         }
 
-        private static OptionBox _optMode, _optStart, _optResources, _optDebug, _optPerformance, _optMap, _optSize, _optDays, _optInfected;
+        private static OptionBox _optMode, _optStart, _optResources, _optPerformance, _optMap, _optSize, _optDays, _optInfected;
         private const int PageOptions = 3;
 
         /// <summary>
@@ -487,7 +485,7 @@ namespace TABMultiplayer.UI
         {
             if (!force && !Session.IsHost) return;
             Config c = Config.Load(ModEntry.Mod.ModPath);
-            Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], _debugLogs, c.PerfFarZombies);
+            Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], c.DebugLogs, c.PerfFarZombies);
             Refresh();
         }
 
@@ -723,8 +721,6 @@ namespace TABMultiplayer.UI
             _optResources.Set(choices.Select(f => Settlements.ResourceBoost.Label(f) + (f == 1f ? " (the game's own)" : "")).ToList(), resources, host, inLobby,
                 Session.ResourceFactor == 1f ? "Income, storage and start stock as in the game."
                     : "Income, storage, food, energy, workers and start stock x" + Factor(Session.ResourceFactor) + ".");
-            _optDebug.Set(new[] { "Off (least load)", "On (records every tick)" }, Session.DebugLogs ? 1 : 0, host, inLobby,
-                Session.DebugLogs ? "Records every tick, to find bugs afterwards. Costs speed." : "No recording per tick: the lightest load.");
             _optPerformance.Set(new[] { Session.PerformanceMode ? "On [FASTER]" : "Off [STABLE]" }, 0, false, inLobby,
                 (Session.PerformanceMode ? "Idle zombies far from every colony think every 2nd tick. " : "Every zombie thinks every tick. ")
                 + (host ? "Chosen on the Options tab." : "The host's choice."));
@@ -764,7 +760,6 @@ namespace TABMultiplayer.UI
                 {
                     int i = Array.IndexOf(Settlements.ResourceBoost.Choices, Session.ResourceFactor);
                     if (i >= 0) _resourceChoice = i;
-                    _debugLogs = Session.DebugLogs;
 
                 }
                 bool inLobby = Session.Current == Session.Phase.Lobby;

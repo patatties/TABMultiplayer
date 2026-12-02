@@ -179,3 +179,30 @@ namespace TABMultiplayer.Determinism
         }
     }
 }
+
+namespace TABMultiplayer.Determinism
+{
+    /// <summary>
+    /// Research (ini TestPhysicsIterations, 0 = the game's 10): the native solver's iteration count. The space is created
+    /// once at program start (ZXGame calls DXPhysicWorld.Init), so this applies to the whole run. Fewer iterations: a cheaper
+    /// step, softer contacts. Changes the simulation: every PC of a game must use the same value.
+    /// </summary>
+    [HarmonyLib.HarmonyPatch(typeof(DXVision.DXPhysicWorld), nameof(DXVision.DXPhysicWorld.Init))]
+    internal static class PhysicsIterationsPatch
+    {
+        [HarmonyLib.HarmonyPrefix]
+        private static void Prefix(ref int iterations)
+        {
+            try
+            {
+                int wanted = Config.Load(ModEntry.Mod.ModPath).TestPhysicsIterations;
+                if (wanted > 0 && wanted != iterations)
+                {
+                    Log.Info("Physics: solver iterations " + iterations + " -> " + wanted + " (TestPhysicsIterations)");
+                    iterations = wanted;
+                }
+            }
+            catch (System.Exception ex) { Log.Error("PhysicsIterationsPatch failed", ex); }
+        }
+    }
+}

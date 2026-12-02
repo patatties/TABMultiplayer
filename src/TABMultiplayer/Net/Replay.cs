@@ -27,6 +27,8 @@ namespace TABMultiplayer.Net
         private static readonly object Gate = new object();
         private static StreamWriter _writer;
         private static string _dir;
+        /// <summary>The folder of the last game recorded (also after it ended): for the game zip.</summary>
+        public static string LastDir { get; private set; }
         private static int _orders;
 
         public static string RootFolder => Path.Combine(ModEntry.Mod.ModPath, "replays");
@@ -65,6 +67,7 @@ namespace TABMultiplayer.Net
                 }
                 w.WriteLine("orders:");
                 lock (Gate) { _writer = w; _dir = dir; _orders = 0; }
+                LastDir = dir;
                 Log.Info("Replay: recording this game into " + dir);
                 if (Instance.Id <= 1) Prune(); // test windows share the folder: one of them tidies up
             }
@@ -134,9 +137,40 @@ namespace TABMultiplayer.Net
             if (!OnMenu.IsRunning) OnMenu.Start();
             if (OnMenu.Elapsed.TotalSeconds < 2) return;
             _tried = true;
-            string dir = Path.IsPathRooted(want) ? want : Path.Combine(RootFolder, want.Trim());
+            string dir = FromZip(want.Trim()) ?? (Path.IsPathRooted(want) ? want : Path.Combine(RootFolder, want.Trim()));
             try { Start(dir); }
             catch (Exception ex) { Log.Error("Replay: could not play " + dir, ex); Playing = false; }
+        }
+
+        /// <summary>
+        /// PlayReplay may also name a game zip (GameZip; user, 2026-12-02: play a friend's game again): a full path, or a file in
+        /// game-zips, with or without ".zip". Its replay is unpacked to replays\zip-&lt;name&gt; and played from there. Null: no zip.
+        /// </summary>
+        private static string FromZip(string want)
+        {
+            string zip = null;
+            foreach (string candidate in new[] { want, want + ".zip", Path.Combine(GameZip.Folder, want), Path.Combine(GameZip.Folder, want + ".zip") })
+            {
+                if (candidate.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && File.Exists(candidate)) { zip = candidate; break; }
+            }
+            if (zip == null) return null;
+            string dir = Path.Combine(RootFolder, "zip-" + Path.GetFileNameWithoutExtension(zip));
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            Directory.CreateDirectory(dir);
+            using (System.IO.Compression.ZipArchive archive = System.IO.Compression.ZipFile.OpenRead(zip))
+            {
+                foreach (System.IO.Compression.ZipArchiveEntry entry in archive.Entries)
+                {
+                    if (!entry.FullName.StartsWith("replay/", StringComparison.Ordinal) || entry.Name.Length == 0) continue;
+                    string target = Path.Combine(dir, entry.FullName.Substring("replay/".Length).Replace('/', Path.DirectorySeparatorChar));
+                    if (!Path.GetFullPath(target).StartsWith(Path.GetFullPath(dir), StringComparison.OrdinalIgnoreCase)) continue; // no paths outside
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    using (Stream from = entry.Open())
+                    using (Stream to = File.Create(target)) from.CopyTo(to);
+                }
+            }
+            Log.Info("Replay: unpacked the replay of " + zip + " into " + dir);
+            return dir;
         }
 
         private static void Start(string dir)

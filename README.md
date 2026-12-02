@@ -43,9 +43,8 @@ invite your Steam friends and start. End with **Save and Exit**; to continue tog
   A settlement whose Command Center falls is out; the others play on. In a shared settlement the players vote on the mayor.
 - **Versus**: like co-op, but the settlements start in the corners and fight each other as well; the last one standing wins.
 
-Host options (Host game page, also while the lobby is open):
+Host options (lobby):
 - **Resources** x1 / x1.5 / x2 / x3: income (wood, stone, iron, oil, gold), capacity (food, energy, workers, storage) and a new map's start stock, the same for everyone. Gets a game, versus above all, going faster.
-- **Debug logs**: off (default) keeps the load as low as possible; on records every tick's state for analysing a desync (may cost some speed). OUT OF SYNC is detected either way.
 
 In the game:
 - **Enter** opens the chat line, Enter sends it, Esc closes it. In versus, start a line with **/t** to send it to your own settlement only.
@@ -63,9 +62,17 @@ Replays: every multiplayer game is recorded in `Mods\TABMultiplayer\replays` (th
 that game again with the whole map visible (your own clicks do nothing). Remove the line afterwards. It needs the same
 mod version as the game was played with.
 
-**Options > Multiplayer** (main menu) has the settings for your own PC: **Drawing** (tied to the tick, or apart from
-the tick: more frames per second on busy maps, experimental), **Smooth units** and **Auto update**. They apply from the
-next game.
+**Options > Multiplayer** (main menu, and the **Options** tab of the Multiplayer window) has two columns. Every choice
+is marked **[STABLE]** or **[FASTER]**, so you can try them one by one. They apply from the next game.
+- **This PC**: Drawing (tied to the tick, or apart from it: more frames on busy maps, experimental), Physics thread,
+  Off-screen units and Extra frames (these three only with drawing apart from the tick), Smooth units, Auto update, Game zip.
+- **Game (host's choice)**: Debug logs (every PC records every tick, to find a desync) and Far zombies (idle zombies
+  far from every colony think every 2nd tick). When you host, yours go to every player.
+
+**Game zip**: after every multiplayer game (won, lost or left) the mod writes one zip into
+`ModsTABMultiplayergame-zips` (the last 20): the replay, your log of that game, the game's own log, and on the host
+the logs the other players sent. Send that one file when something went wrong. To play such a game again, put
+`PlayReplay=<zip name>` in the ini (the zip in `game-zips`, or a full path to it).
 
 ## Performance
 
