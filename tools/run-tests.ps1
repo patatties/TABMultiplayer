@@ -92,6 +92,10 @@ public struct RECT { public int L, T, R, B; }
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "queuetest$suffix.trigger") ""
             }
+            "GiftTest" { # file trigger read by the mod (Determinism/UiTest.cs): place a mayor's gift while paused
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "gifttest$suffix.trigger") ""
+            }
             "PingTest" { # file trigger read by the mod (UI/MapPing.cs): ping the selected entity's cell
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "pingtest$suffix.trigger") ""

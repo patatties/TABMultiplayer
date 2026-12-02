@@ -278,11 +278,15 @@ namespace TABMultiplayer.Determinism
                 {
                     InputEvent e = CaptureLevelContext();
                     e.Alert = alertWhenAllSelected;
+                    // A mayor's gift: all twelve bonus slots share one command ID; the template says which gift (2026-12-02).
+                    if (ZXSystem_GameLevel.get_Current()?._CurrentCommand is ZX.Commands.EntityBonusCreation bonus) e.ObjEntity = bonus.EntityTemplate?.ID ?? 0;
                     return e;
                 };
                 __state = false;
                 if (Defer(Kind.SelectedTarget, capture))
                 {
+                    var lvl = ZXSystem_GameLevel.get_Current();
+                    UI.PendingBuildGhosts.Placed(lvl, lvl?._CurrentCommand?.ID ?? -1, lvl?._MouseWorldPosition ?? default); // show it now (pause)
                     LocalCommandUiDone();
                     return false;
                 }
@@ -462,6 +466,7 @@ namespace TABMultiplayer.Determinism
             var level = ZXSystem_GameLevel.get_Current();
             if (level == null) return;
             LogOrder(e, isLocal);
+            if (isLocal && e.Kind == Kind.SelectedTarget) UI.PendingBuildGhosts.Applied(e.CommandId, e.Mouse); // the real one takes over
             List<CSelectable> selection = CSelectable.AllSelected.ToList();
             if (isLocal && DeterminismTest.CurrentConfig?.TestKeepLocalSelection == true)
             {
@@ -570,7 +575,7 @@ namespace TABMultiplayer.Determinism
 
             level._MouseWorldPosition = e.Mouse;
             level._MouseEntity = e.MouseEntity == 0 ? null : game.GetEntityByID(e.MouseEntity);
-            level._CurrentCommand = e.Kind == Kind.MayorVote || e.Kind == Kind.Gift ? null : ResolveCommand(e.CommandId);
+            level._CurrentCommand = e.Kind == Kind.MayorVote || e.Kind == Kind.Gift ? null : ResolveCommand(e.CommandId, e.Kind == Kind.SelectedTarget ? e.ObjEntity : 0);
             level._WasCurrentCommandActivated = e.WasActivated;
             var target = new ZXCommandTarget(e.TargetPosition)
             {
@@ -640,9 +645,27 @@ namespace TABMultiplayer.Determinism
         /// Command by ID (a hash of its type name, plus the entity type for build/train commands). Those per-entity
         /// commands are not in ZXGame.Commands, so look at the selected units' available commands first.
         /// </summary>
-        private static ZXCommand ResolveCommand(int id)
+        private static ZXCommand ResolveCommand(int id, ulong bonusTemplate = 0)
         {
             if (id == -1) return null;
+            // A mayor's gift (EntityBonusCreation): every slot has the same ID, and the commands list is sorted unstably, so
+            // the first match was any slot, mostly an empty one: the gift could not be placed (user, 2026-12-02). Pick the
+            // slot holding that gift (old orders without it: the first slot that holds one).
+            bool bonusKind = false;
+            foreach (CSelectable s in CSelectable.AllSelected.ToList())
+            {
+                var available = (s.Entity as ZXEntity)?.get_CCommandable()?.AvailableCommands;
+                if (available == null) continue;
+                var slots = available.OfType<ZX.Commands.EntityBonusCreation>().Where(b => b.ID == id).ToList();
+                if (slots.Count == 0) continue;
+                bonusKind = true;
+                slots = slots.Where(b => b.EntityTemplate != null).ToList();
+                {
+                    ZXCommand pick = bonusTemplate != 0 ? slots.FirstOrDefault(b => b.EntityTemplate.ID == bonusTemplate) : slots.FirstOrDefault();
+                    if (pick != null) return pick;
+                }
+            }
+            if (bonusKind) Log.Info("Order: the gift " + bonusTemplate + " is not (or no longer) available");
             foreach (CSelectable s in CSelectable.AllSelected.ToList())
             {
                 var available = (s.Entity as ZXEntity)?.get_CCommandable()?.AvailableCommands;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using DXVision;
@@ -46,8 +47,11 @@ namespace TABMultiplayer.Determinism
                     "current command " + level?._CurrentCommand?.GetType().Name);
             }
             QueueFrame();
+            GiftFrame();
             if (Poll.ElapsedMilliseconds < 250 || !Net.Lockstep.Active || DeterministicClock.Ticks <= 0) return;
             Poll.Restart();
+            string giftPath = Path.Combine(ModEntry.Mod.ModPath, "gifttest" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(giftPath)) { File.Delete(giftPath); GiftStart(); }
             string queuePath = Path.Combine(ModEntry.Mod.ModPath, "queuetest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(queuePath))
             {
@@ -133,6 +137,74 @@ namespace TABMultiplayer.Determinism
             Check("queue icon click cancels one order through lockstep", QueueLength(_queueBuilding) == _queueBefore - 1,
                 "queue " + _queueBefore + " -> " + QueueLength(_queueBuilding));
             _queueStep = 0;
+        }
+
+        // ---------------- GiftTest ----------------
+        // run-tests.ps1 -Actions "N:1:GiftTest" (one player): a mayor's gift (a Quarry) placed during the pause (user,
+        // 2026-12-02: the gift could not be placed; no ghost of a building placed while paused). Gives the Command Center a
+        // free Quarry, pauses, places it through its bonus button the way a click does, checks the ghost and that nothing is
+        // built yet, unpauses, and checks that the Quarry stands and the gift is used.
+
+        private static int _giftStep, _giftFrames, _giftQuarriesBefore;
+        private static Point _giftCell;
+
+        private static int Quarries() => DXGame.Current.Entities.OfType<ZXEntity>().Count(e => !e.Disposed && e.Template?.ID == EntityTemplates.Buildings.get_Quarry().ID);
+
+        private static void GiftStart()
+        {
+            var level = ZXSystem_GameLevel.get_Current();
+            var cc = DXGame.Current.Entities.OfType<ZX.Entities.CommandCenter>().Where(e => !e.Disposed && e.Team == ZXTeamType.Player).OrderBy(e => e.ID).FirstOrDefault();
+            if (level == null || cc == null) { Log.Error("UiTest: FAIL gift test: no Command Center"); return; }
+            DXEntityTemplate quarry = EntityTemplates.Buildings.get_Quarry();
+            ZXLevelState.get_Current().AddBonusEntity(quarry, 1); // as a mayor does (test window, one player)
+            _giftQuarriesBefore = Quarries();
+            Net.PauseVote.SetPausedDirect(DXGame.Current, true);
+            CSelectable.UnSelectAll();
+            cc.get_CSelectable().Selected = true;
+            level.UpdateCommands();
+            var slot = cc.get_CCommandable()?.AvailableCommands?.OfType<ZX.Commands.EntityBonusCreation>().FirstOrDefault(b => b.EntityTemplate?.ID == quarry.ID);
+            if (slot == null) { Log.Error("UiTest: FAIL gift test: the Command Center offers no Quarry gift"); return; }
+            // A cell where the game's own placement cursor says the Quarry fits, spiralling out from the Command Center.
+            bool found = false;
+            for (int r = 4; r < 30 && !found; r++)
+                for (int dx = -r; dx <= r && !found; dx++)
+                    for (int dy = -r; dy <= r && !found; dy++)
+                    {
+                        if (Math.Abs(dx) != r && Math.Abs(dy) != r) continue;
+                        var cell = new Point(cc.Cell.X + dx, cc.Cell.Y + dy);
+                        level._OCellAreaCursor.Show(slot.Entity, cell);
+                        if (level._OCellAreaCursor.IsValid) { _giftCell = cell; found = true; }
+                    }
+            if (!found) { Log.Error("UiTest: FAIL gift test: no free cell for the Quarry"); return; }
+            level._CurrentCommand = slot;
+            level._WasCurrentCommandActivated = false;
+            level._MouseCell = _giftCell;
+            level._MouseWorldPosition = DXWorldGrid.PointFromCell_Center(_giftCell);
+            level._CurrentTarget.Clear();
+            level._CurrentTarget.set_CellArea(Rectangle.Truncate(level._OCellAreaCursor.Area));
+            level._OCellAreaCursor.Hide();
+            Log.Info("UiTest: gift test places the Quarry gift at " + _giftCell + " while paused");
+            level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
+            _giftStep = 1;
+            _giftFrames = 60;
+        }
+
+        private static void GiftFrame()
+        {
+            if (_giftStep == 0 || --_giftFrames > 0) return;
+            if (_giftStep == 1)
+            {
+                Check("gift: a ghost shows while paused", UI.PendingBuildGhosts.Count > 0, "ghosts " + UI.PendingBuildGhosts.Count);
+                Check("gift: nothing is built while paused", Quarries() == _giftQuarriesBefore, "quarries " + _giftQuarriesBefore + " -> " + Quarries());
+                Net.PauseVote.SetPausedDirect(DXGame.Current, false);
+                _giftStep = 2;
+                _giftFrames = 120;
+                return;
+            }
+            Check("gift: the Quarry stands after unpausing", Quarries() == _giftQuarriesBefore + 1, "quarries " + _giftQuarriesBefore + " -> " + Quarries());
+            Check("gift: the gift is used", ZXLevelState.get_Current().GetBonusEntityCount(EntityTemplates.Buildings.get_Quarry()) == 0, "still offered");
+            Check("gift: the ghost is gone", UI.PendingBuildGhosts.Count == 0, "ghosts " + UI.PendingBuildGhosts.Count);
+            _giftStep = 0;
         }
 
         private static void Check(string what, bool ok, string detail)

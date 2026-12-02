@@ -1270,6 +1270,7 @@ namespace TABMultiplayer.Net
             Replay.Frame();
             WatchMainMenu();
             LogShipper.Frame();
+            UI.PendingBuildGhosts.Frame();
             if (_unpausePending && !_pendingLevel) // after a resync the old level is still on screen until the new one loads
             {
                 ZXGame zx = ZXGame.get_Current();
