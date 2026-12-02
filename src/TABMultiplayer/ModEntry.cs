@@ -17,6 +17,9 @@ namespace TABMultiplayer
         internal static Mod Mod { get; private set; }
         internal static Harmony Harmony { get; private set; }
 
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern System.IntPtr GetModuleHandle(string name);
+
         public override void OnLoad(Mod mod)
         {
             Mod = mod;
@@ -29,6 +32,8 @@ namespace TABMultiplayer
             {
                 Log.Info("TABMultiplayer " + BuildInfo.Describe() + " loaded (instance " + Instance.Id + ").");
                 Log.Info("Mod path: " + mod.ModPath);
+                // Research (own physics build): is the game's physics library already loaded when the mod starts?
+                Log.Info("Physics library loaded before the mod: " + (GetModuleHandle("DXPhysicsNative.dll") != System.IntPtr.Zero));
                 Log.Info("Game: " + typeof(ZX.ZXGame).Assembly.GetName().Version
                          + ", CLR " + Environment.Version
                          + ", 64-bit process: " + Environment.Is64BitProcess
