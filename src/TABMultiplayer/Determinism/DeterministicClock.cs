@@ -85,6 +85,14 @@ namespace TABMultiplayer.Determinism
         {
             lock (DXGame.SyncLogic)
             {
+                // The colonists' round-robin over the working buildings (which building the next walking worker goes to)
+                // is a counter on the colonist system that is not saved and not reset by a level load: it went on from the
+                // previous game in this process. After a resync the client had run a few ticks further than the host
+                // before both loaded the host's save, so workers went to other buildings and the behaviour random drifted
+                // apart (2026-12-02, alphabeta12: desync ~400 ticks after every reload). Every game starts it at 0.
+                ZX.Systems.SysColonists colonists = ZX.Systems.SysColonists.get_Current();
+                if (colonists != null) colonists._NWorkingBuilding = 0;
+
                 List<DXEntity> list = EntityList(game);
                 list.Sort((a, b) => a == null ? (b == null ? 0 : -1) : b == null ? 1 : a.ID.CompareTo(b.ID));
                 // _Index is the search start for RemoveEntityFromList (it scans downwards from it).
