@@ -42,6 +42,30 @@ namespace TABMultiplayer.Determinism
             if (now - _windowStart >= 10000) Report(now);
         }
 
+        private static double _renderStart, _renderSumPending, _renderSumReal, _cullSum, _snapSum;
+        private static int _renderNPending, _renderNReal, _cullN, _snapN;
+
+        internal static void Cull(double ms) { _cullSum += ms; _cullN++; }
+        internal static void Snap(double ms) { _snapSum += ms; _snapN++; }
+
+        /// <summary>Time of the scene drawing itself (DXScene.RenderScene), per frame kind.</summary>
+        [HarmonyLib.HarmonyPatch(typeof(DXVision.DXScene), nameof(DXVision.DXScene.RenderScene))]
+        private static class RenderTimePatch
+        {
+            [HarmonyLib.HarmonyPrefix]
+            private static void Prefix() { if (DeterministicClock.DecoupledDrawing) _renderStart = Clock.Elapsed.TotalMilliseconds; }
+
+            [HarmonyLib.HarmonyPostfix]
+            private static void Postfix()
+            {
+                if (!DeterministicClock.DecoupledDrawing || _renderStart <= 0) return;
+                double ms = Clock.Elapsed.TotalMilliseconds - _renderStart;
+                _renderStart = 0;
+                if (DeterministicClock.PendingFrame) { _renderSumPending += ms; _renderNPending++; }
+                else { _renderSumReal += ms; _renderNReal++; }
+            }
+        }
+
         internal static void Completed(double ms)
         {
             _completedThisFrame = true;
@@ -63,8 +87,14 @@ namespace TABMultiplayer.Determinism
                          + " ms, jitter " + F(_jitterN == 0 ? 0 : _jitterSum / _jitterN) + " ms | normal " + Kind(0)
                          + ", drawing-only " + Kind(1) + ", tick finish " + Kind(2) + " | tick finish on main "
                          + F(_completes == 0 ? 0 : _completeSum / _completes) + " ms avg, " + F(_completeMax) + " max, x" + _completes
-                         + " | cap " + F(DeterministicClock.PendingFrameMs) + " ms");
+                         + " | cap " + F(DeterministicClock.PendingFrameMs) + " ms | scene drawing: drawing-only "
+                         + (_renderNPending == 0 ? "-" : F(_renderSumPending / _renderNPending) + " ms x" + _renderNPending)
+                         + ", real " + (_renderNReal == 0 ? "-" : F(_renderSumReal / _renderNReal) + " ms x" + _renderNReal)
+                         + " | cull " + (_cullN == 0 ? "off" : F(_cullSum / _cullN) + " ms") + ", snapshot "
+                         + (_snapN == 0 ? "-" : F(_snapSum / _snapN) + " ms"));
             }
+            _renderSumPending = _renderSumReal = _cullSum = _snapSum = 0;
+            _renderNPending = _renderNReal = _cullN = _snapN = 0;
             Intervals.Clear();
             Array.Clear(KindSum, 0, 3);
             Array.Clear(KindCount, 0, 3);

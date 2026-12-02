@@ -92,6 +92,8 @@ namespace TABMultiplayer.Determinism
                 DeterministicClock.CatchUpBehindTicks = _config.CatchUpBehindTicks;
                 DeterministicClock.FrameBudgetMs = _config.CatchUpFrameBudgetMs;
                 DeterministicClock.PendingFrameMs = _config.PendingFrameMs;
+                DeterministicClock.PhysicsOnTickThread = _config.TestPhysicsOnTickThread;
+                PendingRenderKeep.CullEnabled = _config.TestPendingCull;
                 FlowFields.Enabled = _config.FlowFields;
                 Settlements.Economy.InputWithOwnSettlement = !_config.TestOldInputContext;
                 ParallelZombies.Reset(_config.DeterministicMode && _config.ParallelZombies, SimRandom.Seed,

@@ -42,9 +42,11 @@ namespace TABMultiplayer.UI
             if (_lastWindow != null) _lastWindow.TabControl.SelectedIndex = 99; // clamped to the last page
         }
 
-        private static void AddPage(ZXWindowTab window)
+        private static void AddPage(ZXWindowTab window) => Build(window.AddPage("Multiplayer").Panel);
+
+        /// <summary>The settings rows on a tab page: in the game's Options window and in the Multiplayer window (user, 2026-12-02).</summary>
+        internal static void Build(DXScrollablePanel panel)
         {
-            DXScrollablePanel panel = window.AddPage("Multiplayer").Panel;
             DXObject c = panel.Content;
             float u = DXScene.ScreenVirtualUnit, w = panel.ContentWidth, y = u * 5f;
 

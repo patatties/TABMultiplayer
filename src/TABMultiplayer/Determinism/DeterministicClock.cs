@@ -673,7 +673,10 @@ namespace TABMultiplayer.Determinism
         /// <summary>True while the logic tick runs next to the drawing (the economy must not be switched for the UI).</summary>
         public static volatile bool LogicOverlapping;
 
-        private static bool _physicsPending, _runPhysicsNow;
+        private static bool _physicsPending;
+        private static volatile bool _runPhysicsNow, _physicsDoneOnThread;
+        /// <summary>Test (ini TestPhysicsOnTickThread): physics runs on the tick thread right after the logic, next to drawing-only frames.</summary>
+        public static bool PhysicsOnTickThread;
 
         private static readonly Action<DXGame> UpdatePhysicsCall =
             AccessTools.MethodDelegate<Action<DXGame>>(AccessTools.Method(typeof(DXGame), "UpdatePhysics"));
@@ -706,6 +709,14 @@ namespace TABMultiplayer.Determinism
                         // Only the logic runs next to the drawing frames. Physics stays on the main thread, in the first frame
                         // after it (CompletePendingTick), where it always ran: next to drawing it desynced now and then.
                         WaitForGameLogic(game);
+                        if (PhysicsOnTickThread)
+                        {
+                            _physicsDoneOnThread = true;
+                            _runPhysicsNow = true;
+                            try { UpdatePhysicsCall(game); }
+                            catch (Exception ex) { Log.Error("DeterministicClock: physics on the tick thread failed", ex); }
+                            finally { _runPhysicsNow = false; }
+                        }
                     }
                     finally { done.TrySetResult(true); }
                 }) { IsBackground = true, Priority = ThreadPriority.AboveNormal, Name = "TABMP tick finish" };
@@ -786,10 +797,14 @@ namespace TABMultiplayer.Determinism
             _tickTask = null;
             LogicOverlapping = false;
             if (task?.Exception != null) Log.Error("DeterministicClock: the tick task failed", task.Exception);
-            _runPhysicsNow = true;
-            try { UpdatePhysicsCall(game); }
-            catch (Exception ex) { Log.Error("DeterministicClock: physics after the tick failed", ex); }
-            finally { _runPhysicsNow = false; }
+            if (_physicsDoneOnThread) _physicsDoneOnThread = false;
+            else
+            {
+                _runPhysicsNow = true;
+                try { UpdatePhysicsCall(game); }
+                catch (Exception ex) { Log.Error("DeterministicClock: physics after the tick failed", ex); }
+                finally { _runPhysicsNow = false; }
+            }
             // The tick frame's finish (the game's FinishFrame and its queue) waited for the tick: now, before anything of this
             // frame, exactly where it ran when the tick and the frame were one.
             try { FinishFrameCall(game); }
@@ -826,6 +841,7 @@ namespace TABMultiplayer.Determinism
             _tickTask = null;
             LogicOverlapping = false;
             PendingFrame = false;
+            _physicsDoneOnThread = false;
         }
 
         /// <summary>A frame next to a running tick: camera and the game's camera-time work only, no simulation.</summary>
@@ -848,6 +864,7 @@ namespace TABMultiplayer.Determinism
                     // Only the level system: it moves the camera. The other systems' camera-time work (sounds of units on screen,
                     // minimap...) ran before the tick before; next to a running tick it desynced (2026-12-02, camera on units).
                     ZX.ZXSystem_GameLevel.get_Current()?.OnSetCamera();
+                    PendingRenderKeep.Cull(); // off-screen entities: skip again (the engine marks them in SetCamera only)
                     PendingRenderKeep.SwitchOnAgain(); // floors, selection circles: switched on per scene update (display only)
                 }
                 catch (Exception ex) { Log.Error("DeterministicClock: camera of a drawing-only frame failed", ex); }

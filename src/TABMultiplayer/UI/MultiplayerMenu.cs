@@ -122,6 +122,7 @@ namespace TABMultiplayer.UI
                 CreateFindPage(_window.AddPage("Find game").Panel);
                 CreateHostPage(_window.AddPage("Host game").Panel);
                 CreateLobbyPage(_window.AddPage("Lobby").Panel);
+                OptionsPage.Build(_window.AddPage("Options").Panel); // the same rows as Options > Multiplayer (user, 2026-12-02)
                 _window.AddButton(ZXWindow.TButtonPosition.Left, "Close", null, DXKeys.Escape, -120).Activated += _ => Close(leave: true);
                 // Lobby: Ready / Start and Leave in the window's button bar, so they never scroll away (user, 2026-12-02).
                 _leaveButton = _window.AddButton(ZXWindow.TButtonPosition.Center, "Leave", null, DXKeys.None, 0);
@@ -675,6 +676,7 @@ namespace TABMultiplayer.UI
                 case "steam": _steamKind = arg == "off" ? SteamNet.LobbyKind.Off : arg == "public" ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.FriendsOnly; Refresh(); break;
                 case "invite": SteamNet.Invite(); break;
                 case "options": OptionsPage.ShowForTest(); break; // the game's Options window on its Multiplayer tab
+                case "exitdesktop": Log.Info("UI: test exit to desktop (as the main menu button)"); DXGame.Current.Dispose(); break;
                 case "pw": _joinPasswordField?.SetValue(arg); break;
                 case "probe":
                 case "click":

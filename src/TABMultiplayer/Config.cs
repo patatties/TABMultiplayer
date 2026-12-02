@@ -225,6 +225,9 @@ namespace TABMultiplayer
 
         /// <summary>Test only: at this tick the host types /resync (once per session).</summary>
         public int TestResyncAtTick { get; private set; }
+        /// <summary>Test: physics on the tick thread next to drawing-only frames (DeterministicClock.PhysicsOnTickThread).</summary>
+        public bool TestPhysicsOnTickThread { get; private set; }
+        public bool TestPendingCull { get; private set; } = true;
 
         /// <summary>Test only: at this tick instance 2 loses its connection to the host and joins again 3 s later.</summary>
         public int TestRejoinAtTick { get; private set; }
@@ -528,6 +531,8 @@ RestoreSaveOnStart =
                 config.VerifyDeterminism = GetBool(values, "VerifyDeterminism", true);
                 config.TestDesyncAtTick = GetInt(values, "TestDesyncAtTick", 0);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
+                config.TestPhysicsOnTickThread = GetBool(values, "TestPhysicsOnTickThread", false);
+                config.TestPendingCull = GetBool(values, "TestPendingCull", true);
                 config.TestRejoinAtTick = GetInt(values, "TestRejoinAtTick", 0);
                 config.Profile = GetBool(values, "Profile", false);
                 config.TestMayorAutoVote = GetBool(values, "TestMayorAutoVote", false);
