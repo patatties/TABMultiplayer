@@ -522,7 +522,9 @@ RestoreSaveOnStart =
                 config.ParallelZombies = GetBool(values, "ParallelZombies", true);
                 config.FlowFields = GetBool(values, "FlowFields", true);
                 config.OverlapDrawing = GetBool(values, "OverlapDrawing", true);
-                config.DecoupledDrawing = GetBool(values, "DecoupledDrawing", false); // opt-in: see the to-do (physics desync after a reload, 2 of 5 runs)
+                // Test only (user, 2026-12-02: removed from the options, it bought frames at the cost of ticks). The old key
+                // "DecoupledDrawing" is ignored on purpose, so a player who had it on is back to drawing tied to the tick.
+                config.DecoupledDrawing = GetBool(values, "TestDecoupledDrawing", false);
                 config.SmoothDrawing = GetBool(values, "SmoothDrawing", true);
                 config.CatchUpBehindTicks = Math.Max(1, GetInt(values, "CatchUpBehindTicks", 3));
                 config.CatchUpFrameBudgetMs = Math.Max(0, GetInt(values, "CatchUpFrameBudgetMs", 40));

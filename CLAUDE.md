@@ -30,6 +30,7 @@ The user talks to you in Dutch. Answer in Dutch.
   - Announce before launching, and make sure the user is not playing. Once, the user's real Steam session ran in a test window and desynced.
   - Test scripts must restore the player's ini. The normal play ini has `AutoRun` empty, `NetMode=off` and `RecordTicks=0`.
 - **Ask before changing anything in the game folder** other than deploying the mod.
+- **Ticks first.** The goal is 30 ticks per second, also on 512 nightmare; frames per second come only after that. Below 30 ticks, extra frames are pointless: the game state only changes once per tick, so they show the same state again and cost ticks. Drawing apart from the tick was explored and removed for this reason (2026-12-02). Only work that makes a tick cheaper counts, and each step is measured.
 - Desyncs are fixed at the cause. Since 2026-12-02 the host reloads everyone automatically after a desync (at most 3 per 10 minutes), but the desync stays visible in the log and its diagnostics files are always written.
 
 ## Determinism rules (strict)

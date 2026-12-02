@@ -63,14 +63,16 @@ that game again with the whole map visible (your own clicks do nothing). Remove 
 mod version as the game was played with.
 
 **Options > Multiplayer** (main menu, and the **Options** tab of the Multiplayer window) has two columns. Every choice
-says what it buys: **[MORE TICKS]** (the simulation runs faster) or **[MORE FPS]** (smoother picture, often at the cost of ticks); **[STABLE]** is the tested choice. For the most ticks: Drawing tied to the tick, Debug logs off, Far zombies every 2nd tick. They apply from the next game.
-- **This PC**: Drawing (tied to the tick, or apart from it: more frames on busy maps, experimental), Physics thread,
-  Off-screen units and Extra frames (these three only with drawing apart from the tick), Smooth units, Auto update, Game zip.
+says what it buys; **[MORE TICKS]** means the simulation runs faster. For the most ticks: Debug logs off and Far zombies
+every 2nd tick. They apply from the next game.
+- **This PC**: Smooth units, Auto update, Game zip (and the folder to copy game zips to).
 - **Game (host's choice)**: Debug logs (every PC records every tick, to find a desync) and Far zombies (idle zombies
-  far from every colony think every 2nd tick). When you host, yours go to every player.
+  far from every colony think every 2nd tick and leave the physics until they move). When you host, yours go to every player.
+
+Frames are always drawn tied to the tick: a tick comes first, extra frames only when there is time left.
 
 **Game zip**: after every multiplayer game (won, lost or left) the mod writes one zip into
-`ModsTABMultiplayergame-zips` (the last 20): the replay, your log of that game, the game's own log, and on the host
+`Mods\TABMultiplayer\game-zips` (the last 20): the replay, your log of that game, the game's own log, and on the host
 the logs the other players sent. Send that one file when something went wrong. To play such a game again, put
 `PlayReplay=<zip name>` in the ini (the zip in `game-zips`, or a full path to it).
 
@@ -83,18 +85,16 @@ A tick is one simulation step; the game runs at full speed at 30 ticks per secon
 
 Measured with the mod builds of 2026-12-02 (one player in a multiplayer lobby unless noted; empty = not measured):
 
-| PC | Map | Drawing | Frames/s | Ticks/s |
-|---|---|---|---|---|
-| Intel i5-13600K (desktop) | 512, nightmare | tied to the tick | 22 | 22 |
-| Intel i5-13600K (desktop) | big, nightmare, 1 Command Center | apart from the tick | ~60 | |
-| Intel i5-13600K (desktop) | big, high | apart from the tick | ~150 | |
-| AMD Ryzen 9 8945H (laptop) | 512, nightmare | tied to the tick | 11 | 11 |
-| AMD Ryzen 9 8945H (laptop) | 512, nightmare | apart from the tick | 30-35 | 9.5 |
-| AMD Ryzen 9 8945H (laptop) | 512, medium, 2 players (both windows on this laptop) | tied to the tick | 22 | 22 |
+| PC | Map | Far zombies | Ticks/s |
+|---|---|---|---|
+| Intel i5-13600K (desktop) | 512, nightmare | every tick | ~22 |
+| AMD Ryzen 9 8945H (laptop) | 512, nightmare | every tick | ~11 |
+| AMD Ryzen 9 8945H (laptop) | 512, nightmare | every 2nd tick | ~13.4 |
+| AMD Ryzen 9 8945H (laptop) | 512, medium, 2 players (both windows on this laptop) | every tick | ~22 |
 
 The numbers are from the start of a game (day 1); later in a game, with more buildings and units, they can be lower.
-Performance mode (lobby) lets far-away zombies think every other tick, which gives a few more ticks per second on
-the biggest maps. Work on more speed is ongoing ([to-do.md](to-do.md)).
+"Far zombies: every 2nd tick" (Options > Multiplayer, host) lets far-away idle zombies think every other tick and leave
+the physics until they move, which gives more ticks per second on the biggest maps. Work on more speed is ongoing ([to-do.md](to-do.md)).
 
 ---
 

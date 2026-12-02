@@ -57,18 +57,6 @@ namespace TABMultiplayer.UI
         // Labels: [MORE TICKS] or [MORE FPS] says what a choice buys; [STABLE] is the tested, as-the-game choice.
         private static readonly Row[] ThisPc =
         {
-            new Row { Label = "Drawing", Key = "DecoupledDrawing", Current = c => c.DecoupledDrawing ? 1 : 0, Choices = new[] {
-                ("false", "Tied to the tick [MORE TICKS]", "STABLE, and the most ticks: every frame waits for its tick (frames per second = ticks per second)."),
-                ("true", "Apart from the tick [MORE FPS]", "More frames while a slow tick runs, but drawing takes CPU from the tick: fewer ticks. Experimental.") } },
-            new Row { Label = "Physics thread", Key = "TestPhysicsOnTickThread", Current = c => c.TestPhysicsOnTickThread ? 1 : 0, Choices = new[] {
-                ("false", "Main thread [STABLE]", "STABLE. Only with drawing apart from the tick: physics runs in the next frame (a slower frame)."),
-                ("true", "Tick thread [MORE FPS]", "Smoother frames (34 -> 53 fps measured). Only with drawing apart from the tick. Experimental.") } },
-            new Row { Label = "Off-screen units", Key = "TestPendingCull", Current = c => c.TestPendingCull ? 0 : 1, Choices = new[] {
-                ("true", "Skip [MORE FPS]", "Frames between two ticks skip units off screen. Only with drawing apart from the tick."),
-                ("false", "Draw all [STABLE]", "STABLE: frames between two ticks go through every unit, as the game does.") } },
-            new Row { Label = "Extra frames", Key = "PendingFrameMs", Current = c => c.PendingFrameMs > 0 ? 0 : 1, Choices = new[] {
-                ("25", "Max 40/s [MORE TICKS]", "More time for the tick. Only with drawing apart from the tick."),
-                ("0", "Unlimited [MORE FPS]", "As many frames as the PC can draw; a little less time for the tick.") } },
             new Row { Label = "Smooth units", Key = "SmoothDrawing", Current = c => c.SmoothDrawing ? 0 : 1, Choices = new[] {
                 ("true", "On [RECOMMENDED]", "Units are drawn between two ticks, so they move smoothly at any frame rate."),
                 ("false", "Off", "Units are drawn where the last tick left them (small steps). Not faster.") } },
