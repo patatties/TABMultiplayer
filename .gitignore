@@ -15,3 +15,6 @@ dxplatform_desktop.*
 0harmony.*
 steamworks.net.*
 *.zxsav
+
+# Native physics library build output (tools/build-physics.ps1)
+native/bin/
