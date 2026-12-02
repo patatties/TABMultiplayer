@@ -53,7 +53,7 @@ In the game:
 - **Alt + click** on the map pings that spot for everyone.
 - **Space** asks the others to pause. The game pauses once everyone has agreed.
 - The host's Esc menu has **Save (keep playing)** and **Save and Exit**. Multiplayer games are saved in their own folder (`Saves\Multiplayer`), apart from single-player saves. To play on later, the host opens a lobby and picks the save under **Or continue a multiplayer save**; the mode comes from the save and everyone who joins under the same name gets their own settlement back. A settlement without its player stays and defends itself.
-- If the game says **OUT OF SYNC** (a bug: please send the logs), the host can type **/resync** in the chat: everyone reloads the game as it is on the host's PC and plays on.
+- If the game gets **OUT OF SYNC** (a bug: please send the logs), the host reloads everyone automatically a few seconds later (at most 3 times in 10 minutes): everyone gets the game as it is on the host's PC and plays on. The host can also type **/resync** in the chat.
 - Lost the connection? Join the host again the same way (Steam: **Join game** in the friends list). A moment later everyone reloads the game and you have your colony back.
 - At the end, the GAME WON / GAME LOST window shows a row per player (result, zombies killed, most colonists, losses).
 - The line at the top shows everyone's ping. With a high ping the input delay goes up by itself ("delay … ms").
@@ -62,6 +62,32 @@ Replays: every multiplayer game is recorded in `Mods\TABMultiplayer\replays` (th
 `PlayReplay=<folder name>` in `Mods\TABMultiplayer\TABMultiplayer.ini` and start the game: from the main menu it plays
 that game again with the whole map visible (your own clicks do nothing). Remove the line afterwards. It needs the same
 mod version as the game was played with.
+
+**Options > Multiplayer** (main menu) has the settings for your own PC: **Drawing** (tied to the tick, or apart from
+the tick: more frames per second on busy maps, experimental), **Smooth units** and **Auto update**. They apply from the
+next game.
+
+## Performance
+
+The game simulates every zombie on the map, also the ones you do not see, and in multiplayer every PC computes the
+same simulation. So the number of zombies (map size and infected level) sets the speed, more than your graphics card.
+A tick is one simulation step; the game runs at full speed at 30 ticks per second. The top line in a game shows
+"N fps, M ticks/s". The slowest PC in a game sets the ticks for everyone.
+
+Measured with the mod builds of 2026-12-02 (one player in a multiplayer lobby unless noted; empty = not measured):
+
+| PC | Map | Drawing | Frames/s | Ticks/s |
+|---|---|---|---|---|
+| Intel i5-13600K (desktop) | 512, nightmare | tied to the tick | 22 | 22 |
+| Intel i5-13600K (desktop) | big, nightmare, 1 Command Center | apart from the tick | ~60 | |
+| Intel i5-13600K (desktop) | big, high | apart from the tick | ~150 | |
+| AMD Ryzen 9 8945H (laptop) | 512, nightmare | tied to the tick | 11 | 11 |
+| AMD Ryzen 9 8945H (laptop) | 512, nightmare | apart from the tick | 30-35 | 9.5 |
+| AMD Ryzen 9 8945H (laptop) | 512, medium, 2 players (both windows on this laptop) | tied to the tick | 22 | 22 |
+
+The numbers are from the start of a game (day 1); later in a game, with more buildings and units, they can be lower.
+Performance mode (lobby) lets far-away zombies think every other tick, which gives a few more ticks per second on
+the biggest maps. Work on more speed is ongoing ([to-do.md](to-do.md)).
 
 ---
 

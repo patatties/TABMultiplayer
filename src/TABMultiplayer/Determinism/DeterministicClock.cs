@@ -551,6 +551,7 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static void Prefix(DXGame __instance)
             {
+                if (!HeadlessFrame && Active && DecoupledDrawing) FramePacing.FrameStart(PendingFrame);
                 if (!HeadlessFrame && Active) CheckPendingTick(__instance);
                 if (!HeadlessFrame) _frameStartMs = RealTime.Elapsed.TotalMilliseconds;
                 if (TestSlowFramesMs > 0 && Active && !HeadlessFrame) Thread.Sleep(TestSlowFramesMs);
@@ -747,7 +748,8 @@ namespace TABMultiplayer.Determinism
         public static bool PendingFrame { get; private set; }
 
         private static Task _tickTask;
-        private const double PendingFrameMs = 25;
+        /// <summary>ini PendingFrameMs (default 25): least time between two drawing-only frames; 0 = draw as fast as possible.</summary>
+        public static double PendingFrameMs = 25;
         private static double _lastPendingFrameMs;
         private static volatile bool _tickPending;
 
@@ -768,11 +770,13 @@ namespace TABMultiplayer.Determinism
             {
                 // At most ~40 drawing-only frames per second: more frames add little, but take time from the tick.
                 double since = RealTime.Elapsed.TotalMilliseconds - _lastPendingFrameMs;
-                if (since < PendingFrameMs) Thread.Sleep(Math.Max(0, (int)(PendingFrameMs - since)));
+                if (PendingFrameMs > 0 && since < PendingFrameMs) Thread.Sleep(Math.Max(0, (int)(PendingFrameMs - since)));
                 _lastPendingFrameMs = RealTime.Elapsed.TotalMilliseconds;
                 if (!_tickTask.IsCompleted) { PendingFrame = true; return; }
             }
+            double completeStart = RealTime.Elapsed.TotalMilliseconds;
             CompletePendingTick(game);
+            FramePacing.Completed(RealTime.Elapsed.TotalMilliseconds - completeStart);
         }
 
         private static void CompletePendingTick(DXGame game)
