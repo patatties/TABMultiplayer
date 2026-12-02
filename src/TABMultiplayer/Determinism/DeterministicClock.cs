@@ -279,7 +279,7 @@ namespace TABMultiplayer.Determinism
                     try { sprite._CurrentFactorFrame = sprite._CurrentAnimation.GetFactorFrame(now - sprite._TimeAnimationStart); }
                     catch { /* the render update would have hit the same failure */ }
                     var p = z.get_Params();
-                    pulled[i] = p != null && p.CanBePulled;
+                    pulled[i] = p != null && p.CanBePulled && PulledCheckActs(z, sprite);
                 });
                 SimRandom.EnterLevelLoad(); // simulation scope (the pulled check)
                 _pulledCheckFromClock = true;
@@ -321,6 +321,21 @@ namespace TABMultiplayer.Determinism
                 _pulledCheckFromClock = false;
                 SimRandom.ExitLevelLoad();
             }
+        }
+
+        /// <summary>
+        /// Speed (2026-12-02): whether CSprite.CheckIfIsBeingPulled would change anything, with the game's own conditions
+        /// (reads only, so on all cores). On a 512 map nearly every zombie stands still and the check did nothing for
+        /// tens of thousands of sprites one by one; now only the sprites it acts on are checked in list order.
+        /// </summary>
+        private static bool PulledCheckActs(DXEntity entity, ZX.Components.CSprite sprite)
+        {
+            DXPhysicBody body = entity.Body;
+            if (body == null) return false;
+            float v = body.Velocity.LengthSquared();
+            ZX.ZXAnimationType action = sprite._CurrentAnimation.Action;
+            if (action == ZX.ZXAnimationType.Normal || action == ZX.ZXAnimationType.Special) return v > 0.04f;
+            return action == ZX.ZXAnimationType.Walk && sprite.IsPulled && v < 0.02f;
         }
 
         [HarmonyPatch(typeof(ZX.Components.CSprite), nameof(ZX.Components.CSprite.CheckIfIsBeingPulled))]

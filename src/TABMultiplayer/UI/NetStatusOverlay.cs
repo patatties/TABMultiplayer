@@ -38,6 +38,7 @@ namespace TABMultiplayer.UI
             [HarmonyPostfix]
             private static void Postfix()
             {
+                if (!Determinism.DeterministicClock.HeadlessFrame) _frames++; // drawn frames only (catch-up frames draw nothing)
                 try { Frame(); }
                 catch (Exception ex)
                 {
@@ -93,6 +94,28 @@ namespace TABMultiplayer.UI
 
         private static bool _loggedWait;
 
+        // Frames and ticks per second, measured over about a second (user, 2026-12-02: to watch the speed while playing).
+        private static int _frames;
+        private static long _rateTicks = -1;
+        private static readonly Stopwatch RateClock = Stopwatch.StartNew();
+        private static string _rate = "";
+
+        private static string Rate()
+        {
+            double sec = RateClock.Elapsed.TotalSeconds;
+            if (_rateTicks < 0 || sec >= 1.0)
+            {
+                long ticks = Determinism.DeterministicClock.Ticks;
+                if (_rateTicks >= 0 && sec > 0)
+                    _rate = (_frames / sec).ToString("0", CultureInfo.InvariantCulture) + " fps, "
+                            + ((ticks - _rateTicks) / sec).ToString("0", CultureInfo.InvariantCulture) + " ticks/s";
+                _rateTicks = ticks;
+                _frames = 0;
+                RateClock.Restart();
+            }
+            return _rate;
+        }
+
         private static string Build(out Color color)
         {
             var status = Lockstep.Status();
@@ -110,6 +133,8 @@ namespace TABMultiplayer.UI
 
             if (Lockstep.InputDelay > Lockstep.MinDelay)
                 text.Append("   ·   delay ").Append(((int)(Lockstep.InputDelay * 33.3333)).ToString(CultureInfo.InvariantCulture)).Append(" ms");
+            string rate = Rate();
+            if (rate.Length > 0) text.Append("   ·   ").Append(rate);
             color = slow ? Color.Orange : Color.White;
             if (Lockstep.StalledMs > WaitingMs && !Lockstep.PeerGone)
             {
