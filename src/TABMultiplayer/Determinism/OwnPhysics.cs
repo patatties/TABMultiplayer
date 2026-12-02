@@ -10,7 +10,7 @@ namespace TABMultiplayer.Determinism
     /// the game's wrapper functions, proven bit-identical to the original in a side-by-side harness, but with a fixed order
     /// of the separation callbacks and one portable cos/sin/pow, so every PC computes the same physics whatever its CPU.
     /// It is embedded in TABMultiplayer.dll, so the mod's build id covers it: the lobby's build check makes sure every
-    /// player has the same one. At mod start it is written to Mods\TABMultiplayer\physics[.iN]\DXPhysicsNative.dll and
+    /// player has the same one. At mod start it is written to Mods\TABMultiplayer\physics[.iN]\TABMP-Physics.dll and
     /// loaded before the game loads its own: the game's P/Invoke calls then bind to ours (same module name). The game
     /// folder is not changed. ini OwnPhysics = false keeps the game's library (for comparisons).
     /// </summary>
@@ -47,7 +47,10 @@ namespace TABMultiplayer.Determinism
                 string hash;
                 using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(dll)).Replace("-", "").Substring(0, 12);
                 string dir = Path.Combine(modPath, "physics" + Instance.FileSuffix);
-                string path = Path.Combine(dir, "DXPhysicsNative.dll");
+                // Its own file name: something in the game process patches "DXPhysicsNative.dll + 0x13b3" by module name (5 NOPs:
+                // it switches off the original's anti-tamper call there). Under the same name, the first loaded module, ours, got
+                // those NOPs in the middle of cpMomentForPoly: crashes with optimised builds (2026-12-02, found with cdb).
+                string path = Path.Combine(dir, "TABMP-Physics.dll");
                 Directory.CreateDirectory(dir);
                 if (!File.Exists(path) || !Same(File.ReadAllBytes(path), dll)) File.WriteAllBytes(path, dll);
                 IntPtr h = LoadLibraryW(path);
