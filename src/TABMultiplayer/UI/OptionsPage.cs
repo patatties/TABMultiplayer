@@ -54,17 +54,17 @@ namespace TABMultiplayer.UI
             public Func<Config, int> Current;
         }
 
-        // [STABLE]: tested in sync, as the game. [FASTER]: more frames or ticks, and says what it risks.
+        // Labels: [MORE TICKS] or [MORE FPS] says what a choice buys; [STABLE] is the tested, as-the-game choice.
         private static readonly Row[] ThisPc =
         {
             new Row { Label = "Drawing", Key = "DecoupledDrawing", Current = c => c.DecoupledDrawing ? 1 : 0, Choices = new[] {
-                ("false", "Tied to the tick [STABLE]", "STABLE: every frame waits for its tick, so frames per second = ticks per second."),
-                ("true", "Apart from the tick [FASTER]", "FASTER: frames are drawn while a slow tick runs (more frames). Experimental: can still desync.") } },
+                ("false", "Tied to the tick [MORE TICKS]", "STABLE, and the most ticks: every frame waits for its tick (frames per second = ticks per second)."),
+                ("true", "Apart from the tick [MORE FPS]", "More frames while a slow tick runs, but drawing takes CPU from the tick: fewer ticks. Experimental.") } },
             new Row { Label = "Physics thread", Key = "TestPhysicsOnTickThread", Current = c => c.TestPhysicsOnTickThread ? 1 : 0, Choices = new[] {
                 ("false", "Main thread [STABLE]", "STABLE. Only with drawing apart from the tick: physics runs in the next frame (a slower frame)."),
-                ("true", "Tick thread [FASTER]", "FASTER: smoother frames (34 -> 53 fps measured). Only with drawing apart from the tick. Experimental.") } },
+                ("true", "Tick thread [MORE FPS]", "Smoother frames (34 -> 53 fps measured). Only with drawing apart from the tick. Experimental.") } },
             new Row { Label = "Off-screen units", Key = "TestPendingCull", Current = c => c.TestPendingCull ? 0 : 1, Choices = new[] {
-                ("true", "Skip [FASTER]", "FASTER: frames between two ticks skip units off screen. Only with drawing apart from the tick."),
+                ("true", "Skip [MORE FPS]", "Frames between two ticks skip units off screen. Only with drawing apart from the tick."),
                 ("false", "Draw all [STABLE]", "STABLE: frames between two ticks go through every unit, as the game does.") } },
             new Row { Label = "Extra frames", Key = "PendingFrameMs", Current = c => c.PendingFrameMs > 0 ? 0 : 1, Choices = new[] {
                 ("25", "Max 40/s [MORE TICKS]", "More time for the tick. Only with drawing apart from the tick."),
@@ -83,11 +83,11 @@ namespace TABMultiplayer.UI
         private static readonly Row[] Simulation =
         {
             new Row { Label = "Debug logs", Key = "DebugLogs", Current = c => c.DebugLogs ? 1 : 0, Choices = new[] {
-                ("false", "Off [FASTER]", "FASTER: no recording per tick, the lightest load. The game zip still has the replay and logs."),
-                ("true", "On [RECORDS EVERY TICK]", "Every PC records every tick's state, to find the cause of a desync afterwards. Costs speed.") } },
+                ("false", "Off [MORE TICKS]", "No recording per tick, the lightest load. The game zip still has the replay and logs."),
+                ("true", "On [FEWER TICKS]", "Every PC records every tick's state (to find a desync). Costs 15-20 ms per tick and hundreds of MB.") } },
             new Row { Label = "Far zombies", Key = "PerfFarZombies", Current = c => c.PerfFarZombies ? 1 : 0, Choices = new[] {
                 ("false", "Every tick [STABLE]", "STABLE: every zombie thinks every tick, as the game."),
-                ("true", "Every 2nd tick [FASTER]", "FASTER on big maps: idle zombies more than 32 cells from every colony think every 2nd tick (react up to 1/30 s later).") } },
+                ("true", "Every 2nd tick [MORE TICKS]", "More ticks on big maps: idle zombies more than 32 cells from every colony think every 2nd tick (react up to 1/30 s later).") } },
         };
 
         /// <summary>The settings rows on a tab page: in the game's Options window and in the Multiplayer window (user, 2026-12-02).</summary>

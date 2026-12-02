@@ -63,7 +63,7 @@ that game again with the whole map visible (your own clicks do nothing). Remove 
 mod version as the game was played with.
 
 **Options > Multiplayer** (main menu, and the **Options** tab of the Multiplayer window) has two columns. Every choice
-is marked **[STABLE]** or **[FASTER]**, so you can try them one by one. They apply from the next game.
+says what it buys: **[MORE TICKS]** (the simulation runs faster) or **[MORE FPS]** (smoother picture, often at the cost of ticks); **[STABLE]** is the tested choice. For the most ticks: Drawing tied to the tick, Debug logs off, Far zombies every 2nd tick. They apply from the next game.
 - **This PC**: Drawing (tied to the tick, or apart from it: more frames on busy maps, experimental), Physics thread,
   Off-screen units and Extra frames (these three only with drawing apart from the tick), Smooth units, Auto update, Game zip.
 - **Game (host's choice)**: Debug logs (every PC records every tick, to find a desync) and Far zombies (idle zombies
