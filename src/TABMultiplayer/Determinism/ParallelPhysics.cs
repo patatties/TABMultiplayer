@@ -26,6 +26,51 @@ namespace TABMultiplayer.Determinism
         private static bool[] _moved = new bool[0];
         private static long _collisions, _separations;
 
+        /// <summary>
+        /// Research for "freezing" idle bodies (2026-12-02, option A): how many dynamic bodies are at rest, and how many of those
+        /// touch no other body (no other body within the sum of the radii plus a margin). Profiler only, every 30 ticks.
+        /// </summary>
+        private static void CountRestingBodies(List<DXPhysicBody> bodies)
+        {
+            List<DXEntity>[,] grid = DeterministicClock.EntitiesAtCell();
+            if (grid == null) return;
+            int w = grid.GetLength(0), h = grid.GetLength(1);
+            int dynamicCount = 0, resting = 0, isolated = 0, isolatedFar = 0;
+            foreach (DXPhysicBody b in bodies)
+            {
+                DXEntity e = b.GameEntity;
+                if (e == null || e.PhysicalType != DXBodyType.Dynamic || b.Handle == IntPtr.Zero) continue;
+                dynamicCount++;
+                PointF v = b.Velocity;
+                if (v.X * v.X + v.Y * v.Y > 1e-6f) continue;
+                resting++;
+                float r = Math.Max(e.Width, e.Height) / 2f;
+                bool touching = false, near = false;
+                Point c = e.Cell;
+                for (int x = c.X - 2; x <= c.X + 2 && !touching; x++)
+                for (int y = c.Y - 2; y <= c.Y + 2 && !touching; y++)
+                {
+                    if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                    List<DXEntity> cell = grid[x, y];
+                    if (cell == null) continue;
+                    foreach (DXEntity o in cell)
+                    {
+                        if (o == null || o == e || o.Body == null || o.PhysicalType == DXBodyType.None) continue;
+                        float dx = o.Position.X - e.Position.X, dy = o.Position.Y - e.Position.Y;
+                        float reach = r + Math.Max(o.Width, o.Height) / 2f;
+                        float d2 = dx * dx + dy * dy;
+                        if (d2 < (reach + 0.25f) * (reach + 0.25f)) { touching = true; break; }
+                        if (d2 < (reach + 2f) * (reach + 2f)) near = true;
+                    }
+                }
+                if (!touching) { isolated++; if (!near) isolatedFar++; }
+            }
+            Profiler.Count("A: dynamic bodies (x30)", dynamicCount * 30L);
+            Profiler.Count("A: at rest (x30)", resting * 30L);
+            Profiler.Count("A: at rest, touching nothing (x30)", isolated * 30L);
+            Profiler.Count("A: at rest, nothing within 2 cells (x30)", isolatedFar * 30L);
+        }
+
         // Profiler only: how often the native step calls back into managed code.
         [HarmonyPatch(typeof(DXPhysicWorld), "OnBodyCollision")]
         private static class CollisionCountPatch
@@ -68,6 +113,7 @@ namespace TABMultiplayer.Determinism
                 }
                 long t1 = Stopwatch.GetTimestamp();
                 if (Profiler.Enabled) Profiler.Add("physics: before the step (forces)", t1 - t0);
+                if (Profiler.Enabled && DeterministicClock.Ticks % 30 == 0) CountRestingBodies(bodies);
                 long nativeStart = Stopwatch.GetTimestamp();
                 _collisions = 0; _separations = 0;
                 DXPhysicWorld.Step(1.0 / 12.0);

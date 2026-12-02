@@ -50,7 +50,7 @@ namespace TABMultiplayer.Determinism
         private static readonly AccessTools.FieldRef<DXGame, Dictionary<Type, HashSet<DXComponent>>> ComponentsPerType =
             AccessTools.FieldRefAccess<DXGame, Dictionary<Type, HashSet<DXComponent>>>("_ComponentsPerType");
 
-        private static readonly AccessTools.FieldRef<List<DXEntity>[,]> EntitiesAtCell =
+        internal static readonly AccessTools.FieldRef<List<DXEntity>[,]> EntitiesAtCell =
             AccessTools.StaticFieldRefAccess<List<DXEntity>[,]>(AccessTools.Field(typeof(DXWorldGrid), "_EntitiesAtCell"));
 
         private static readonly Stopwatch RealTime = Stopwatch.StartNew();
