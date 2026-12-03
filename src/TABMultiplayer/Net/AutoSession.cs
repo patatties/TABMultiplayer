@@ -60,6 +60,7 @@ namespace TABMultiplayer.Net
                     // "newmap[:theme,duration,infected]" starts on a new random map instead of a save game.
                     if (_opened && _save.StartsWith("newmap")) Session.SetNewMap(NewMapGame.Settings.Parse(_save.Length > 7 ? _save.Substring(7) : ""));
                     else if (_opened) Session.SetSave(_save);
+                    if (_opened) { try { if (Config.Load(ModEntry.Mod.ModPath).AutoSessionVeterancy) Session.SetExpertVeterancy(true); } catch { } }
                     return;
                 }
                 if (Session.Slots.Count(s => s.Taken) >= _players && Session.CannotStartReason() == null)

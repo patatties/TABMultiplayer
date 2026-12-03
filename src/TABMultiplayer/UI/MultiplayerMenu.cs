@@ -472,6 +472,7 @@ namespace TABMultiplayer.UI
             _optMode = Option(x1, 0, "Mode", i => { if (Session.IsHost) Session.SetGameMode((Session.GameMode)i); });
             _optStart = Option(x1, 1, "Start", PickStart);
             _optResources = Option(x1, 2, "Resources", i => { _resourceChoice = i; PushGameOptions(); });
+            _optVeterancy = Option(x1, 3, "Veterancy", i => Session.SetExpertVeterancy(i == 1));
             _optMap = Option(x2, 0, "Map", i => ChangeMap(m => m.Theme = NewMapGame.Themes()[i]));
             _optSize = Option(x2, 1, "Size", i => ChangeMap(m => m.Size = i));
             _optDays = Option(x2, 2, "Days", i => ChangeMap(m => m.Duration = i));
@@ -500,7 +501,7 @@ namespace TABMultiplayer.UI
             _lobbyStatus = Label(c, w * 0.27f, bottom + U * 2f, w * 0.73f, "");
         }
 
-        private static OptionBox _optMode, _optStart, _optResources, _optMap, _optSize, _optDays, _optInfected;
+        private static OptionBox _optMode, _optStart, _optResources, _optVeterancy, _optMap, _optSize, _optDays, _optInfected;
         private const int PageOptions = 3;
 
         /// <summary>
@@ -766,6 +767,9 @@ namespace TABMultiplayer.UI
             _optResources.Set(choices.Select(f => Settlements.ResourceBoost.Label(f) + (f == 1f ? " (the game's own)" : "")).ToList(), resources, host, inLobby,
                 Session.ResourceFactor == 1f ? "Income, storage and start stock as in the game."
                     : "Income, storage, food, energy, workers and start stock x" + Factor(Session.ResourceFactor) + ".");
+            _optVeterancy.Set(new[] { "Normal", "Expert (5 ranks)" }, Session.ExpertVeterancy ? 1 : 0, host, inLobby,
+                Session.ExpertVeterancy ? "Army units climb 5 ranks with kills, each much harder to reach, each with a big bonus. Chevrons show the rank."
+                    : "Veterans as in the game: one rank.");
             bool mapRows = inLobby && newMap;
             _optMap.Set(themes.Select(NewMapGame.ThemeName).ToList(), Math.Max(0, themes.IndexOf(m.Theme)), host, mapRows, NewMapGame.ThemeDescription(m.Theme));
             _optSize.Set(NewMapGame.Sizes.Select(s => s.Label + " (" + s.Cells + ")").ToList(), size, host, mapRows,

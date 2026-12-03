@@ -233,6 +233,10 @@ namespace TABMultiplayer
         public int TestWinAtTick { get; private set; }
         /// <summary>Test only: a replay folder whose recorded orders every window sends as its own player (Determinism.ReplayFeed).</summary>
         public string TestFeedReplay { get; private set; } = "";
+        /// <summary>Test only: at this tick every army unit gets experience for rank 1..5 in turn (Expert Veterancy).</summary>
+        public int TestExperienceAtTick { get; private set; }
+        /// <summary>Test only (AutoSession host): Expert Veterancy on.</summary>
+        public bool AutoSessionVeterancy { get; private set; }
 
         /// <summary>Test only: at this tick the host types /resync (once per session).</summary>
         public int TestResyncAtTick { get; private set; }
@@ -584,6 +588,8 @@ RestoreSaveOnStart =
                 config.TestDesyncZombies = GetBool(values, "TestDesyncZombies", false);
                 config.TestWinAtTick = GetInt(values, "TestWinAtTick", 0);
                 if (values.TryGetValue("TestFeedReplay", out var feed)) config.TestFeedReplay = feed.Trim();
+                config.TestExperienceAtTick = GetInt(values, "TestExperienceAtTick", 0);
+                config.AutoSessionVeterancy = GetBool(values, "AutoSessionVeterancy", false);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
                 config.TestPhysicsOnTickThread = GetBool(values, "TestPhysicsOnTickThread", false);
                 config.TestPendingCull = GetBool(values, "TestPendingCull", true);

@@ -8,6 +8,13 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-04
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Decision | **Optional game rules live in their own assembly** (user: "load extra libraries when such an option is on, so the vanilla mod is not affected by this extra work"; "an integral part of the mod, released with it, but kept apart in content so the current build does not get less stable"). Built as follows. The project `src/TABMultiplayer.Extras` knows only the game and Harmony, never the core. It is embedded in TABMultiplayer.dll (like the physics library), so releases, auto-update and the lobby's build check are unchanged. It is loaded from memory only when a game with such a rule starts ([ExtrasLoader.cs](src/TABMultiplayer/Extras/ExtrasLoader.cs)). Its patches carry their own Harmony id and are removed when a game without the rule starts. Rule off: not loaded at all (test: 0 Extras log lines, identical for 1,800 ticks with bots, ping and a slow window 2). | User, 2026-12-03 late evening. |
+| Claude | Change | **Expert Veterancy, phase 1** (user: "5 ranks, each harder to obtain, big upgrades, also for big units like the Titan"; then "a high obtain threshold but fat upgrades"). Lobby rule *Veterancy: Normal / Expert (5 ranks)*, chosen by the host, part of the game options (4th field; older games and replays have 3, so off). How it works: the rank comes from the experience the game already keeps and saves (the Power of each killed zombie); rank 1..5 needs 1, 4, 10, 25 and 60 times the unit's veteran threshold. Units the game never makes veteran (Lucifer, Thanatos, Titan, Mutant) get provisional thresholds (300/300/600/400). Bonuses per unit type and rank cover damage, attack speed, range, damage taken, recovery and walking speed (RankBonuses.cs). Big stand-in bonuses hold the place of the unique rank-5 abilities (phase 2). Rank-up message and sound. Signs: 1 to 4 chevrons, a golden star at rank 5. Chevrons also keep the same size whichever way the unit faces (user report). Tested: 2 windows, bots, 50 ms ping, all army units given ranks 1-5 at tick 300 (test switch TestExperienceAtTick): identical for 1,800 ticks; replay with verification 0 desyncs; screenshot checked. Real unit values were read from the game (log "ExpertVeterancy:"): for example, veteran at 60 (Ranger), 80 (Soldier) and 140 (Sniper) experience; a weak zombie gives 1, a Harpy 10, a Giant 100. | User request, 2026-12-03 late evening. |
+
 ## 2026-12-03
 
 | Who | Kind | What | Why |

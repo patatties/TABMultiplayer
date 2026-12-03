@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Optional game rules of TAB Multiplayer (Expert Veterancy, ...), kept apart from the multiplayer core.
+    This assembly knows only the game and Harmony, never the core mod. The core embeds it as a resource and loads it
+    only when the host turns such a rule on; its Harmony patches are removed again after that game (ExtrasEntry).
+    Releases are unchanged: it travels inside TABMultiplayer.dll, so the build id covers it.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>TABMultiplayer.Extras</AssemblyName>
+    <RootNamespace>TABMultiplayer.Extras</RootNamespace>
+    <Version>0.1.0</Version>
+    <Nullable>disable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <TabRefs Condition="'$(TabRefs)' == ''">C:\Mods\TAB-refs</TabRefs>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <Reference Include="TheyAreBillions"><HintPath>$(TabRefs)\TheyAreBillions.exe</HintPath><Private>false</Private></Reference>
+    <Reference Include="DXVision"><HintPath>$(TabRefs)\dxvision.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(TabRefs)\0harmony.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+</Project>

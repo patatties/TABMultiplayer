@@ -47,6 +47,7 @@ namespace TABMultiplayer.Determinism
                 _config = Config.Load(ModEntry.Mod.ModPath);
                 Settlements.ResourceBoost.Off(); // single player: the game's own economy
                 bool sessionGame = Net.Session.TakePendingGame();
+                Extras.ExtrasLoader.BeforeLevelLoad(sessionGame); // optional game rules (Expert Veterancy): set or removed before the level loads
                 ParallelZombies.PerformanceMode = sessionGame && Net.Session.PerformanceMode; // the host's lobby option, the same on every PC
                 PhysicsSleep.Reset();
                 PhysicsSleep.Enabled = _config.TestPhysicsSleep;

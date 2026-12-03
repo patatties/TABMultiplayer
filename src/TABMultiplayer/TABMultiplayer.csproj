@@ -58,6 +58,12 @@
     <EmbeddedResource Include="..\..\native\bin\DXPhysicsNative.dll" LogicalName="TABMultiplayer.DXPhysicsNative.dll" />
   </ItemGroup>
 
+  <!-- The optional game rules (src\TABMultiplayer.Extras), built first and embedded: loaded only when a rule is on (Extras\ExtrasLoader.cs). -->
+  <ItemGroup>
+    <ProjectReference Include="..\TABMultiplayer.Extras\TABMultiplayer.Extras.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <EmbeddedResource Include="..\TABMultiplayer.Extras\bin\$(Configuration)\TABMultiplayer.Extras.dll" LogicalName="TABMultiplayer.Extras.dll" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="..\..\mod\ModInfos.json" Link="ModInfos.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

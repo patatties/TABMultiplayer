@@ -91,6 +91,19 @@ namespace TABMultiplayer.Settlements
                 Log.Info("Test: the simulation schedules a won game at tick " + tick + " (as the final swarm's end does)");
                 DXHelper_Task.ExecuteWithDelay(2000, () => ZXSystem_GameLevel.get_Current().EndGame(won: true));
             }
+            int xpAt = Determinism.DeterminismTest.CurrentConfig?.TestExperienceAtTick ?? 0;
+            if (xpAt > 0 && tick == xpAt)
+            {
+                // Expert Veterancy test: army units get experience for rank 1..5 in turn (ID order: the same on every PC).
+                int[] factor = { 1, 4, 10, 25, 60 };
+                int n = 0;
+                foreach (var u in DXGame.Current.Entities.OfType<ZX.Entities.HumanArmyUnit>().Where(u => !u.Disposed).OrderBy(u => u.ID))
+                {
+                    int v = u.get_Params()?.ExperienceNeededToVeteran ?? 0;
+                    u.AddExperience((v > 0 ? v : 600) * factor[n++ % factor.Length] - u.Experience);
+                }
+                Log.Info("Test: " + n + " army unit(s) got experience for ranks 1-5 at tick " + tick);
+            }
             int resyncAt = Determinism.DeterminismTest.CurrentConfig?.TestResyncAtTick ?? 0;
             if (resyncAt > 0 && tick == resyncAt && Net.Lockstep.IsHost && !_testResynced)
             {

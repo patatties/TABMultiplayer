@@ -326,7 +326,7 @@ namespace TABMultiplayer.Net
         /// <summary>The running session game started on a new map (not a save).</summary>
         public static bool GameIsNewMap => (_gameStartArg ?? "").StartsWith("NEW:", StringComparison.Ordinal);
 
-        public static string OptionsText() => (DebugLogs ? "1" : "0") + "," + ResourceFactor.ToString("0.##", CultureInfo.InvariantCulture) + "," + (PerformanceMode ? "1" : "0");
+        public static string OptionsText() => (DebugLogs ? "1" : "0") + "," + ResourceFactor.ToString("0.##", CultureInfo.InvariantCulture) + "," + (PerformanceMode ? "1" : "0") + "," + (ExpertVeterancy ? "1" : "0");
 
         public static void ApplyOptionsText(string text)
         {
@@ -334,6 +334,20 @@ namespace TABMultiplayer.Net
             if (f.Length > 0) DebugLogs = f[0] == "1";
             if (f.Length > 1 && float.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float r) && r > 0) ResourceFactor = r;
             PerformanceMode = f.Length > 2 && f[2] == "1";
+            ExpertVeterancy = f.Length > 3 && f[3] == "1"; // older games and replays: 3 fields, no extras
+        }
+
+        /// <summary>Game rule (lobby, host): Expert Veterancy, 5 ranks with bonuses (the TABMultiplayer.Extras module).</summary>
+        public static bool ExpertVeterancy { get; private set; }
+
+        /// <summary>Host: turn Expert Veterancy on or off for the next game.</summary>
+        public static void SetExpertVeterancy(bool on)
+        {
+            if (!IsHost || Current != Phase.Lobby || on == ExpertVeterancy) return;
+            ExpertVeterancy = on;
+            foreach (Slot s in Slots) if (s.Player != 1) s.Ready = false; // a game rule changed: everyone confirms again
+            BroadcastLobby();
+            Notify("Veterancy: " + (on ? "Expert (5 ranks)" : "Normal (the game's own)"));
         }
 
         /// <summary>Host: the game options (host page, also while the lobby is open).</summary>
