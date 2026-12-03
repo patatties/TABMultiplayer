@@ -990,9 +990,9 @@ namespace TABMultiplayer.Net
                 PointF p = e.Position;
                 float angle = e.Angle;
                 int lifeValue = life.Life;
-                h = Mix(h, BitConverter.ToUInt32(BitConverter.GetBytes(p.X), 0));
-                h = Mix(h, BitConverter.ToUInt32(BitConverter.GetBytes(p.Y), 0));
-                h = Mix(h, BitConverter.ToUInt32(BitConverter.GetBytes(angle), 0));
+                h = Mix(h, FloatBits(p.X));
+                h = Mix(h, FloatBits(p.Y));
+                h = Mix(h, FloatBits(angle));
                 h = Mix(h, (uint)lifeValue);
                 CCommandable commandable = e.GetComponent<CCommandable>();
                 ZX.Commands.ZXCommand command = null;
@@ -1121,6 +1121,16 @@ namespace TABMultiplayer.Net
             }
             catch (Exception ex) { Log.Error("Lockstep: could not write the desync details", ex); }
         }
+        /// <summary>The float's bits, as BitConverter.ToUInt32(GetBytes(f)) but without an array per value (speed, 2026-12-03).</summary>
+        private static uint FloatBits(float f) => new FloatUnion { F = f }.U;
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+        private struct FloatUnion
+        {
+            [System.Runtime.InteropServices.FieldOffset(0)] public float F;
+            [System.Runtime.InteropServices.FieldOffset(0)] public uint U;
+        }
+
         private static ulong Mix(ulong h, uint v)
         {
             for (int i = 0; i < 4; i++) { h ^= (byte)(v >> (i * 8)); h *= 1099511628211UL; }
