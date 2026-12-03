@@ -22,8 +22,10 @@ namespace TABMultiplayer.UI
         private sealed class Ghost
         {
             public OCellAreaCursor Cursor;
+            public DXObject Image;
             public int CommandId;
             public PointF Mouse;
+            public Rectangle Area;
             public System.Diagnostics.Stopwatch Unpaused = new System.Diagnostics.Stopwatch();
         }
 
@@ -34,12 +36,26 @@ namespace TABMultiplayer.UI
         {
             try
             {
-                if (level == null || Determinism.DeterministicClock.LogicOverlapping) return;
+                // (No LogicOverlapping check any more: the placement cursor only moves the command's preview entity, a template
+                // outside the simulation, which the game's own cursor moves every frame too. The check dropped ghosts.)
+                if (level == null) return;
                 if (!(level._CurrentCommand is EntityCommand ec) || ec.Entity == null || !(ec is Build || ec is EntityBonusCreation)) return;
                 var cursor = new OCellAreaCursor();
                 cursor.Show(ec.Entity, level._MouseCell); // the building's cells, as the game's own placement cursor shows them
                 cursor.Opacity = 0.6f;
-                Ghosts.Add(new Ghost { Cursor = cursor, CommandId = commandId, Mouse = mouse });
+                // The building itself (user, 2026-12-03: "the ghosts of the buildings must show while paused"): the cells alone
+                // were all that showed, because the game draws the building at its cursor with the command's one preview
+                // entity, which follows the mouse. A copy of that picture stays on this ghost's cells.
+                DXObject image = null;
+                DXObject preview = ec.Entity.SceneObject;
+                if (preview != null && DXIsometricGridObject.Current != null)
+                {
+                    image = (DXObject)preview.Clone();
+                    image.Opacity = 0.55f;
+                    DXIsometricGridObject.Current.AddObject(image);
+                    image.Center = DXWorldGrid.ScenePointFromWorldPoint(cursor.Center);
+                }
+                Ghosts.Add(new Ghost { Cursor = cursor, Image = image, CommandId = commandId, Mouse = mouse, Area = level._CurrentTarget.get_CellArea() });
             }
             catch (Exception ex) { Log.Error("PendingBuildGhosts: could not show a ghost", ex); }
         }
@@ -67,6 +83,21 @@ namespace TABMultiplayer.UI
 
         public static int Count => Ghosts.Count;
 
+        /// <summary>Test: let one placement through although a ghost stands there (to test BuildOverlapGuard).</summary>
+        public static bool SkipOverlapCheck;
+
+        /// <summary>
+        /// A placement on cells where one of our own placements is still on its way (user, 2026-12-03: walls on top of each
+        /// other): refused at the click, as the game refuses an occupied cell. UI only; the simulation has its own check
+        /// (Determinism.BuildOverlapGuard) for placements of other players in the same tick.
+        /// </summary>
+        public static bool Overlaps(Rectangle area)
+        {
+            if (SkipOverlapCheck) { SkipOverlapCheck = false; return false; }
+            foreach (Ghost g in Ghosts) if (g.Area.IntersectsWith(area)) return true;
+            return false;
+        }
+
         public static void Clear()
         {
             for (int i = Ghosts.Count - 1; i >= 0; i--) Remove(i);
@@ -75,6 +106,7 @@ namespace TABMultiplayer.UI
         private static void Remove(int i)
         {
             try { Ghosts[i].Cursor.Hide(); } catch { }
+            try { Ghosts[i].Image?.RemoveFromScene(); } catch { }
             Ghosts.RemoveAt(i);
         }
 

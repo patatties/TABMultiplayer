@@ -286,6 +286,15 @@ namespace TABMultiplayer.Determinism
                     return e;
                 };
                 __state = false;
+                // A building where one of our own placements is still on its way: refused, as an occupied cell (walls on top
+                // of each other, user 2026-12-03). Only live network input; the simulation checks again (BuildOverlapGuard).
+                var placing = ZXSystem_GameLevel.get_Current();
+                if (IsLiveNetworkInput && placing?._CurrentCommand is ZX.Commands.EntityCommand pc && (pc is ZX.Commands.Build || pc is ZX.Commands.EntityBonusCreation)
+                    && UI.PendingBuildGhosts.Overlaps(placing._CurrentTarget.get_CellArea()))
+                {
+                    Log.Info("Placement refused at the click: one of our own placements is still on its way there");
+                    return false; // silent: dragging a wall passes the same cells again and again
+                }
                 if (Defer(Kind.SelectedTarget, capture))
                 {
                     var lvl = ZXSystem_GameLevel.get_Current();

@@ -80,6 +80,7 @@ namespace TABMultiplayer.Settlements
             Stats.Reset();
             Defeat.Reset();
             Colors.Reset();
+            Determinism.BuildOverlapGuard.Reset();
             Mayors.Reset();
             MayorParams.Reset();
             VersusRules.Reset();

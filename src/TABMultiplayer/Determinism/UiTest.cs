@@ -48,10 +48,13 @@ namespace TABMultiplayer.Determinism
             }
             QueueFrame();
             GiftFrame();
+            WallFrame();
             if (Poll.ElapsedMilliseconds < 250 || !Net.Lockstep.Active || DeterministicClock.Ticks <= 0) return;
             Poll.Restart();
             string giftPath = Path.Combine(ModEntry.Mod.ModPath, "gifttest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(giftPath)) { File.Delete(giftPath); GiftStart(); }
+            string wallPath = Path.Combine(ModEntry.Mod.ModPath, "walltest" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(wallPath)) { File.Delete(wallPath); WallStart(); }
             string queuePath = Path.Combine(ModEntry.Mod.ModPath, "queuetest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(queuePath))
             {
@@ -207,6 +210,95 @@ namespace TABMultiplayer.Determinism
             Check("gift: the gift is used", ZXLevelState.get_Current().GetBonusEntityCount(EntityTemplates.Buildings.get_Quarry()) == 0, "still offered");
             Check("gift: the ghost is gone", UI.PendingBuildGhosts.Count == 0, "ghosts " + UI.PendingBuildGhosts.Count);
             _giftStep = 0;
+        }
+
+        // ---------------- WallTest ----------------
+        // run-tests.ps1 -Actions "N:1:WallTest" (one-player session, AutoSessionPlayers=1): walls on top of each other
+        // (user, 2026-12-03) and ghosts while paused. Paused: a wall at A, again at A (refused at the click), again at A
+        // past the click check (the simulation must refuse it: BuildOverlapGuard), and one at A+1. Then 5 s paused with
+        // the ghosts on screen (run-tests Shot), unpause, and exactly one wall must stand on A and one on A+1.
+
+        private static int _wallStep, _wallFrames;
+        private static Point _wallA;
+        private static long _wallRefusedBefore;
+        private static bool _wallOwnPause;
+
+        private static int WallsAt(Point cell) => DXGame.Current.Entities.OfType<WallWood>()
+            .Count(w => !w.Disposed && w.CellArea.Contains(cell));
+
+        private static void WallStart()
+        {
+            var level = ZXSystem_GameLevel.get_Current();
+            var cc = DXGame.Current.Entities.OfType<CommandCenter>().Where(e => !e.Disposed && e.Team == ZXTeamType.Player).OrderBy(e => e.ID).FirstOrDefault();
+            if (level == null || cc == null) { Log.Error("UiTest: FAIL wall test: no Command Center"); return; }
+            // Several players: the game must already be paused by everyone (run-tests PauseKey on every window), as players do.
+            _wallOwnPause = !DXGame.Current.Paused;
+            if (_wallOwnPause && Net.Lockstep.Active && !Net.Lockstep.PeerGone) { Log.Error("UiTest: SKIP wall test: pause the session first (PauseKey on every window) or use AutoSessionPlayers=1"); return; }
+            if (_wallOwnPause) Net.PauseVote.SetPausedDirect(DXGame.Current, true);
+            CSelectable.UnSelectAll();
+            cc.get_CSelectable().Selected = true;
+            level.UpdateCommands();
+            Build wall = cc.get_CCommandable()?.AvailableCommands?.OfType<Build>().FirstOrDefault(b => b.EntityType == typeof(WallWood));
+            if (wall == null) { Log.Error("UiTest: FAIL wall test: the Command Center offers no wooden wall"); return; }
+            bool found = false;
+            for (int r = 5; r < 40 && !found; r++)
+                for (int dx = -r; dx <= r && !found; dx++)
+                {
+                    var a = new Point(cc.Cell.X + dx, cc.Cell.Y + r);
+                    level._OCellAreaCursor.Show(wall.Entity, a);
+                    if (!level._OCellAreaCursor.IsValid) continue;
+                    level._OCellAreaCursor.Show(wall.Entity, new Point(a.X + 1, a.Y));
+                    if (level._OCellAreaCursor.IsValid) { _wallA = a; found = true; }
+                }
+            level._OCellAreaCursor.Hide();
+            if (!found) { Log.Error("UiTest: FAIL wall test: no two free cells for walls"); return; }
+            _wallRefusedBefore = BuildOverlapGuard.Refused;
+            int ghosts0 = UI.PendingBuildGhosts.Count;
+            void Place(Point cell)
+            {
+                level._CurrentCommand = wall;
+                level._WasCurrentCommandActivated = false;
+                level._MouseCell = cell;
+                level._MouseWorldPosition = DXWorldGrid.PointFromCell_Center(cell);
+                level._CurrentTarget.Clear();
+                level._OCellAreaCursor.Show(wall.Entity, cell);
+                level._CurrentTarget.set_CellArea(Rectangle.Truncate(level._OCellAreaCursor.Area));
+                level._OCellAreaCursor.Hide();
+                level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
+            }
+            Log.Info("UiTest: wall test places walls at " + _wallA + " (twice more) and next to it, while paused");
+            Place(_wallA);
+            Place(_wallA);
+            Check("wall: a second wall on the same pending cell is refused at the click", UI.PendingBuildGhosts.Count == ghosts0 + 1, "ghosts " + (UI.PendingBuildGhosts.Count - ghosts0));
+            UI.PendingBuildGhosts.SkipOverlapCheck = true; // as another player's order in the same tick: only the simulation can refuse it
+            Place(_wallA);
+            Place(new Point(_wallA.X + 1, _wallA.Y));
+            level._CurrentCommand = null;
+            level.CancelSelectingTarget();
+            level.CenterCameraAtCell(_wallA, 14);
+            Log.Info("UiTest: wall test: " + (UI.PendingBuildGhosts.Count - ghosts0) + " ghost(s) on screen while paused (screenshot now)");
+            _wallStep = 1;
+            _wallFrames = 300; // ~5 s paused for a screenshot of the ghosts
+        }
+
+        private static void WallFrame()
+        {
+            if (_wallStep == 0 || --_wallFrames > 0) return;
+            if (_wallStep == 1)
+            {
+                Check("wall: ghosts show while paused", UI.PendingBuildGhosts.Count >= 3, "ghosts " + UI.PendingBuildGhosts.Count);
+                Check("wall: nothing is built while paused", WallsAt(_wallA) == 0, "walls at A " + WallsAt(_wallA));
+                if (_wallOwnPause) Net.PauseVote.SetPausedDirect(DXGame.Current, false);
+                _wallStep = 2;
+                _wallFrames = 180;
+                return;
+            }
+            if (DXGame.Current.Paused) { _wallFrames = 180; return; } // the players unpause (PauseKey again); check 180 frames after
+            _wallStep = 0;
+            int a = WallsAt(_wallA), b = WallsAt(new Point(_wallA.X + 1, _wallA.Y));
+            Check("wall: exactly one wall on A (no walls on top of each other)", a == 1, "walls at A " + a);
+            Check("wall: the wall next to it stands", b == 1, "walls at A+1 " + b);
+            Check("wall: the simulation refused the order that passed the click", BuildOverlapGuard.Refused > _wallRefusedBefore, "refused " + (BuildOverlapGuard.Refused - _wallRefusedBefore));
         }
 
         private static void Check(string what, bool ok, string detail)

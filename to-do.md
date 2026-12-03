@@ -25,6 +25,7 @@ Last updated: 2026-12-01 (phase C decisions).
 - [ ] (Low, user: fine unless it causes a desync; the lockstep hash compares angles every 30 ticks and would show it.) **Flaky: idle zombies' angle differed for 10 ticks** (found 2026-12-01, co-op new map `newmap:3,0,5`, 2 windows, bots). Ticks 6-15: 12 idle zombies (WeakA/B/C, Harpy) had the same position but another angle (0/18/342) in window 2; from tick 16 identical again; lockstep's hash (every 30 ticks) saw nothing. Not seen in 2 repeats nor in any other run that day. Suspect: the idle look-around angle at level start (parallel zombies, or a target angle set from a frame-time path). Runs kept in `runs\_spread-coop`.
 
 
+- [ ] **Idea: teammates' ghosts** (2026-12-03): a building another player placed shows only once its order is applied (after the input delay, or after a pause). Their placement order reaches us earlier through lockstep: show it then as a ghost in their colour.
 - [ ] **Misleading "player left" after GAME LOST** (found 2026-12-03 in a 4-player test): when the colony falls, every window stops sending input, and 30 s later the host reports "player N left the game" and the others "the host left". Harmless (the game is over), but the message is wrong: stop the input-timeout once the game has ended.
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 
