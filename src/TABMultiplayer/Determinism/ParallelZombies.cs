@@ -285,18 +285,29 @@ namespace TABMultiplayer.Determinism
         /// Active zombies update one by one in phase B with the game's own code: they can hit, die or burn. Reads only the
         /// zombie's own state, which nothing changes during phase A (damage from others is deferred).
         /// </summary>
+
+        /// <summary>Test (ini TestCheckCachedComponents): log once when a cached component field differs from GetComponent.</summary>
+        public static bool CheckCachedComponents;
+        private static int _cachedMismatches;
+        private static void CheckCached(ZXEntity z, CInflamable f, CMovable m, CEntityWatcher w, CBehaviour b)
+        {
+            if (f != z.GetComponent<CInflamable>() || m != z.GetComponent<CMovable>() || w != z.GetComponent<CEntityWatcher>() || b != z.GetComponent<CBehaviour>())
+                if (Interlocked.Increment(ref _cachedMismatches) <= 5) Log.Error("ParallelZombies: cached component differs from GetComponent on " + z.Template?.Name + " #" + z.ID);
+        }
         private static bool IsActive(DXEntity e)
         {
             if (!(e is ZXEntity z)) return true;
             CLife life = z.get_CLife();
             if (life != null && (!life.IsAlive || life._LifeOffset != 0 || life._FutureDamage != 0)) return true;
-            CInflamable fire = z.GetComponent<CInflamable>();
+            // Speed (2026-12-03, sampled: ~5% of phase A was these lookups): the entity's cached component fields, not GetComponent<T>.
+            CInflamable fire = z.get_CInflamable();
             if (fire != null && fire.IsBurning) return true;
-            CMovable movable = z.GetComponent<CMovable>();
+            CMovable movable = z.get_CMovable();
             if (movable != null && movable.IsJumping) return true;
-            CEntityWatcher watcher = z.GetComponent<CEntityWatcher>();
+            CEntityWatcher watcher = z.get_CEntityWatcher();
             if (watcher != null && watcher._NearestEntityEnemy != null) return true;
-            CBehaviour behaviour = z.GetComponent<CBehaviour>();
+            CBehaviour behaviour = z.get_CBehaviour();
+            if (CheckCachedComponents) CheckCached(z, fire, movable, watcher, behaviour);
             BData data = behaviour?._Behaviour?.Data;
             if (data != null && (data.TargetEntityRef.HasValue || data._ReservedTarget.HasValue || data.ActionTarget.EntityRef.HasValue)) return true;
             return false;

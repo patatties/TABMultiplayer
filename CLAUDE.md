@@ -66,6 +66,8 @@ dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + depl
 - ui-check.ps1 `uicmds` include `newmap theme,dur,inf` and `maptheme`.
 - Logs: `<game>\Mods\TABMultiplayer\TABMultiplayer.log` and `Documents\My Games\They Are Billions\ZXLog.txt`.
 - Steam client log (for example the cloud-conflict dialog): `C:\Program Files (x86)\Steam\logs\console_log.txt`.
+- **Where the time goes:** `toolsStackSamplerbinRelease
+et8.0StackSampler.exe <pid> 300 30 40` (build it once with `dotnet build -c Release` in that folder) samples the running game's managed stacks per kind of thread (zombie phase workers, logic task, main thread). Use it before optimising.
 
 ## Local folders outside the repo (per PC)
 
