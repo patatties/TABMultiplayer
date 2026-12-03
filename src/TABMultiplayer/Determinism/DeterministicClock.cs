@@ -352,6 +352,83 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        /// <summary>ini TestMergedClockStep (default on): measurement switch for ClockStepMerged.</summary>
+        public static bool MergedClockStep = true;
+
+        /// <summary>
+        /// Speed (2026-12-03): InterpolateAllPositions and UpdateSprites in one pass on all cores. Each looked at all ~131,000
+        /// entities of a 512 map (a cache miss each, ~4.5 ms per tick together, before the tick can start). The parallel
+        /// parts of both now run in one go: an entity's own position when it stays in its cell, its sprite's animation
+        /// position, and whether its pulled check would act. Neither of the sprite parts reads a position. Then, as
+        /// before and in list order: first the positions that change cell, then the pulled checks.
+        /// </summary>
+        private static void ClockStepMerged(DXGame game)
+        {
+            int now = game.GameTimeInt;
+            List<DXEntity> list = EntityList(game);
+            int n = list.Count;
+            if (_newPos.Length < n) { _newPos = new PointF[n * 2]; _moved = new bool[n * 2]; }
+            if (_pulled.Length < n) _pulled = new bool[n * 2];
+            PointF[] newPos = _newPos;
+            bool[] moved = _moved, pulled = _pulled;
+            ParallelZombies.For(n, i =>
+            {
+                moved[i] = false;
+                pulled[i] = false;
+                DXEntity e = list[i];
+                if (e == null) return;
+                // Position (as InterpolateAllPositions).
+                if (!e.Disposed && e.GetType() != typeof(DXEntity) && e.PhysicalType == DXBodyType.Dynamic)
+                {
+                    DXPhysicBody body = e.Body;
+                    if (body != null && body.Handle != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            PointF p = body.InterpolatedPosition;
+                            if (p != e.Position)
+                            {
+                                if (StaysInCell(e, p)) e.Position = p;
+                                else { newPos[i] = p; moved[i] = true; }
+                            }
+                        }
+                        catch { moved[i] = true; newPos[i] = PointF.Empty; }
+                    }
+                }
+                // Sprite (as UpdateSprites).
+                if (!(e is ZX.Entities.ZXEntity z) || z.Disposed) return;
+                ZX.Components.CSprite sprite = z.get_CSprite();
+                if (sprite == null) return;
+                try { sprite._CurrentFactorFrame = sprite._CurrentAnimation.GetFactorFrame(now - sprite._TimeAnimationStart); }
+                catch { /* the render update would have hit the same failure */ }
+                var prm = z.get_Params();
+                pulled[i] = prm != null && prm.CanBePulled && PulledCheckActs(z, sprite);
+            });
+            for (int i = 0; i < n; i++)
+            {
+                if (!moved[i]) continue;
+                if (newPos[i] == PointF.Empty) { SetInterpolated(list[i]); continue; }
+                try { list[i].Position = newPos[i]; }
+                catch { /* same as the game's own render update, which ignores failures here */ }
+            }
+            SimRandom.EnterLevelLoad(); // simulation scope (the pulled check)
+            _pulledCheckFromClock = true;
+            try
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    if (!pulled[i]) continue;
+                    try { ((ZX.Entities.ZXEntity)list[i]).get_CSprite().CheckIfIsBeingPulled(); }
+                    catch { /* the render update would have hit the same failure */ }
+                }
+            }
+            finally
+            {
+                _pulledCheckFromClock = false;
+                SimRandom.ExitLevelLoad();
+            }
+        }
+
         /// <summary>
         /// Speed (2026-12-02): whether CSprite.CheckIfIsBeingPulled would change anything, with the game's own conditions
         /// (reads only, so on all cores). On a 512 map nearly every zombie stands still and the check did nothing for
@@ -460,13 +537,21 @@ namespace TABMultiplayer.Determinism
                     Ticks++;
                     _tickWallMs = RealTime.Elapsed.TotalMilliseconds;
                     long clockStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                    InterpolateAllPositions(__instance);
-                    long clockMid = System.Diagnostics.Stopwatch.GetTimestamp();
-                    UpdateSprites(__instance);
-                    if (Profiler.Enabled)
+                    if (MergedClockStep && ParallelZombies.Enabled && EntityList(__instance).Count >= 4096)
                     {
-                        Profiler.Add("mod:clock step positions", clockMid - clockStart);
-                        Profiler.Add("mod:clock step sprites", System.Diagnostics.Stopwatch.GetTimestamp() - clockMid);
+                        ClockStepMerged(__instance);
+                        if (Profiler.Enabled) Profiler.Add("mod:clock step (positions + sprites)", System.Diagnostics.Stopwatch.GetTimestamp() - clockStart);
+                    }
+                    else
+                    {
+                        InterpolateAllPositions(__instance);
+                        long clockMid = System.Diagnostics.Stopwatch.GetTimestamp();
+                        UpdateSprites(__instance);
+                        if (Profiler.Enabled)
+                        {
+                            Profiler.Add("mod:clock step positions", clockMid - clockStart);
+                            Profiler.Add("mod:clock step sprites", System.Diagnostics.Stopwatch.GetTimestamp() - clockMid);
+                        }
                     }
                 }
                 catch (Exception ex)

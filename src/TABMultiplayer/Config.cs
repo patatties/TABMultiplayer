@@ -237,6 +237,10 @@ namespace TABMultiplayer
         public bool TestPhysicsSleep { get; private set; } = true;
         /// <summary>Measurement switch: zombies' StartUpdatePhysics on all cores (ParallelPhysics.StartUpdateAll).</summary>
         public bool TestParallelStartPhysics { get; private set; } = true;
+        /// <summary>Research: far quiet zombies think every N-th tick in performance mode (2 or 4).</summary>
+        public int TestFarZombieEvery { get; private set; } = 2;
+        /// <summary>Measurement switch: the clock's position and sprite passes in one (DeterministicClock.ClockStepMerged).</summary>
+        public bool TestMergedClockStep { get; private set; } = true;
         /// <summary>Research: priority of the logic task's thread (0 normal, 1 above normal, 2 highest).</summary>
         public int TestLogicThreadPriority { get; private set; }
         /// <summary>Measurement switch: the logic task's entity pass looks at every entity on all cores first (FastEntityUpdate.PassList).</summary>
@@ -563,6 +567,8 @@ RestoreSaveOnStart =
                 config.TestPhysicsIterations = GetInt(values, "TestPhysicsIterations", 0);
                 config.TestPhysicsSleep = GetBool(values, "TestPhysicsSleep", true);
                 config.TestParallelStartPhysics = GetBool(values, "TestParallelStartPhysics", true);
+                config.TestFarZombieEvery = GetInt(values, "TestFarZombieEvery", 2);
+                config.TestMergedClockStep = GetBool(values, "TestMergedClockStep", true);
                 config.TestLogicThreadPriority = GetInt(values, "TestLogicThreadPriority", 0);
                 config.TestParallelEntityPass = GetBool(values, "TestParallelEntityPass", true);
                 config.OwnPhysics = GetBool(values, "OwnPhysics", false);

@@ -212,7 +212,7 @@ namespace TABMultiplayer.Determinism
             if (e == null || e.Disposed || FreeingToPool(e)) return;
             // Performance mode: a zombie far from every colony thinks on every 2nd tick only (see UpdateOccupied). Checked
             // first: the cheap test spares the resting ones the active check too (2026-12-02: that check was most of the cost).
-            if (PerformanceMode && ((DXGame.Current.IAIterationInt + e.HashCode) & 1) != 0 && IsFar(e)) { Interlocked.Increment(ref _skipped); return; }
+            if (PerformanceMode && ((DXGame.Current.IAIterationInt + e.HashCode) & FarEveryMask) != 0 && IsFar(e)) { Interlocked.Increment(ref _skipped); return; }
             if (IsActive(e)) { _active[i] = true; return; }
             Interlocked.Increment(ref _quiet);
             List<Action> buffer = _buffers[i] ?? (_buffers[i] = new List<Action>(2));
@@ -239,6 +239,10 @@ namespace TABMultiplayer.Determinism
         /// (odd N), only for such zombies. Everything is decided from the simulation, so the same on every PC.
         /// </summary>
         public static bool PerformanceMode;
+
+        /// <summary>Research (ini TestFarZombieEvery: 2 = every 2nd tick, the default; 4 = every 4th): how often a far quiet zombie
+        /// thinks. A gameplay choice (reactions far from the players come later), so only a test switch until the user decides.</summary>
+        public static int FarEveryMask = 1;
         private const int NearCells = 32, Block = 8;
         private static bool[] _occupied = new bool[0];
         private static int _blocksW, _blocksH;
