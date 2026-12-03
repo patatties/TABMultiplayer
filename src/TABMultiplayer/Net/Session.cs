@@ -907,6 +907,29 @@ namespace TABMultiplayer.Net
             else Send(1, "S.SEL|" + list);
         }
 
+        /// <summary>A teammate placed a building (player, command ID, mouse world position). Main or network thread. Display only.</summary>
+        public static event Action<int, int, System.Drawing.PointF> RemoteGhost;
+
+        /// <summary>
+        /// Our placement for the others' ghosts, at once (user, 2026-12-03: teammates' ghosts). The lockstep order itself
+        /// leaves only when its tick closes, which never happens while paused; this message does not wait.
+        /// </summary>
+        public static void SendGhost(int commandId, System.Drawing.PointF mouse)
+        {
+            if (Current != Phase.InGame) return;
+            string body = commandId.ToString(CultureInfo.InvariantCulture) + "|" + mouse.X.ToString("R", CultureInfo.InvariantCulture) + "|" + mouse.Y.ToString("R", CultureInfo.InvariantCulture);
+            if (IsHost) Broadcast("S.GHOST|1|" + body);
+            else Send(1, "S.GHOST|" + body);
+        }
+
+        private static void RaiseGhost(int player, string id, string x, string y)
+        {
+            if (!int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cmd)) return;
+            if (!float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out float fx) || !float.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out float fy)) return;
+            try { RemoteGhost?.Invoke(player, cmd, new System.Drawing.PointF(fx, fy)); }
+            catch (Exception ex) { Log.Error("Session: ghost failed", ex); }
+        }
+
         private static ulong[] ParseIds(string s) =>
             (s ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(x => ulong.TryParse(x, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong v) ? v : 0UL)
@@ -1089,6 +1112,18 @@ namespace TABMultiplayer.Net
                     else if (!IsHost && p.Length > 3) RaisePing(ParseInt(p[3], 0), x, y);
                     break;
                 }
+                case "S.GHOST": // client -> host: S.GHOST|command|x|y; host -> all: S.GHOST|player|command|x|y
+                    if (IsHost && from > 1 && p.Length > 3)
+                    {
+                        Broadcast("S.GHOST|" + from + "|" + p[1] + "|" + p[2] + "|" + p[3]);
+                        RaiseGhost(from, p[1], p[2], p[3]);
+                    }
+                    else if (!IsHost && p.Length > 4)
+                    {
+                        int who = ParseInt(p[1], 0);
+                        if (who >= 1 && who <= MaxPlayers && who != Lockstep.LocalPlayer) RaiseGhost(who, p[2], p[3], p[4]);
+                    }
+                    break;
                 case "S.SEL": // client -> host: S.SEL|ids; host -> all: S.SEL|player|ids
                 {
                     if (IsHost && from > 1)
