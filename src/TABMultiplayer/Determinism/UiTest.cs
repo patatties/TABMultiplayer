@@ -49,12 +49,15 @@ namespace TABMultiplayer.Determinism
             QueueFrame();
             GiftFrame();
             WallFrame();
+            MercFrame();
             if (Poll.ElapsedMilliseconds < 250 || !Net.Lockstep.Active || DeterministicClock.Ticks <= 0) return;
             Poll.Restart();
             string giftPath = Path.Combine(ModEntry.Mod.ModPath, "gifttest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(giftPath)) { File.Delete(giftPath); GiftStart(); }
             string wallPath = Path.Combine(ModEntry.Mod.ModPath, "walltest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(wallPath)) { File.Delete(wallPath); WallStart(); }
+            string mercPath = Path.Combine(ModEntry.Mod.ModPath, "merctest" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(mercPath)) { File.Delete(mercPath); MercStart(); }
             string queuePath = Path.Combine(ModEntry.Mod.ModPath, "queuetest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(queuePath))
             {
@@ -210,6 +213,76 @@ namespace TABMultiplayer.Determinism
             Check("gift: the gift is used", ZXLevelState.get_Current().GetBonusEntityCount(EntityTemplates.Buildings.get_Quarry()) == 0, "still offered");
             Check("gift: the ghost is gone", UI.PendingBuildGhosts.Count == 0, "ghosts " + UI.PendingBuildGhosts.Count);
             _giftStep = 0;
+        }
+
+        // ---------------- MercTest ----------------
+        // run-tests.ps1 -Actions "N:1:MercTest" (one-player session): the Inn hired the left mercenary whichever was clicked
+        // (user, 2026-12-03; the three slots share one command ID). An Inn (placed if there is none) offers a Ranger (slot 1)
+        // and a Sniper (slot 2); slot 2 is clicked through lockstep; a Sniper must come, no Ranger.
+
+        private static int _mercStep, _mercFrames, _mercRangers, _mercSnipers;
+        private static TheInn _mercInn;
+
+        private static int CountOf<T>() where T : DXEntity => DXGame.Current.Entities.OfType<T>().Count(x => !x.Disposed && (x as ZXEntity)?.Team == ZXTeamType.Player);
+
+        private static void MercStart()
+        {
+            var level = ZXSystem_GameLevel.get_Current();
+            var cc = DXGame.Current.Entities.OfType<CommandCenter>().Where(e => !e.Disposed && e.Team == ZXTeamType.Player).OrderBy(e => e.ID).FirstOrDefault();
+            if (level == null || cc == null) { Log.Error("UiTest: FAIL merc test: no Command Center"); return; }
+            if (Net.Lockstep.Active && !Net.Lockstep.PeerGone) { Log.Error("UiTest: SKIP merc test: it needs a one-player game (AutoSessionPlayers=1)"); return; }
+            _mercInn = DXGame.Current.Entities.OfType<TheInn>().FirstOrDefault(i => !i.Disposed);
+            if (_mercInn == null)
+            {
+                Build innBuild = cc.get_CCommandable()?.AvailableCommands?.OfType<Build>().FirstOrDefault(b => b.EntityType == typeof(TheInn));
+                if (innBuild == null) { Log.Error("UiTest: FAIL merc test: no Inn and no way to build one"); return; }
+                for (int r = 6; r < 40 && _mercInn == null; r++)
+                    for (int dx = -r; dx <= r && _mercInn == null; dx++)
+                    {
+                        var cell = new Point(cc.Cell.X + dx, cc.Cell.Y - r);
+                        level._OCellAreaCursor.Show(innBuild.Entity, cell);
+                        if (!level._OCellAreaCursor.IsValid) continue;
+                        var target = new ZXCommandTarget();
+                        target.set_CellArea(Rectangle.Truncate(level._OCellAreaCursor.Area));
+                        _mercInn = Build.PerformBuild(cc, target, typeof(TheInn), isBonus: true, immediate: true, null) as TheInn;
+                    }
+                level._OCellAreaCursor.Hide();
+                if (_mercInn == null) { Log.Error("UiTest: FAIL merc test: could not place an Inn"); return; }
+                Log.Info("UiTest: merc test placed an Inn (test)");
+            }
+            _mercStep = 1;
+            _mercFrames = 60; // the Inn enters the world at the next frame start
+        }
+
+        private static void MercFrame()
+        {
+            if (_mercStep == 0 || --_mercFrames > 0) return;
+            var level = ZXSystem_GameLevel.get_Current();
+            if (_mercStep == 1)
+            {
+                _mercInn._MercenariesAvailable.Clear();
+                _mercInn._MercenariesAvailable.Add(EntityTemplates.Units.get_Ranger());
+                _mercInn._MercenariesAvailable.Add(EntityTemplates.Units.get_Sniper());
+                CSelectable.UnSelectAll();
+                _mercInn.get_CSelectable().Selected = true;
+                level.UpdateCommands();
+                var slot2 = _mercInn.get_CCommandable()?.AvailableCommands?.OfType<ContractMercenary>().FirstOrDefault(m => m.NSlot == 2);
+                if (slot2 == null) { Log.Error("UiTest: FAIL merc test: the Inn offers no slot 2"); _mercStep = 0; return; }
+                _mercRangers = CountOf<Ranger>();
+                _mercSnipers = CountOf<Sniper>();
+                level._CurrentCommand = slot2;
+                level._WasCurrentCommandActivated = false;
+                level._CurrentTarget.Clear();
+                Log.Info("UiTest: merc test clicks the right mercenary (slot 2: Sniper; slot 1: Ranger)");
+                level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
+                _mercStep = 2;
+                _mercFrames = 120;
+                return;
+            }
+            _mercStep = 0;
+            int rangers = CountOf<Ranger>() - _mercRangers, snipers = CountOf<Sniper>() - _mercSnipers;
+            Check("merc: the clicked mercenary (slot 2, a Sniper) is hired", snipers == 1, "new snipers " + snipers);
+            Check("merc: not the left one (slot 1, a Ranger)", rangers == 0, "new rangers " + rangers);
         }
 
         // ---------------- WallTest ----------------

@@ -283,6 +283,8 @@ namespace TABMultiplayer.Determinism
                     e.Alert = alertWhenAllSelected;
                     // A mayor's gift: all twelve bonus slots share one command ID; the template says which gift (2026-12-02).
                     if (ZXSystem_GameLevel.get_Current()?._CurrentCommand is ZX.Commands.EntityBonusCreation bonus) e.ObjEntity = bonus.EntityTemplate?.ID ?? 0;
+                    // The Inn's mercenaries: the three slots share one command ID; the slot says which (2026-12-03: always the left one was hired).
+                    if (ZXSystem_GameLevel.get_Current()?._CurrentCommand is ZX.Commands.ContractMercenary merc) e.Slot = merc.NSlot;
                     return e;
                 };
                 __state = false;
@@ -594,7 +596,7 @@ namespace TABMultiplayer.Determinism
 
             level._MouseWorldPosition = e.Mouse;
             level._MouseEntity = e.MouseEntity == 0 ? null : game.GetEntityByID(e.MouseEntity);
-            level._CurrentCommand = e.Kind == Kind.MayorVote || e.Kind == Kind.Gift ? null : ResolveCommand(e.CommandId, e.Kind == Kind.SelectedTarget ? e.ObjEntity : 0);
+            level._CurrentCommand = e.Kind == Kind.MayorVote || e.Kind == Kind.Gift ? null : ResolveCommand(e.CommandId, e.Kind == Kind.SelectedTarget ? e.ObjEntity : 0, e.Kind == Kind.SelectedTarget ? e.Slot : 0);
             level._WasCurrentCommandActivated = e.WasActivated;
             var target = new ZXCommandTarget(e.TargetPosition)
             {
@@ -664,9 +666,18 @@ namespace TABMultiplayer.Determinism
         /// Command by ID (a hash of its type name, plus the entity type for build/train commands). Those per-entity
         /// commands are not in ZXGame.Commands, so look at the selected units' available commands first.
         /// </summary>
-        private static ZXCommand ResolveCommand(int id, ulong bonusTemplate = 0)
+        private static ZXCommand ResolveCommand(int id, ulong bonusTemplate = 0, int mercenarySlot = 0)
         {
             if (id == -1) return null;
+            // The Inn: three ContractMercenary slots with one ID; the first match was always slot 1, the left mercenary,
+            // whichever one the player clicked (user, 2026-12-03). The order carries the slot.
+            if (mercenarySlot > 0)
+                foreach (CSelectable s in CSelectable.AllSelected.ToList())
+                {
+                    var merc = (s.Entity as ZXEntity)?.get_CCommandable()?.AvailableCommands?.OfType<ZX.Commands.ContractMercenary>()
+                        .FirstOrDefault(m => m.ID == id && m.NSlot == mercenarySlot);
+                    if (merc != null) return merc;
+                }
             // A mayor's gift (EntityBonusCreation): every slot has the same ID, and the commands list is sorted unstably, so
             // the first match was any slot, mostly an empty one: the gift could not be placed (user, 2026-12-02). Pick the
             // slot holding that gift (old orders without it: the first slot that holds one).
