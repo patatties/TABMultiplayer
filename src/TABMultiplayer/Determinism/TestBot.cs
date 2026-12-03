@@ -112,11 +112,12 @@ namespace TABMultiplayer.Determinism
             string what;
             if (roll < 30) what = Move(level);
             else if (roll < 42) what = TargetCommand(level, c => c is Attack || c.GetType().Name.EndsWith("Attack") || c is Patrol, "attack/patrol");
-            else if (roll < 50) what = NoTargetCommand(level);
+            else if (roll < 56) what = NoTargetCommand(level); // more Chase/Stop/Hold (2026-12-03: "Chase sometimes desyncs")
             else if (roll < 65) what = Train(level);
-            else if (roll < 72) what = CancelQueued(level);
-            else if (roll < 84) what = BuildNearHome(level);
-            else if (roll < 88) what = Research(level);
+            else if (roll < 70) what = CancelQueued(level);
+            else if (roll < 80) what = BuildNearHome(level);
+            else if (roll < 83) what = Research(level);
+            else if (roll < 88) what = UpgradeBuilding(level); // 2026-12-03: "upgrading a building sometimes desyncs"
             else if (roll < 94) what = RallyPoint(level);
             else { level.RepairAll(); what = "repair all"; }
             Shift = false;
@@ -194,6 +195,21 @@ namespace TABMultiplayer.Determinism
             level._CurrentTarget.Clear();
             level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: false);
             return "research " + cmd.GetType().Name + " at " + b.Template?.Name;
+        }
+
+        /// <summary>Upgrade one of the own buildings (tent to cottage and the like), as a player clicks the upgrade button.</summary>
+        private static string UpgradeBuilding(ZXSystem_GameLevel level)
+        {
+            List<ZXEntity> buildings = Own(e => Available(e, c => c is Upgrade && c.IsEnabledFor(e)) != null);
+            if (buildings.Count == 0) return "upgrade: nothing to upgrade";
+            ZXEntity b = buildings[_random.Next(buildings.Count)];
+            ZXCommand cmd = Available(b, c => c is Upgrade && c.IsEnabledFor(b));
+            Select(new[] { b });
+            level._CurrentCommand = cmd;
+            level._WasCurrentCommandActivated = false;
+            level._CurrentTarget.Clear();
+            level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: false);
+            return "upgrade " + b.Template?.Name + " (" + cmd.GetName(b) + ")";
         }
 
         private static string CancelQueued(ZXSystem_GameLevel level)
