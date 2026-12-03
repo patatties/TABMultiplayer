@@ -198,7 +198,9 @@ cpSpaceArbiterSetTrans(cpShape **shapes, cpSpace *space)
 		for(int i=0; i<count; i++) cpArrayPush(space->pooledArbiters, buffer + i);
 	}
 	
-	return cpArbiterInit((cpArbiter *)cpArrayPop(space->pooledArbiters), shapes[0], shapes[1]);
+	cpArbiter *arb = cpArbiterInit((cpArbiter *)cpArrayPop(space->pooledArbiters), shapes[0], shapes[1]);
+	tabmp_count_arbiter(arb, 1); // TABMP
+	return arb;
 }
 
 static inline cpBool
@@ -318,6 +320,7 @@ cpSpaceArbiterSetFilter(cpArbiter *arb, cpSpace *space)
 		arb->count = 0;
 		
 		cpArrayPush(space->pooledArbiters, arb);
+		tabmp_count_arbiter(arb, -1); // TABMP
 		return cpFalse;
 	}
 	

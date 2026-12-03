@@ -63,6 +63,7 @@ cpSpaceActivateBody(cpSpace *space, cpBody *body)
 				const cpShape *shape_pair[] = {a, b};
 				cpHashValue arbHashID = CP_ARBITER_HASH(a, b); // TABMP: was CP_HASH_PAIR((cpHashValue)a, (cpHashValue)b)
 				cpHashSetInsert(space->cachedArbiters, arbHashID, shape_pair, NULL, arb);
+				tabmp_count_arbiter(arb, 1); // TABMP
 				
 				// Update the arbiter's state
 				arb->stamp = space->stamp;

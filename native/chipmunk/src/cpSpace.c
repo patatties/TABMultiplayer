@@ -503,6 +503,7 @@ cachedArbitersFilter(cpArbiter *arb, struct arbiterFilterContext *context)
 		cpArbiterUnthread(arb);
 		cpArrayDeleteObj(context->space->arbiters, arb);
 		cpArrayPush(context->space->pooledArbiters, arb);
+		tabmp_count_arbiter(arb, -1); // TABMP
 		
 		return cpFalse;
 	}
@@ -515,7 +516,8 @@ cpSpaceFilterArbiters(cpSpace *space, cpBody *body, cpShape *filter)
 {
 	cpSpaceLock(space); {
 		struct arbiterFilterContext context = {space, body, filter};
-		cpHashSetFilter(space->cachedArbiters, (cpHashSetFilterFunc)cachedArbitersFilter, &context);
+		// TABMP: a shape in no cached arbiter matches nothing: skip walking the whole cache (speed; same result).
+		if(filter == NULL || filter->tabmp_arbiters > 0) cpHashSetFilter(space->cachedArbiters, (cpHashSetFilterFunc)cachedArbitersFilter, &context);
 	} cpSpaceUnlock(space, cpTrue);
 }
 

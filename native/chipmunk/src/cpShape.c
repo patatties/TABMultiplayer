@@ -48,6 +48,7 @@ cpShapeInit(cpShape *shape, const cpShapeClass *klass, cpBody *body, struct cpSh
 	shape->filter.mask = CP_ALL_CATEGORIES;
 	
 	shape->userData = NULL;
+	shape->tabmp_arbiters = 0; // TABMP
 	
 	shape->space = NULL;
 	

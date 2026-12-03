@@ -282,6 +282,9 @@ struct cpShape {
 	cpShape *prev;
 	
 	cpHashValue hashid;
+	
+	// TABMP: how many arbiters in space->cachedArbiters involve this shape (speed: removing a shape skips the cache walk at 0).
+	int tabmp_arbiters;
 };
 
 struct cpCircleShape {
@@ -726,9 +729,18 @@ void cpSpaceActivateBody(cpSpace *space, cpBody *body);
 void cpSpaceLock(cpSpace *space);
 void cpSpaceUnlock(cpSpace *space, cpBool runPostStep);
 
+// TABMP: count an arbiter entering (+1) or leaving (-1) space->cachedArbiters on both its shapes.
+static inline void
+tabmp_count_arbiter(cpArbiter *arb, int d)
+{
+	((cpShape *)arb->a)->tabmp_arbiters += d;
+	((cpShape *)arb->b)->tabmp_arbiters += d;
+}
+
 static inline void
 cpSpaceUncacheArbiter(cpSpace *space, cpArbiter *arb)
 {
+	tabmp_count_arbiter(arb, -1); // TABMP
 	const cpShape *a = arb->a, *b = arb->b;
 	const cpShape *shape_pair[] = {a, b};
 	cpHashValue arbHashID = CP_ARBITER_HASH(a, b); // TABMP: was CP_HASH_PAIR((cpHashValue)a, (cpHashValue)b)
