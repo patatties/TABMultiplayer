@@ -19,7 +19,8 @@ namespace TABMultiplayer.Determinism
     /// </summary>
     internal static class PhysicsSleep
     {
-        private const int RestTicks = 30;
+        /// <summary>Physics steps a far zombie must be at rest before it loses its body (ini TestSleepRestSteps; default 30).</summary>
+        public static int RestTicks = 30;
         private static Dictionary<DXEntity, int> Resting = new Dictionary<DXEntity, int>();
         private static Dictionary<DXEntity, int> _restingNext = new Dictionary<DXEntity, int>();
         private static bool[] _stay = new bool[0];

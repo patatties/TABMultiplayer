@@ -50,6 +50,7 @@ namespace TABMultiplayer.Determinism
                 PhysicsSleep.Reset();
                 PhysicsSleep.Enabled = _config.TestPhysicsSleep;
                 ParallelPhysics.ParallelStart = _config.TestParallelStartPhysics;
+                PhysicsSleep.RestTicks = _config.TestSleepRestSteps > 0 ? _config.TestSleepRestSteps : 30;
                 PhysicsSleep.NoBodyWhenFar = _config.TestFarZombiesNoBody;
                 ParallelZombies.CheckCachedComponents = _config.TestCheckCachedComponents;
                 TestBot.ShiftOrders = _config.TestBotShift;

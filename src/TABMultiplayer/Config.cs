@@ -237,6 +237,8 @@ namespace TABMultiplayer
         public bool TestPhysicsSleep { get; private set; } = true;
         /// <summary>Measurement switch: zombies' StartUpdatePhysics on all cores (ParallelPhysics.StartUpdateAll).</summary>
         public bool TestParallelStartPhysics { get; private set; } = true;
+        /// <summary>Research: physics steps at rest before a far zombie loses its body (0 = 30).</summary>
+        public int TestSleepRestSteps { get; private set; }
         /// <summary>Research: far zombies have no physics body, also while walking (PhysicsSleep.NoBodyWhenFar).</summary>
         public bool TestFarZombiesNoBody { get; private set; }
         /// <summary>Test: compare the cached component fields IsActive reads with GetComponent.</summary>
@@ -573,6 +575,7 @@ RestoreSaveOnStart =
                 config.TestPhysicsIterations = GetInt(values, "TestPhysicsIterations", 0);
                 config.TestPhysicsSleep = GetBool(values, "TestPhysicsSleep", true);
                 config.TestParallelStartPhysics = GetBool(values, "TestParallelStartPhysics", true);
+                config.TestSleepRestSteps = GetInt(values, "TestSleepRestSteps", 0);
                 config.TestFarZombiesNoBody = GetBool(values, "TestFarZombiesNoBody", false);
                 config.TestCheckCachedComponents = GetBool(values, "TestCheckCachedComponents", false);
                 config.TestBotShift = GetBool(values, "TestBotShift", false);
