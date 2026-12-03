@@ -53,6 +53,24 @@ namespace TABMultiplayer.UI
             Render();
         }
 
+        /// <summary>
+        /// A field that has the keyboard and is on screen. A field keeps Focused when its window closes without clearing it
+        /// (e.g. the Options page): such a stale focus is dropped here, so it no longer blocks Enter for the chat
+        /// (2026-12-03, a likely cause of "the host cannot chat").
+        /// </summary>
+        public static bool HasLiveFocus
+        {
+            get
+            {
+                TextField f = Focused;
+                if (f == null) return false;
+                bool shown = f.Object.Scene != null && f.Object.Visible;
+                if (shown) foreach (DXObject a in f.Object.Ascendants) if (a != null && !a.Visible) { shown = false; break; }
+                if (!shown) ClearFocus();
+                return shown;
+            }
+        }
+
         public static void ClearFocus()
         {
             TextField old = Focused;
@@ -86,7 +104,7 @@ namespace TABMultiplayer.UI
 
         private bool OnKey(DXObject o, DXKeys key)
         {
-            if (Focused != this || !Object.Visible) return false;
+            if (Focused != this || !HasLiveFocus) return false; // a field off screen keeps no keys (it would swallow Enter)
             switch (key)
             {
                 case DXKeys.Back:

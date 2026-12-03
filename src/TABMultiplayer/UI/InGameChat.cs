@@ -52,7 +52,7 @@ namespace TABMultiplayer.UI
                 try
                 {
                     if (IsOpen) { BlockedKeys++; __result = true; return false; }
-                    if (key == DXKeys.Enter && Available && !DXModalScreen.IsInModal && TextField.Focused == null)
+                    if (key == DXKeys.Enter && Available && !DXModalScreen.IsInModal && !TextField.HasLiveFocus)
                     {
                         Open();
                         _swallowEnterUp = true;
@@ -243,6 +243,9 @@ namespace TABMultiplayer.UI
                 return;
             }
             ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
+            // As after closing a window whose text field still had the keyboard (the Options page's folder field):
+            // a field that is not on screen holds the focus. Enter must still open the chat.
+            new TextField(100f, 20f, "", "").Focus();
             level.OnKeyDown(DXKeys.Enter);
             level.OnKeyUp(DXKeys.Enter);
             if (!IsOpen) { Log.Info("ChatTest: FAIL, Enter did not open the chat line"); return; }
