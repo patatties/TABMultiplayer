@@ -246,9 +246,10 @@ function Save-StackDump([string]$heartbeatName) {
     $pidFile = Join-Path $mod ($heartbeatName -replace '^heartbeat', 'instance' -replace '\.txt$', '.pid')
     if (-not (Test-Path $pidFile)) { return }
     $procId = [int](Get-Content $pidFile -Raw).Trim()
+    if (-not (Get-Process -Id $procId -ErrorAction SilentlyContinue)) { return } # closed meanwhile (finished): nothing to dump
     New-Item -ItemType Directory -Force $runsDir | Out-Null
     $out = Join-Path $runsDir ("stackdump-{0}-{1:HHmmss}.txt" -f ($heartbeatName -replace '\.txt$', ''), (Get-Date))
-    & $stackDumpExe $procId 60 *> $out
+    try { & $stackDumpExe $procId 60 *> $out } catch { Write-Note "stack dump of pid $procId failed: $_"; return }
     Write-Note "stack dump of pid $procId -> $out"
 }
 

@@ -22,7 +22,7 @@ namespace TABMultiplayer.Determinism
         private static bool _play; // AutoRunPlay: load, unpause, then leave the game to the player
         private static readonly Stopwatch Timer = new Stopwatch();
         private static readonly Stopwatch Total = new Stopwatch();
-        private const double MaxRunSeconds = 300;
+        private static double MaxRunSeconds => DeterminismTest.CurrentConfig?.TestMaxRunSeconds ?? 300; // ini TestMaxRunSeconds
         private const double MaxMenuSeconds = 90;    // game start until the main menu is idle
         private const double MaxLoadingSeconds = 60; // savegame load until the level is visible
         private static string _error = "";
