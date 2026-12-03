@@ -403,7 +403,114 @@ namespace TABMultiplayer.Determinism
         {
             "set_LastPositionComputed", "set_PositionComputed", "set_Velocity", "set_PhysicPosition", "set_PhysicVelocity",
             "set_PhysicForce", "TeleportTo", "ApplyImpulseAtWorldPoint", "ApplyForceAtWorldPoint",
+            // 2026-12-03 (StackSampler heap mode): every body create/delete (sleep churn, ~120 per tick on 512 nightmare)
+            // went through the generic patch with these; its reflection objects were a third of the remaining garbage.
+            "set_Handle", "set_PrivateUserData", "set_UserData", "set_GameEntity", "set_PhysicMass", "set_CategoryMask",
+            "set_CollisionMask", "set_Shape", "set_BodyType", "set_PhysicSize", "set_PhysicAngle",
         };
+
+        /// <summary>Replays a (possibly private) setter later; only called when deferring, so the normal path allocates nothing.</summary>
+        private static bool DeferSet(MethodInfo setter, object instance, object value) =>
+            Defer(() => setter.Invoke(instance, new[] { value }), "DXPhysicBody." + setter.Name);
+
+        private static MethodInfo BodySetter(string property) => AccessTools.PropertySetter(typeof(DXPhysicBody), property);
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.Handle), MethodType.Setter)]
+        private static class DeferBodyHandlePatch
+        {
+            private static readonly MethodInfo S = BodySetter(nameof(DXPhysicBody.Handle));
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, IntPtr value) => _ctx == null || DeferSet(S, __instance, value);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), "PrivateUserData", MethodType.Setter)]
+        private static class DeferBodyPrivateUserDataPatch
+        {
+            private static readonly MethodInfo S = BodySetter("PrivateUserData");
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, object value) => _ctx == null || DeferSet(S, __instance, value);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.UserData), MethodType.Setter)]
+        private static class DeferBodyUserDataPatch
+        {
+            private static readonly MethodInfo S = BodySetter(nameof(DXPhysicBody.UserData));
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, object value) => _ctx == null || DeferSet(S, __instance, value);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.GameEntity), MethodType.Setter)]
+        private static class DeferBodyGameEntityPatch
+        {
+            private static readonly MethodInfo S = BodySetter(nameof(DXPhysicBody.GameEntity));
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, DXEntity value) => _ctx == null || DeferSet(S, __instance, value);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.PhysicMass), MethodType.Setter)]
+        private static class DeferBodyPhysicMassPatch
+        {
+            private static readonly MethodInfo S = BodySetter(nameof(DXPhysicBody.PhysicMass));
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, float value) => _ctx == null || DeferSet(S, __instance, value);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.CategoryMask), MethodType.Setter)]
+        private static class DeferBodyCategoryMaskPatch
+        {
+            private static readonly MethodInfo S = BodySetter(nameof(DXPhysicBody.CategoryMask));
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, uint value) => _ctx == null || DeferSet(S, __instance, value);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.CollisionMask), MethodType.Setter)]
+        private static class DeferBodyCollisionMaskPatch
+        {
+            private static readonly MethodInfo S = BodySetter(nameof(DXPhysicBody.CollisionMask));
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, uint value) => _ctx == null || DeferSet(S, __instance, value);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.Shape), MethodType.Setter)]
+        private static class DeferBodyShapePatch
+        {
+            private static readonly MethodInfo S = BodySetter(nameof(DXPhysicBody.Shape));
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, DXPhysicalShape value) => _ctx == null || DeferSet(S, __instance, value);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.BodyType), MethodType.Setter)]
+        private static class DeferBodyBodyTypePatch
+        {
+            private static readonly MethodInfo S = BodySetter(nameof(DXPhysicBody.BodyType));
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, DXBodyType value) => _ctx == null || DeferSet(S, __instance, value);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.PhysicSize), MethodType.Setter)]
+        private static class DeferBodyPhysicSizePatch
+        {
+            private static readonly MethodInfo S = BodySetter(nameof(DXPhysicBody.PhysicSize));
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, SizeF value) => _ctx == null || DeferSet(S, __instance, value);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.PhysicAngle), MethodType.Setter)]
+        private static class DeferBodyPhysicAnglePatch
+        {
+            private static readonly MethodInfo S = BodySetter(nameof(DXPhysicBody.PhysicAngle));
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(DXPhysicBody __instance, float value) => _ctx == null || DeferSet(S, __instance, value);
+        }
+
+        /// <summary>DXPhysicWorld.Invoke (queues work on the physics world): typed for the same reason.</summary>
+        [HarmonyPatch(typeof(DXPhysicWorld), nameof(DXPhysicWorld.Invoke))]
+        private static class DeferPhysicWorldInvokePatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static bool Prefix(Action action) => _ctx == null || Later(action);
+            private static bool Later(Action action) => Defer(() => DXPhysicWorld.Invoke(action), "DXPhysicWorld.Invoke");
+        }
 
         [HarmonyPatch(typeof(DXEntity), nameof(DXEntity.Position), MethodType.Setter)]
         private static class DeferPositionPatch
@@ -517,7 +624,6 @@ namespace TABMultiplayer.Determinism
                     AccessTools.Method(typeof(DXGame), nameof(DXGame.InvokeOnStartFrame)),
                     AccessTools.Method(typeof(DXGame), nameof(DXGame.InvokeOnFinishFrame)),
                     AccessTools.Method(typeof(DXGame), nameof(DXGame.InvokeOnSafeLogicAndDrawing)),
-                    AccessTools.Method(typeof(DXPhysicWorld), nameof(DXPhysicWorld.Invoke)),
                     AccessTools.Method(typeof(ZX.Commands.ZXCommand), nameof(ZX.Commands.ZXCommand.PerformAttackEffectOnTarget)),
                     AccessTools.Method(typeof(ZXLevelState), nameof(ZXLevelState.AddActivity)),
                     AccessTools.Method(typeof(BData), nameof(BData.ReserveFutureDamage)),
