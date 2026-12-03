@@ -65,6 +65,7 @@ namespace TABMultiplayer.Determinism
 
         /// <summary>The entity whose Update is running on the logic tick (for the trace).</summary>
         [ThreadStatic] private static DXEntity _currentEntity;
+        public static DXEntity CurrentEntity => _currentEntity;
 
         // Generator state probe: independent of call interception (which JIT inlining can bypass).
         private static readonly AccessTools.FieldRef<DXRandom, int> Mti = AccessTools.FieldRefAccess<DXRandom, int>("mti");

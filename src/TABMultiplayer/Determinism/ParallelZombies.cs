@@ -193,6 +193,8 @@ namespace TABMultiplayer.Determinism
                         buffer.Clear();
                     }
                 }
+                if (_probeDraws != null) LogProbeDraws(tick);
+                _probeDraws = SimRandom.ProbeFrom > 0 && SimRandom.InProbeWindow((int)tick + 1, 100) ? new System.Collections.Concurrent.ConcurrentQueue<KeyValuePair<ulong, int>>() : null;
                 _phaseATicks += t1 - t0;
                 if (Profiler.Enabled) { Profiler.Add("zombies:phase A (parallel)", t1 - t0); Profiler.Add("zombies:phase B (active + deferred)", Stopwatch.GetTimestamp() - t1); }
                 _phaseBTicks += Stopwatch.GetTimestamp() - t1;
@@ -320,10 +322,23 @@ namespace TABMultiplayer.Determinism
         public static DXRandom SceneRandom() => _ctx.Scene;
 
         /// <summary>Before every draw (DXRandom.genrand_uint32): a zombie's generator starts fresh for this zombie and tick.</summary>
+
+        private static void LogProbeDraws(long tick)
+        {
+            var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            foreach (var v in _probeDraws) { string key = v.Key.ToString("D20") + "/" + "?bgs"[v.Value]; counts[key] = counts.TryGetValue(key, out int k) ? k + 1 : 1; }
+            var sb = new System.Text.StringBuilder("ZombieDraws tick " + tick + ":");
+            foreach (var kv in counts) sb.Append(' ').Append(kv.Key).Append('=').Append(kv.Value);
+            Log.Info(sb.ToString());
+        }
+        /// <summary>Diagnostic (probe window, ProbeFromTick): every zombie draw of phase A, logged per tick in ID order.</summary>
+        private static System.Collections.Concurrent.ConcurrentQueue<KeyValuePair<ulong, int>> _probeDraws;
+
         public static void BeforeDraw(DXRandom r)
         {
             Ctx c = _ctx;
             if (c == null) return;
+            if (_probeDraws != null) _probeDraws.Enqueue(new KeyValuePair<ulong, int>(c.Id, ReferenceEquals(r, c.Behaviour) ? 1 : ReferenceEquals(r, c.Global) ? 2 : 3));
             if (ReferenceEquals(r, c.Behaviour)) { if (c.SeededBehaviour != c.Epoch) { c.SeededBehaviour = c.Epoch; r.Initialize(SeedFor(1)); } }
             else if (ReferenceEquals(r, c.Global)) { if (c.SeededGlobal != c.Epoch) { c.SeededGlobal = c.Epoch; r.Initialize(SeedFor(2)); } }
             else if (ReferenceEquals(r, c.Scene)) { if (c.SeededScene != c.Epoch) { c.SeededScene = c.Epoch; r.Initialize(SeedFor(3)); } }

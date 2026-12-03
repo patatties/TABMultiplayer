@@ -107,6 +107,21 @@ namespace TABMultiplayer.Determinism
             }
             _restingNext = Resting;
             Resting = next;
+            if (SimRandom.ProbeFrom > 0 && SimRandom.InProbeWindow((int)DeterministicClock.Ticks, 100000))
+            {
+                // Diagnostic (probe window): the sleep state, to compare two PCs.
+                ulong h = 1469598103934665603UL, hr = h;
+                unchecked
+                {
+                    foreach (DXEntity s in Sleepers) { h ^= s?.ID ?? 0; h *= 1099511628211UL; }
+                    var rest = new List<KeyValuePair<ulong, int>>();
+                    foreach (var kv in Resting) rest.Add(new KeyValuePair<ulong, int>(kv.Key.ID, kv.Value));
+                    rest.Sort((a, b) => a.Key.CompareTo(b.Key));
+                    foreach (var kv in rest) { hr ^= kv.Key ^ (ulong)kv.Value; hr *= 1099511628211UL; }
+                }
+                Log.Info("PhysicsSleep probe tick " + DeterministicClock.Ticks + ": " + Sleepers.Count + " asleep #" + h.ToString("x16") + ", "
+                         + Resting.Count + " resting #" + hr.ToString("x16") + ", slept " + _sleeps + ", woke " + _wakes + ", bodies " + n);
+            }
             _logSleeps += _sleeps; _logWakes += _wakes;
             if (Profiler.Enabled)
             {
