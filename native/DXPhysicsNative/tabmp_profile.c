@@ -27,3 +27,21 @@ __declspec(dllexport) void TABMP_StepProfile(double *out)
 	out[11] = (double)tabmp_step_count;
 	tabmp_step_count = 0;
 }
+
+double tabmp_dispose_ticks[2];
+long long tabmp_dispose_count;
+double tabmp_dispose_arbiters;
+
+// Body_Dispose since the last call: out[0] ms removing shapes (arbiter filter + index), out[1] ms removing the body
+// (body array), out[2] bodies disposed, out[3] cached arbiters in the space at the last dispose. Then starts anew.
+__declspec(dllexport) void TABMP_DisposeProfile(double *out)
+{
+	LARGE_INTEGER f;
+	QueryPerformanceFrequency(&f);
+	out[0] = tabmp_dispose_ticks[0] * 1000.0 / (double)f.QuadPart;
+	out[1] = tabmp_dispose_ticks[1] * 1000.0 / (double)f.QuadPart;
+	out[2] = (double)tabmp_dispose_count;
+	out[3] = tabmp_dispose_arbiters;
+	tabmp_dispose_ticks[0] = tabmp_dispose_ticks[1] = 0;
+	tabmp_dispose_count = 0;
+}

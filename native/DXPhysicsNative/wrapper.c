@@ -25,6 +25,12 @@
 
 #include "chipmunk/chipmunk_private.h"
 
+// TABMP measurement counters (tabmp_profile.c)
+extern long long tabmp_qpc(void);
+extern double tabmp_dispose_ticks[2];
+extern long long tabmp_dispose_count;
+extern double tabmp_dispose_arbiters;
+
 #define EXPORT __declspec(dllexport)
 
 // Diagnostics only (toolsbuild-physics.ps1 -Trace): every export writes its name to a file on entry, so a crash in
@@ -493,13 +499,22 @@ EXPORT cpShape *Body_AddSensor(cpBody *body, int shapeKind, float width, float h
 EXPORT void Body_Dispose(cpBody *body)
 {
 	TRACE("Body_Dispose");
+	long long t0 = tabmp_qpc();
 	cpShape *shape;
 	while((shape = body->shapeList) != NULL){
 		cpSpaceRemoveShape(body->space, shape);
 		cpShapeFree(shape);
 	}
+	long long t1 = tabmp_qpc();
+	cpSpace *space = body->space;
 	cpSpaceRemoveBody(body->space, body);
 	cpBodyFree(body);
+	long long t2 = tabmp_qpc();
+	// TABMP: measurement only (TABMP_DisposeProfile)
+	tabmp_dispose_ticks[0] += (double)(t1 - t0);
+	tabmp_dispose_ticks[1] += (double)(t2 - t1);
+	tabmp_dispose_count++;
+	if(space) tabmp_dispose_arbiters = (double)cpHashSetCount(space->cachedArbiters);
 }
 
 // ---------------------------------------------------------------------------------------

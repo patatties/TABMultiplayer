@@ -25,9 +25,13 @@ param(
     [string]$Save = "alphabeta12",
     [string]$Replay = "",
     # Extra ini settings for this run, e.g. "AutoSession=auto;NetMode=off;TestCameraFollowSelection=true"
-    [string]$Extra = ""
+    [string]$Extra = "",
+    # Experiments: environment variables for the game processes, e.g. "COMPlus_gcServer=1". Then every instance is
+    # started directly (not through Steam), so they reach it.
+    [string]$Env = ""
 )
 $ErrorActionPreference = "Stop"
+foreach ($kv in ($Env -split ";" | Where-Object { $_.Trim() })) { $k, $v = $kv -split "=", 2; Set-Item -Path "env:$($k.Trim())" -Value $v; Write-Host "env $($k.Trim())=$v" }
 $mod = Join-Path $GameDir "Mods\TABMultiplayer"
 $runsDir = Join-Path $mod "runs"
 $exe = Join-Path $GameDir "TheyAreBillions.exe"
@@ -260,7 +264,7 @@ function Wait-ForCount([int]$count, [int]$seconds) {
 
 function Start-GameInstance([int]$expected) {
     Clear-CrashFlag # per instance: the instances already running have set it to false again
-    if ($expected -eq 1) {
+    if ($expected -eq 1 -and -not $Env) {
         Start-Process "steam://rungameid/644930"
         if (Wait-ForCount 1 $StartTimeoutSec) { return }
         throw "The game did not start within $StartTimeoutSec s"

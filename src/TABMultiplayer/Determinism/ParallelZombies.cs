@@ -37,7 +37,28 @@ namespace TABMultiplayer.Determinism
         private static int _workers;
         private static int _seed;
 
-        private static readonly List<DXEntity> Collected = new List<DXEntity>(32768);
+        /// <summary>
+        /// The zombies of this tick, in list order. Speed (2026-12-03): a List&lt;DXEntity&gt; store checks the element type,
+        /// which reads each zombie's type from memory (a cache miss each: ~3.5 ms per tick for ~50,000 zombies). A field of a
+        /// struct has no such check.
+        /// </summary>
+        private sealed class EntityRefs
+        {
+            private struct Ref { public DXEntity E; }
+            private Ref[] _a = new Ref[32768];
+            private int _n;
+            public int Count => _n;
+            public DXEntity this[int i] => _a[i].E;
+            public void Add(DXEntity e)
+            {
+                if (_n == _a.Length) Array.Resize(ref _a, _n * 2);
+                _a[_n++].E = e;
+            }
+            public void Clear() { Array.Clear(_a, 0, _n); _n = 0; }
+            public void Trim(int count) { if (_n > count) { Array.Clear(_a, count, _n - count); _n = count; } }
+        }
+
+        private static readonly EntityRefs Collected = new EntityRefs();
         private static List<Action>[] _buffers = new List<Action>[0];
         private static bool[] _active = new bool[0];
 
@@ -48,6 +69,7 @@ namespace TABMultiplayer.Determinism
             AccessTools.MethodDelegate<Action<DXEntity>>(AccessTools.Method(typeof(DXGame), "UpdateEntityIsolated"));
 
         // statistics (logged every 300 ticks)
+        private static int _gcLog0, _gcLog1, _gcLog2;
         private static long _quiet, _activeCount, _deferred, _ids, _phaseATicks, _phaseBTicks, _ticks, _faults, _paths, _pathsFailed, _pathTicks;
         private static readonly Dictionary<string, long> DeferredKinds = new Dictionary<string, long>();
 
@@ -100,6 +122,11 @@ namespace TABMultiplayer.Determinism
         }
 
         /// <summary>The logic loop, per entity: a zombie is collected for the zombie phase instead of updated now.</summary>
+        /// <summary>FastEntityUpdate's parallel pass: a zombie it already recognised (RunQuiet checks Disposed / FreeingToPool itself).</summary>
+        public static void CollectKnownZombie(DXEntity zombie) => Collected.Add(zombie);
+        public static int CollectedCount => Collected.Count;
+        public static void TrimCollected(int count) => Collected.Trim(count);
+
         public static bool Collect(DXEntity entity)
         {
             if (!Enabled || !DXGame.IsIADeterministic || !(entity is Zombie)) return false;
@@ -110,6 +137,7 @@ namespace TABMultiplayer.Determinism
         /// <summary>Inserted into the logic task right after the entity pass.</summary>
         public static void RunPhase()
         {
+            FastEntityUpdate.EndPass(); // profiler
             if (Collected.Count == 0) return;
             int n = Collected.Count;
             try
@@ -126,6 +154,7 @@ namespace TABMultiplayer.Determinism
                 if (PerformanceMode) UpdateOccupied(DeterministicClock.Ticks);
 
                 long t0 = Stopwatch.GetTimestamp();
+                long allocA = Profiler.Allocated;
                 long tick = DeterministicClock.Ticks;
                 int chunk = 32;
                 int chunks = (n + chunk - 1) / chunk;
@@ -141,6 +170,7 @@ namespace TABMultiplayer.Determinism
                     finally { SequentialPhysics.LeaveNested(); }
                 });
                 long t1 = Stopwatch.GetTimestamp();
+                Profiler.AddAlloc("zombie phase A (drawing allocates next to it)", allocA);
 
                 // phase B: in list order, on this (the logic) thread
                 for (int i = 0; i < n; i++)
@@ -348,63 +378,81 @@ namespace TABMultiplayer.Determinism
         private static class DeferPositionPatch
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
-            private static bool Prefix(DXEntity __instance, PointF value) => _ctx == null || Defer(() => __instance.Position = value, "DXEntity.set_Position");
+            private static bool Prefix(DXEntity __instance, PointF value) => _ctx == null || Later(__instance, value);
+            // In its own method: a lambda over parameters allocates its closure where the method starts, on every call.
+            private static bool Later(DXEntity __instance, PointF value) => Defer(() => __instance.Position = value, "DXEntity.set_Position");
         }
 
         [HarmonyPatch(typeof(DXEntity), nameof(DXEntity.Cell), MethodType.Setter)]
         private static class DeferCellPatch
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
-            private static bool Prefix(DXEntity __instance, Point value) => _ctx == null || Defer(() => __instance.Cell = value, "DXEntity.set_Cell");
+            private static bool Prefix(DXEntity __instance, Point value) => _ctx == null || Later(__instance, value);
+            // In its own method: a lambda over parameters allocates its closure where the method starts, on every call.
+            private static bool Later(DXEntity __instance, Point value) => Defer(() => __instance.Cell = value, "DXEntity.set_Cell");
         }
 
         [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.LastPositionComputed), MethodType.Setter)]
         private static class DeferBodyLastPositionComputedPatch
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
-            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.LastPositionComputed = value, "DXPhysicBody.set_LastPositionComputed");
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Later(__instance, value);
+            // In its own method: a lambda over parameters allocates its closure where the method starts, on every call.
+            private static bool Later(DXPhysicBody __instance, PointF value) => Defer(() => __instance.LastPositionComputed = value, "DXPhysicBody.set_LastPositionComputed");
         }
 
         [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.PositionComputed), MethodType.Setter)]
         private static class DeferBodyPositionComputedPatch
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
-            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.PositionComputed = value, "DXPhysicBody.set_PositionComputed");
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Later(__instance, value);
+            // In its own method: a lambda over parameters allocates its closure where the method starts, on every call.
+            private static bool Later(DXPhysicBody __instance, PointF value) => Defer(() => __instance.PositionComputed = value, "DXPhysicBody.set_PositionComputed");
         }
 
         [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.Velocity), MethodType.Setter)]
         private static class DeferBodyVelocityPatch
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
-            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.Velocity = value, "DXPhysicBody.set_Velocity");
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Later(__instance, value);
+            // In its own method: a lambda over parameters allocates its closure where the method starts, on every call.
+            private static bool Later(DXPhysicBody __instance, PointF value) => Defer(() => __instance.Velocity = value, "DXPhysicBody.set_Velocity");
         }
 
         [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.PhysicPosition), MethodType.Setter)]
         private static class DeferBodyPhysicPositionPatch
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
-            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.PhysicPosition = value, "DXPhysicBody.set_PhysicPosition");
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Later(__instance, value);
+            // In its own method: a lambda over parameters allocates its closure where the method starts, on every call.
+            private static bool Later(DXPhysicBody __instance, PointF value) => Defer(() => __instance.PhysicPosition = value, "DXPhysicBody.set_PhysicPosition");
         }
 
         [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.PhysicVelocity), MethodType.Setter)]
         private static class DeferBodyPhysicVelocityPatch
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
-            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.PhysicVelocity = value, "DXPhysicBody.set_PhysicVelocity");
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Later(__instance, value);
+            // In its own method: a lambda over parameters allocates its closure where the method starts, on every call.
+            private static bool Later(DXPhysicBody __instance, PointF value) => Defer(() => __instance.PhysicVelocity = value, "DXPhysicBody.set_PhysicVelocity");
         }
 
         [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.PhysicForce), MethodType.Setter)]
         private static class DeferBodyPhysicForcePatch
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
-            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Defer(() => __instance.PhysicForce = value, "DXPhysicBody.set_PhysicForce");
+            private static bool Prefix(DXPhysicBody __instance, PointF value) => _ctx == null || Later(__instance, value);
+            // In its own method: a lambda over parameters allocates its closure where the method starts, on every call.
+            private static bool Later(DXPhysicBody __instance, PointF value) => Defer(() => __instance.PhysicForce = value, "DXPhysicBody.set_PhysicForce");
         }
 
         [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.TeleportTo))]
         private static class DeferBodyTeleportPatch
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
-            private static bool Prefix(DXPhysicBody __instance, PointF pos) => _ctx == null || Defer(() => __instance.TeleportTo(pos), "DXPhysicBody.TeleportTo");
+            private static bool Prefix(DXPhysicBody __instance, PointF pos) => _ctx == null || Later(__instance, pos);
+            // In its own method: a lambda over parameters allocates its closure where the method starts, on every call.
+            private static bool Later(DXPhysicBody __instance, PointF pos) => Defer(() => __instance.TeleportTo(pos), "DXPhysicBody.TeleportTo");
         }
 
         [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.ApplyImpulseAtWorldPoint))]
@@ -412,7 +460,9 @@ namespace TABMultiplayer.Determinism
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
             private static bool Prefix(DXPhysicBody __instance, PointF impulse, PointF worldPoint) =>
-                _ctx == null || Defer(() => __instance.ApplyImpulseAtWorldPoint(impulse, worldPoint), "DXPhysicBody.ApplyImpulseAtWorldPoint");
+                _ctx == null || Later(__instance, impulse, worldPoint);
+            // In its own method: a lambda over parameters allocates its closure where the method starts, on every call.
+            private static bool Later(DXPhysicBody __instance, PointF impulse, PointF worldPoint) => Defer(() => __instance.ApplyImpulseAtWorldPoint(impulse, worldPoint), "DXPhysicBody.ApplyImpulseAtWorldPoint");
         }
 
         [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.ApplyForceAtWorldPoint))]
@@ -420,7 +470,9 @@ namespace TABMultiplayer.Determinism
         {
             [HarmonyPrefix, HarmonyPriority(Priority.First)]
             private static bool Prefix(DXPhysicBody __instance, PointF Force, PointF worldPoint) =>
-                _ctx == null || Defer(() => __instance.ApplyForceAtWorldPoint(Force, worldPoint), "DXPhysicBody.ApplyForceAtWorldPoint");
+                _ctx == null || Later(__instance, Force, worldPoint);
+            // In its own method: a lambda over parameters allocates its closure where the method starts, on every call.
+            private static bool Later(DXPhysicBody __instance, PointF Force, PointF worldPoint) => Defer(() => __instance.ApplyForceAtWorldPoint(Force, worldPoint), "DXPhysicBody.ApplyForceAtWorldPoint");
         }
 
         /// <summary>Generic: a void method, replayed with the same arguments through reflection (rare calls only).</summary>
@@ -481,8 +533,10 @@ namespace TABMultiplayer.Determinism
             {
                 if (_ctx == null) return true;
                 __result = false;
-                return Defer(() => __instance.AddDamage(damage, applyArmour, type), "CLife.AddDamage");
+                return Later(__instance, damage, applyArmour, type);
             }
+
+            private static bool Later(CLife life, int damage, bool applyArmour, ZXDamageType type) => Defer(() => life.AddDamage(damage, applyArmour, type), "CLife.AddDamage");
         }
 
         // ---------------- one pathfinder per worker ----------------
@@ -526,6 +580,9 @@ namespace TABMultiplayer.Determinism
                      + ms(_phaseBTicks).ToString("0.00") + " ms; deferred " + _deferred + " (" + kinds + "); paths " + (_paths / Math.Max(1, _ticks))
                      + "/tick (" + _pathsFailed + " failed, " + ms(_pathTicks).ToString("0.0") + " ms/tick summed over workers); own IDs " + _ids
                      + "; faults " + _faults + (PerformanceMode ? "; performance mode: " + (_skipped / Math.Max(1, _ticks)) + " far idle zombies rested per tick" : ""));
+            int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
+            Log.Info("GC since the last line: gen0 " + (g0 - _gcLog0) + ", gen1 " + (g1 - _gcLog1) + ", gen2 " + (g2 - _gcLog2) + " in " + _ticks + " ticks");
+            _gcLog0 = g0; _gcLog1 = g1; _gcLog2 = g2;
             _skipped = 0;
             _quiet = _activeCount = _phaseATicks = _phaseBTicks = _ticks = _paths = _pathsFailed = _pathTicks = 0;
         }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -24,6 +24,8 @@ namespace TABMultiplayer.Determinism
         private static readonly Stopwatch Wall = new Stopwatch();
         private static TimeSpan _cpuAtStart;
         private static int _frames;
+        private static int _gc0, _gc1, _gc2;
+        private static long _allocAtStart;
 
         public static void Reset(bool enabled, bool zombieParts = false)
         {
@@ -33,7 +35,7 @@ namespace TABMultiplayer.Determinism
             _frames = 0;
             Wall.Restart();
             _cpuAtStart = Process.GetCurrentProcess().TotalProcessorTime;
-            if (enabled) { Log.Info("Profiler: on"); if (zombieParts) ZombieParts.Apply(); }
+            if (enabled) { Log.Info("Profiler: on (GC: " + (System.Runtime.GCSettings.IsServerGC ? "server" : "workstation") + ", latency " + System.Runtime.GCSettings.LatencyMode + ")"); if (zombieParts) ZombieParts.Apply(); try { AppDomain.MonitoringIsEnabled = true; } catch { } }
         }
 
         /// <summary>
@@ -136,6 +138,16 @@ namespace TABMultiplayer.Determinism
             return "zombies " + all + " (disabled " + disabled + ", attacking the Command Center " + attacking + ")";
         }
 
+        /// <summary>Bytes allocated by the whole process so far (profiler only; AppDomain monitoring is switched on with it).</summary>
+        public static long Allocated => Enabled && AppDomain.MonitoringIsEnabled ? AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize : 0;
+
+        /// <summary>Allocation in a section, in KB per tick (other threads allocating at the same time count too).</summary>
+        public static void AddAlloc(string section, long before)
+        {
+            if (before == 0 || !Enabled) return;
+            Count("alloc KB: " + section, (Allocated - before) / 1024);
+        }
+
         public static void Add(string bucket, long ticks)
         {
             lock (Gate) Buckets[bucket] = (Buckets.TryGetValue(bucket, out long t) ? t : 0) + ticks;
@@ -162,7 +174,7 @@ namespace TABMultiplayer.Determinism
             List<KeyValuePair<string, long>> counts;
             lock (Gate)
             {
-                top = Buckets.OrderByDescending(kv => kv.Value).Take(30).ToList();
+                top = Buckets.OrderByDescending(kv => kv.Value).Take(60).ToList();
                 Buckets.Clear();
                 counts = Counts.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToList();
                 Counts.Clear();
@@ -179,6 +191,13 @@ namespace TABMultiplayer.Determinism
                 sb.Append(" | per tick:");
                 foreach (var kv in counts) sb.Append(' ').Append(kv.Key).Append('=').Append((kv.Value / (double)n).ToString("0"));
             }
+            int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
+            sb.Append(" | GC in this period: gen0 ").Append(g0 - _gc0).Append(", gen1 ").Append(g1 - _gc1).Append(", gen2 ").Append(g2 - _gc2)
+              .Append(" (").Append(n).Append(" ticks), heap ").Append(GC.GetTotalMemory(false) / (1024 * 1024)).Append(" MB");
+            _gc0 = g0; _gc1 = g1; _gc2 = g2;
+            long allocNow = Allocated;
+            if (_allocAtStart != 0) sb.Append(", allocated ").Append((allocNow - _allocAtStart) / 1024 / n).Append(" KB per tick");
+            _allocAtStart = allocNow;
             sb.Append(ZombieParts.Report(n));
             Log.Info(sb.ToString());
             Wall.Restart();
@@ -210,7 +229,7 @@ namespace TABMultiplayer.Determinism
         {
             private static IEnumerable<MethodBase> TargetMethods()
             {
-                var names = new[] { "OnStartUpdate", "OnFinishUpdate", "System_OnStartUpdate", "System_OnFinishUpdate" };
+                var names = new[] { "OnStartUpdate", "OnFinishUpdate", "System_OnStartUpdate", "System_OnFinishUpdate", "OnStartFrame", "OnSetCamera", "System_OnStartFrame", "System_OnSetCamera" };
                 foreach (Assembly asm in new[] { typeof(DXGame).Assembly, typeof(ZX.ZXGame).Assembly })
                     foreach (Type t in AccessTools.GetTypesFromAssembly(asm))
                     {
@@ -254,11 +273,113 @@ namespace TABMultiplayer.Determinism
             [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer(long __state) => Time("physics: native step", ref __state);
         }
 
+        private static long _setCameraStart;
+
         [HarmonyPatch(typeof(DXGame), "SetCamera")]
         private static class SetCameraPatch
         {
-            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) => __state = Enabled ? Stopwatch.GetTimestamp() : 0;
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) { __state = Enabled ? Stopwatch.GetTimestamp() : 0; _setCameraStart = __state; }
             [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer(long __state) => Time("frame:SetCamera(systems+logic+physics)", ref __state);
+        }
+
+        /// <summary>The part of SetCamera before the logic tick starts (scene objects of all entities, systems): on the tick's critical path.</summary>
+        [HarmonyPatch(typeof(DXGame), "UpdateGameLogic")]
+        private static class LogicStartPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)]
+            private static void Prefix()
+            {
+                long s = _setCameraStart;
+                _setCameraStart = 0;
+                if (Enabled && s != 0) Add("frame:SetCamera before the logic starts", Stopwatch.GetTimestamp() - s);
+            }
+        }
+
+        /// <summary>Wall time of the game's logic task (the lambda inside UpdateGameLogic): systems, entities, zombie phase.</summary>
+        [HarmonyPatch]
+        private static class LogicTaskPatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods() =>
+                typeof(DXGame).GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                    .Where(m => m.Name.StartsWith("<UpdateGameLogic>")).Cast<MethodBase>();
+
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) => __state = Enabled ? Stopwatch.GetTimestamp() : 0;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer(long __state) => Time("logic: task (wall)", ref __state);
+        }
+
+        [HarmonyPatch(typeof(DXPhysicBody), nameof(DXPhysicBody.Dispose))]
+        private static class BodyDisposePatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) => __state = Enabled ? Stopwatch.GetTimestamp() : 0;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer(long __state) => Time("physics: body dispose", ref __state);
+        }
+
+        [HarmonyPatch]
+        private static class BodyCreatePatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods() => new MethodBase[]
+            {
+                AccessTools.Method(typeof(DXPhysicBody), nameof(DXPhysicBody.CreateRectangle)),
+                AccessTools.Method(typeof(DXPhysicBody), nameof(DXPhysicBody.CreateCircle)),
+                AccessTools.Method(typeof(DXPhysicBody), nameof(DXPhysicBody.Create)),
+            }.Where(m => m != null);
+
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) => __state = Enabled ? Stopwatch.GetTimestamp() : 0;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer(long __state) => Time("physics: body create", ref __state);
+        }
+
+        [HarmonyPatch(typeof(DXHelper_Task), nameof(DXHelper_Task.For), new[] { typeof(int), typeof(int), typeof(Action<int, int, int>), typeof(int), typeof(int) })]
+        private static class For3Patch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) => __state = Enabled && _setCameraStart != 0 ? Stopwatch.GetTimestamp() : 0;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer(long __state) => Time("frame:SetCamera: parallel scene pass", ref __state);
+        }
+
+        [HarmonyPatch(typeof(DXEntity), "UpdateSceneObject")]
+        private static class SceneObjectPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) => __state = Enabled ? Stopwatch.GetTimestamp() : 0;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+            private static void Finalizer(long __state)
+            {
+                if (__state == 0) return;
+                Add("frame:SetCamera: scene objects one by one", Stopwatch.GetTimestamp() - __state);
+                Count("scene objects updated", 1);
+            }
+        }
+
+        [HarmonyPatch]
+        private static class CameraStepsPatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods() => new MethodBase[]
+            {
+                AccessTools.Method(typeof(DXScene), "UpdateCameraArea"),
+                AccessTools.Method(typeof(DXGame), "OnSetCamera"),
+                AccessTools.Method(typeof(ZX.ZXGame), "OnSetCamera"),
+                AccessTools.Method(typeof(DXGame), "OnStartFrame"),
+                AccessTools.Method(typeof(ZX.ZXGame), "OnStartFrame"),
+            }.Where(m => m != null && m.GetMethodBody() != null).Distinct();
+
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) => __state = Enabled ? Stopwatch.GetTimestamp() : 0;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)]
+            private static void Finalizer(MethodBase __originalMethod, long __state)
+            {
+                if (__state != 0) Add("frame:SetCamera: " + __originalMethod.DeclaringType.Name + "." + __originalMethod.Name, Stopwatch.GetTimestamp() - __state);
+            }
+        }
+
+        [HarmonyPatch(typeof(DXWorldGrid), nameof(DXWorldGrid.UpdateVisibleCells))]
+        private static class VisibleCellsPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) => __state = Enabled ? Stopwatch.GetTimestamp() : 0;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer(long __state) => Time("frame:SetCamera: visible cells", ref __state);
+        }
+
+        [HarmonyPatch(typeof(DXGame), "ProcessStartFrameForViewHelpers")]
+        private static class ViewHelpersPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix(out long __state) => __state = Enabled ? Stopwatch.GetTimestamp() : 0;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer(long __state) => Time("frame:SetCamera: view helpers", ref __state);
         }
 
         [HarmonyPatch(typeof(DXGame), "RenderFrame")]
@@ -275,6 +396,44 @@ namespace TABMultiplayer.Determinism
             [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer(long __state) => Time("frame:StartFrame(orders+input)", ref __state);
         }
 
+        // ---------------- allocations per section (profiler; process-wide counter) ----------------
+        private static long _aFrame, _aSetCam, _aLogic, _aPhysics;
+
+        [HarmonyPatch(typeof(DXGame), "RenderFrame")]
+        private static class AllocFramePatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix() => _aFrame = Allocated;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer() { AddAlloc("whole frame", _aFrame); _aFrame = 0; }
+        }
+
+        [HarmonyPatch(typeof(DXGame), "SetCamera")]
+        private static class AllocSetCameraPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix() => _aSetCam = Allocated;
+        }
+
+        [HarmonyPatch(typeof(DXGame), "UpdateGameLogic")]
+        private static class AllocLogicStartPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix() { AddAlloc("SetCamera before the logic (main thread only)", _aSetCam); _aSetCam = 0; }
+        }
+
+        [HarmonyPatch]
+        private static class AllocLogicTaskPatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods() =>
+                typeof(DXGame).GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                    .Where(m => m.Name.StartsWith("<UpdateGameLogic>b__") && m.GetParameters().Length == 0).Cast<MethodBase>();
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix() => _aLogic = Allocated;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer() { AddAlloc("logic task (drawing allocates next to it)", _aLogic); _aLogic = 0; }
+        }
+
+        [HarmonyPatch(typeof(DXPhysicWorld), nameof(DXPhysicWorld.UpdateDefaultTime))]
+        private static class AllocPhysicsPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.First)] private static void Prefix() => _aPhysics = Allocated;
+            [HarmonyFinalizer, HarmonyPriority(Priority.Last)] private static void Finalizer() { AddAlloc("physics (main thread only)", _aPhysics); _aPhysics = 0; }
+        }
         [HarmonyPatch(typeof(DXGame), "WaitForGameLogic")]
         private static class WaitPatch
         {

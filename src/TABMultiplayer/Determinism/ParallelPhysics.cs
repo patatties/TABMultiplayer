@@ -147,17 +147,22 @@ namespace TABMultiplayer.Determinism
         private static void Step(List<DXPhysicBody> bodies)
         {
             long t0 = Stopwatch.GetTimestamp();
+            long a0 = Profiler.Allocated;
             lock (DXPhysicWorld.Sync)
             {
                 DXGame.Current.OnStartPhysics();
                 long ts = Stopwatch.GetTimestamp();
+                Profiler.AddAlloc("physics: OnStartPhysics", a0); long a1 = Profiler.Allocated;
                 PhysicsSleep.Update(bodies); // far zombies at rest lose their body (queued: runs in the line below)
                 long tq = Stopwatch.GetTimestamp();
+                Profiler.AddAlloc("physics: sleep", a1); long a2 = Profiler.Allocated;
                 PostMethods().ExecuteAll();
                 long tu = Stopwatch.GetTimestamp();
+                Profiler.AddAlloc("physics: queued body work", a2); long a3 = Profiler.Allocated;
                 if (Profiler.Enabled) { Profiler.Add("physics: before: sleep bookkeeping", tq - ts); Profiler.Add("physics: before: queued body work", tu - tq); }
                 StartUpdateAll(bodies);
                 long t1 = Stopwatch.GetTimestamp();
+                Profiler.AddAlloc("physics: StartUpdatePhysics", a3);
                 if (Profiler.Enabled) Profiler.Add("physics: before the step (forces)", t1 - t0);
                 if (Profiler.Enabled && DeterministicClock.Ticks % 30 == 0) CountRestingBodies(bodies);
                 long nativeStart = Stopwatch.GetTimestamp();
@@ -169,7 +174,9 @@ namespace TABMultiplayer.Determinism
                     Profiler.Count("collision callbacks", _collisions);
                     Profiler.Count("separation callbacks", _separations);
                 }
+                long a4 = Profiler.Allocated;
                 DXGame.Current.OnFinishPhysics();
+                Profiler.AddAlloc("physics: OnFinishPhysics", a4);
             }
             long t2 = Stopwatch.GetTimestamp();
             bool lockTaken = false;

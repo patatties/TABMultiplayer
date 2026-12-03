@@ -160,6 +160,15 @@ namespace TABMultiplayer.Determinism
                 var parts = new System.Text.StringBuilder();
                 for (int i = 0; i < Phases.Length; i++) parts.Append(Phases[i]).Append('=').Append((v[i] / steps).ToString("0.00")).Append(i < Phases.Length - 1 ? ", " : "");
                 Log.Info("Physics step phases at tick " + tick + " (ms per step, " + v[11] + " steps): " + parts);
+                IntPtr fd = GetProcAddress(_own, "TABMP_DisposeProfile");
+                if (fd != IntPtr.Zero)
+                {
+                    var d = new double[4];
+                    Marshal.GetDelegateForFunctionPointer<StepProfileFn>(fd)(d);
+                    Log.Info("Physics body disposes (ms per step): shapes (arbiter filter + index) " + (d[0] / steps).ToString("0.00")
+                             + ", body array " + (d[1] / steps).ToString("0.00") + ", " + (d[2] / steps).ToString("0.0") + " bodies per step, "
+                             + d[3] + " cached arbiters");
+                }
             }
             catch (Exception ex) { Log.Error("OwnPhysics: step profile failed", ex); }
         }

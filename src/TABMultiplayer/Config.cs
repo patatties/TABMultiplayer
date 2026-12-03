@@ -237,6 +237,10 @@ namespace TABMultiplayer
         public bool TestPhysicsSleep { get; private set; } = true;
         /// <summary>Measurement switch: zombies' StartUpdatePhysics on all cores (ParallelPhysics.StartUpdateAll).</summary>
         public bool TestParallelStartPhysics { get; private set; } = true;
+        /// <summary>Research: priority of the logic task's thread (0 normal, 1 above normal, 2 highest).</summary>
+        public int TestLogicThreadPriority { get; private set; }
+        /// <summary>Measurement switch: the logic task's entity pass looks at every entity on all cores first (FastEntityUpdate.PassList).</summary>
+        public bool TestParallelEntityPass { get; private set; } = true;
         /// <summary>Our own build of the physics library (Determinism.OwnPhysics); false = the game's own.</summary>
         /// <summary>Test: our physics library's spatial hash cell size (0 = the original's trees) and table size.</summary>
         public float TestPhysicsHashDim { get; private set; }
@@ -559,6 +563,8 @@ RestoreSaveOnStart =
                 config.TestPhysicsIterations = GetInt(values, "TestPhysicsIterations", 0);
                 config.TestPhysicsSleep = GetBool(values, "TestPhysicsSleep", true);
                 config.TestParallelStartPhysics = GetBool(values, "TestParallelStartPhysics", true);
+                config.TestLogicThreadPriority = GetInt(values, "TestLogicThreadPriority", 0);
+                config.TestParallelEntityPass = GetBool(values, "TestParallelEntityPass", true);
                 config.OwnPhysics = GetBool(values, "OwnPhysics", false);
                 if (values.TryGetValue("TestPhysicsHashDim", out var hd) && float.TryParse(hd, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float hdv)) config.TestPhysicsHashDim = hdv;
                 config.TestPhysicsHashCount = GetInt(values, "TestPhysicsHashCount", 100003);
