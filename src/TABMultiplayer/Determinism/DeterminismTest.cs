@@ -50,6 +50,7 @@ namespace TABMultiplayer.Determinism
                 PhysicsSleep.Reset();
                 PhysicsSleep.Enabled = _config.TestPhysicsSleep;
                 ParallelPhysics.ParallelStart = _config.TestParallelStartPhysics;
+                TestBot.ShiftOrders = _config.TestBotShift;
                 ParallelZombies.FarEveryMask = _config.TestFarZombieEvery >= 4 ? 3 : 1;
                 DeterministicClock.MergedClockStep = _config.TestMergedClockStep;
                 LogicThreadPriority.Level = _config.TestLogicThreadPriority;

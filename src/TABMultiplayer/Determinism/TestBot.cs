@@ -100,9 +100,15 @@ namespace TABMultiplayer.Determinism
             return cc?.Position ?? new PointF(DXLevel.Current.NCells / 2f, DXLevel.Current.NCells / 2f);
         }
 
+        /// <summary>True while the bot gives an order "with Shift held" (InputCapture records it).</summary>
+        public static bool Shift;
+        public static bool ShiftOrders;
+
         private static void Act(ZXSystem_GameLevel level)
         {
             int roll = _random.Next(100);
+            // Test (ini TestBotShift): half of the orders as if Shift were held (waypoints; see SimKeys).
+            Shift = ShiftOrders && _random.Next(2) == 0;
             string what;
             if (roll < 30) what = Move(level);
             else if (roll < 42) what = TargetCommand(level, c => c is Attack || c.GetType().Name.EndsWith("Attack") || c is Patrol, "attack/patrol");
@@ -113,6 +119,7 @@ namespace TABMultiplayer.Determinism
             else if (roll < 88) what = Research(level);
             else if (roll < 94) what = RallyPoint(level);
             else { level.RepairAll(); what = "repair all"; }
+            Shift = false;
             Actions++;
             Log.Info("Bot: " + what + " (tick " + DeterministicClock.Ticks + ")");
         }

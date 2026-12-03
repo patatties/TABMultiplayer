@@ -57,6 +57,7 @@ namespace TABMultiplayer.Determinism
             public bool Alert;
             public ulong ObjEntity;
             public int Slot; // CancelQueue: 0 = the running order, n = queued order n (as the game's queue icons count)
+            public bool Shift; // Shift held at the click (Attack/Travel/Patrol/rally point add a waypoint; see SimKeys)
 
             public string Serialize()
             {
@@ -71,7 +72,7 @@ namespace TABMultiplayer.Determinism
                     F(TargetSize.Width) + "," + F(TargetSize.Height),
                     F(TargetOrigin.X) + "," + F(TargetOrigin.Y),
                     Alert ? "1" : "0", ObjEntity.ToString(CultureInfo.InvariantCulture),
-                    Slot.ToString(CultureInfo.InvariantCulture));
+                    Slot.ToString(CultureInfo.InvariantCulture), Shift ? "1" : "0");
             }
 
             public static InputEvent Parse(string line)
@@ -97,6 +98,7 @@ namespace TABMultiplayer.Determinism
                     Alert = p[11] == "1",
                     ObjEntity = U(p[12]),
                     Slot = p.Length > 13 ? int.Parse(p[13], CultureInfo.InvariantCulture) : 0, // older recordings have no slot
+                    Shift = p.Length > 14 && p[14] == "1", // older recordings: not held
                 };
             }
         }
@@ -219,6 +221,7 @@ namespace TABMultiplayer.Determinism
                 TargetPosition = level._CurrentTarget.Position,
                 TargetSize = level._CurrentTarget.Size,
                 TargetOrigin = level._CurrentTarget.Origin,
+                Shift = DXInputState.Current.IsKeyPressed(DXKeys.Shift) || TestBot.Shift,
             };
             return e;
         }
@@ -557,6 +560,13 @@ namespace TABMultiplayer.Determinism
         }
 
         private static void Apply(InputEvent e)
+        {
+            SimKeys.OrderShift = e.Shift; // the commands that ask for Shift see the click's state (SimKeys)
+            try { ApplyCore(e); }
+            finally { SimKeys.OrderShift = null; }
+        }
+
+        private static void ApplyCore(InputEvent e)
         {
             DXGame game = DXGame.Current;
             var level = ZXSystem_GameLevel.get_Current();
