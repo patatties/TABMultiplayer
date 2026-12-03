@@ -26,7 +26,7 @@ Last updated: 2026-12-01 (phase C decisions).
 
 
 - [ ] **Idea: teammates' ghosts** (2026-12-03): a building another player placed shows only once its order is applied (after the input delay, or after a pause). Their placement order reaches us earlier through lockstep: show it then as a ghost in their colour.
-- [ ] **Needs the user: desync "sometimes" after Chase or a building upgrade** (user, 2026-12-03). Not reproduced: fuzz with bots that now also upgrade buildings and use Chase more (2 windows, 100 ms ping, slow window 2): identical for 3,600 ticks. Code read: Chase only sets the command (the soldier AI does the rest); Upgrade.OnFinish copies the local selection to the new building, but selection only feeds display and sounds. Need the game zip of such a game (both PCs; it holds the desync files with the differing entity types), ideally with the host option Debug logs on.
+- [ ] **Desync after a building upgrade** (user, 2026-12-03): Chase was found (control groups, fixed); the upgrade report is still open. Check the evening's other desync segments (replays in W:De MODS map man!) for upgrades.
 - [ ] **Misleading "player left" after GAME LOST** (found 2026-12-03 in a 4-player test): when the colony falls, every window stops sending input, and 30 s later the host reports "player N left the game" and the others "the host left". Harmless (the game is over), but the message is wrong: stop the input-timeout once the game has ended.
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 

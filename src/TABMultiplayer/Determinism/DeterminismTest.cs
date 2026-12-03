@@ -57,6 +57,7 @@ namespace TABMultiplayer.Determinism
                 ParallelZombies.FarEveryMask = _config.TestFarZombieEvery >= 4 ? 3 : 1;
                 DeterministicClock.MergedClockStep = _config.TestMergedClockStep;
                 LifeUpdateFast.Enabled = _config.TestLifeUpdateFast;
+                ChaseGroupsFix.Enabled = _config.TestChaseGroupsFix;
                 LogicThreadPriority.Level = _config.TestLogicThreadPriority;
                 FastEntityUpdate.ParallelPass = _config.TestParallelEntityPass;
                 if (ParallelZombies.PerformanceMode) Log.Info("ParallelZombies: performance mode on (idle zombies far from every colony think every 2nd tick)");

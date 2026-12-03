@@ -117,7 +117,8 @@ namespace TABMultiplayer.Determinism
             else if (roll < 70) what = CancelQueued(level);
             else if (roll < 80) what = BuildNearHome(level);
             else if (roll < 83) what = Research(level);
-            else if (roll < 88) what = UpgradeBuilding(level); // 2026-12-03: "upgrading a building sometimes desyncs"
+            else if (roll < 86) what = UpgradeBuilding(level); // 2026-12-03: "upgrading a building sometimes desyncs"
+            else if (roll < 88) what = AssignGroup(level); // local only, as players do (2026-12-03: Chase read the control groups)
             else if (roll < 94) what = RallyPoint(level);
             else { level.RepairAll(); what = "repair all"; }
             Shift = false;
@@ -195,6 +196,17 @@ namespace TABMultiplayer.Determinism
             level._CurrentTarget.Clear();
             level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: false);
             return "research " + cmd.GetType().Name + " at " + b.Template?.Name;
+        }
+
+        /// <summary>Put some units under a control group key (Ctrl+1..8): local UI state, never an order.</summary>
+        private static string AssignGroup(ZXSystem_GameLevel level)
+        {
+            List<ZXEntity> units = SomeUnits();
+            if (units.Count == 0) return "group: no units";
+            Select(units);
+            int n = _random.Next(8);
+            level.AssingSelectionGroup(n);
+            return "control group " + (n + 1) + " = " + units.Count + " unit(s) (local)";
         }
 
         /// <summary>Upgrade one of the own buildings (tent to cottage and the like), as a player clicks the upgrade button.</summary>

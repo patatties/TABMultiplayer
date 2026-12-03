@@ -58,6 +58,8 @@ namespace TABMultiplayer.Determinism
             if (File.Exists(wallPath)) { File.Delete(wallPath); WallStart(); }
             string mercPath = Path.Combine(ModEntry.Mod.ModPath, "merctest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(mercPath)) { File.Delete(mercPath); MercStart(); }
+            string groupPath = Path.Combine(ModEntry.Mod.ModPath, "groupchasetest" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(groupPath)) { File.Delete(groupPath); GroupChaseStart(); }
             string queuePath = Path.Combine(ModEntry.Mod.ModPath, "queuetest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(queuePath))
             {
@@ -283,6 +285,31 @@ namespace TABMultiplayer.Determinism
             int rangers = CountOf<Ranger>() - _mercRangers, snipers = CountOf<Sniper>() - _mercSnipers;
             Check("merc: the clicked mercenary (slot 2, a Sniper) is hired", snipers == 1, "new snipers " + snipers);
             Check("merc: not the left one (slot 1, a Ranger)", rangers == 0, "new rangers " + rangers);
+        }
+
+        // ---------------- GroupChaseTest ----------------
+        // run-tests.ps1 -Actions "N:1:GroupChaseTest" (2 windows): window 1 alone puts all its units in control group 1
+        // (local UI state, as a player does with Ctrl+1), then orders Chase for units spread over the map. The Chase
+        // behaviour read the control groups (2026-12-03 desync); with ChaseGroupsFix every PC must stay identical.
+        private static void GroupChaseStart()
+        {
+            var level = ZXSystem_GameLevel.get_Current();
+            List<ZXEntity> units = DXGame.Current.Entities.OfType<ZXEntity>()
+                .Where(e => !e.Disposed && e.Team == ZXTeamType.Player && e is Unit && Available(e, typeof(Chase)) != null)
+                .OrderBy(e => e.ID).ToList();
+            if (level == null || units.Count < 4) { Log.Error("UiTest: FAIL group chase test: too few units with Chase"); return; }
+            CSelectable.UnSelectAll();
+            foreach (ZXEntity u in units) u.get_CSelectable().Selected = true;
+            level.AssingSelectionGroup(0); // local only: the other PC never hears of it
+            List<ZXEntity> chasers = units.Where((u, i) => i % Math.Max(1, units.Count / 8) == 0).Take(8).ToList();
+            CSelectable.UnSelectAll();
+            foreach (ZXEntity u in chasers) u.get_CSelectable().Selected = true;
+            ZXCommand chase = Available(chasers[0], typeof(Chase));
+            level._CurrentCommand = chase;
+            level._WasCurrentCommandActivated = false;
+            level._CurrentTarget.Clear();
+            level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
+            Log.Info("UiTest: group chase test: " + units.Count + " unit(s) in control group 1 here only, Chase for " + chasers.Count + " spread unit(s)");
         }
 
         // ---------------- WallTest ----------------

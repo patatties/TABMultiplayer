@@ -1308,6 +1308,7 @@ namespace TABMultiplayer.Net
             WatchMainMenu();
             LogShipper.Frame();
             UI.PendingBuildGhosts.Frame();
+            if (!_unpausePending && !_pendingLevel && Current == Phase.InGame && !Resyncing) UI.LocalControlGroups.Frame();
             if (_unpausePending && !_pendingLevel) // after a resync the old level is still on screen until the new one loads
             {
                 ZXGame zx = ZXGame.get_Current();
@@ -1319,6 +1320,7 @@ namespace TABMultiplayer.Net
                     _unpausePending = false;
                     game.Paused = false;
                     Log.Info("Session: game loaded, unpaused");
+                    UI.LocalControlGroups.AfterLoad(reload: _afterLoadNote != null);
                     if (_afterLoadNote != null) { InGameNote(_afterLoadNote); _afterLoadNote = null; }
                     Resyncing = false;
                 }

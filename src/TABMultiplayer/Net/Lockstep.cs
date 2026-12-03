@@ -770,8 +770,14 @@ namespace TABMultiplayer.Net
                 ev.Tick = boundary;
                 int seq = _localSeq++;
                 // The host collects its own input; a client's input comes back through the host, unless the host is gone.
-                if (IsHost || PeerGone) Add(boundary, LocalPlayer, seq, ev);
-                if (!IsHost) Broadcast("IN|" + boundary.ToString(CultureInfo.InvariantCulture) + "|" + LocalPlayer + "|" + seq + ";" + ev.Serialize());
+                // Every PC applies the order from the same text (2026-12-03): the host applied its own order as the captured
+                // object while everyone else (and every replay) applied the parsed text, so any value the text does not
+                // carry exactly made the ordering PC the odd one out. A copy made from the text is the same everywhere.
+                string text = ev.Serialize();
+                InputCapture.InputEvent same = InputCapture.InputEvent.Parse(text);
+                same.Tick = boundary;
+                if (IsHost || PeerGone) Add(boundary, LocalPlayer, seq, same);
+                if (!IsHost) Broadcast("IN|" + boundary.ToString(CultureInfo.InvariantCulture) + "|" + LocalPlayer + "|" + seq + ";" + text);
             }
         }
 
