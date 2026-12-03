@@ -24,6 +24,7 @@ namespace TABMultiplayer.Determinism
         public static void Reset(ulong id)
         {
             EntityId = id;
+            if (id != 0) LeafProbe.Apply();
             Lines.Clear();
             AllEntities.Clear();
         }

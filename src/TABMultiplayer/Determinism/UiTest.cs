@@ -155,6 +155,8 @@ namespace TABMultiplayer.Determinism
             var level = ZXSystem_GameLevel.get_Current();
             var cc = DXGame.Current.Entities.OfType<ZX.Entities.CommandCenter>().Where(e => !e.Disposed && e.Team == ZXTeamType.Player).OrderBy(e => e.ID).FirstOrDefault();
             if (level == null || cc == null) { Log.Error("UiTest: FAIL gift test: no Command Center"); return; }
+            // One player only: the gift is given on this PC alone, and in a session the game cannot be paused this way.
+            if (Net.Lockstep.Active && !Net.Lockstep.PeerGone) { Log.Error("UiTest: SKIP gift test: it needs a one-player game (AutoSessionPlayers=1)"); return; }
             DXEntityTemplate quarry = EntityTemplates.Buildings.get_Quarry();
             ZXLevelState.get_Current().AddBonusEntity(quarry, 1); // as a mayor does (test window, one player)
             _giftQuarriesBefore = Quarries();

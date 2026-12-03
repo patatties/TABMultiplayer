@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using DXVision;
@@ -32,6 +33,28 @@ namespace TABMultiplayer.Determinism
                 Log.Info(sb.ToString());
             }
         }
+
+        /// <summary>Who changes the traced entity's movement target (with the calling code).</summary>
+        [HarmonyPatch(typeof(ZX.Components.CMovable), nameof(ZX.Components.CMovable.TargetPosition), MethodType.Setter)]
+        private static class TargetPatch
+        {
+            [HarmonyPrefix, HarmonyPriority(Priority.Last)]
+            private static void Prefix(ZX.Components.CMovable __instance, PointF? value)
+            {
+                if (EntityProbe.EntityId == 0 || __instance?.Entity == null || __instance.Entity.ID != EntityProbe.EntityId || SimRandom.ProbeFrom <= 0
+                    || DeterministicClock.Ticks < SimRandom.ProbeFrom || value == __instance.TargetPosition) return;
+                var st = new System.Diagnostics.StackTrace(1, false);
+                var sb = new System.Text.StringBuilder();
+                for (int i = 0; i < Math.Min(14, st.FrameCount); i++)
+                {
+                    var m = st.GetFrame(i).GetMethod();
+                    if (m == null) continue;
+                    sb.Append(i == 0 ? "" : " <- ").Append(m.DeclaringType?.Name).Append('.').Append(m.Name);
+                }
+                Log.Info("QueryProbe tick " + DeterministicClock.Ticks + ": TargetPosition " + __instance.TargetPosition + " -> " + value + " by " + sb);
+            }
+        }
+
 
         private static bool On(out DXEntity e)
         {
@@ -75,6 +98,41 @@ namespace TABMultiplayer.Determinism
                 if (!On(out _)) return;
                 Log.Info("QueryProbe tick " + DeterministicClock.Ticks + ": IsFreePhysicPath #" + __instance.ID + " -> " + destiny + " mask " + mask + " = " + __result);
             }
+        }
+    }
+}
+
+namespace TABMultiplayer.Determinism
+{
+    /// <summary>
+    /// Diagnostic, only with TraceEntity: every leaf of the units' behaviour tree (the lambdas of ZXBehaviour) the traced
+    /// entity runs, with its result, in order. Patched on demand (hundreds of methods; not in normal games).
+    /// </summary>
+    internal static class LeafProbe
+    {
+        private static bool _applied;
+
+        public static void Apply()
+        {
+            if (_applied) return;
+            _applied = true;
+            int n = 0;
+            var post = new HarmonyLib.HarmonyMethod(typeof(LeafProbe).GetMethod(nameof(Postfix), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic));
+            foreach (System.Type t in typeof(ZX.Behaviours.ZXBehaviour).GetNestedTypes(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public))
+                foreach (System.Reflection.MethodInfo m in t.GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.DeclaredOnly))
+                {
+                    var p = m.GetParameters();
+                    if (m.ReturnType != typeof(DXVision.IARes) || p.Length != 1 || p[0].ParameterType != typeof(ZX.Behaviours.BData)) continue;
+                    try { ModEntry.Harmony.Patch(m, postfix: post); n++; } catch { }
+                }
+            Log.Info("LeafProbe: " + n + " behaviour leaves patched");
+        }
+
+        private static void Postfix(System.Reflection.MethodBase __originalMethod, object[] __args, DXVision.IARes __result)
+        {
+            if (!(__args[0] is ZX.Behaviours.BData d) || d.get_This() == null || d.get_This().ID != EntityProbe.EntityId) return;
+            if (SimRandom.ProbeFrom <= 0 || DeterministicClock.Ticks < SimRandom.ProbeFrom) return;
+            Log.Info("QueryProbe tick " + DeterministicClock.Ticks + ": leaf " + __originalMethod.Name + " = " + __result);
         }
     }
 }
