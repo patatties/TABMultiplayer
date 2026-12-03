@@ -42,6 +42,23 @@ namespace TABMultiplayer.Settlements
             private static bool Prefix() => !Determinism.InputCapture.ApplyingRemote;
         }
 
+        // The rest of the ordering player's feedback (user, 2026-12-03: "when the other gives orders I hear them as if I gave
+        // them"): unit voices on a move/attack/hire, the build placement and demolish sounds, the building's click on Train
+        // or Research. They all end in the engine's flat (not 3D) sound; the game's own Sys sound methods are inlined, so
+        // the engine's private PlaySound(DXSound) is the one place to catch them. World sounds at a map position (3D: shots,
+        // the command's execute sound) still play for everyone.
+        [HarmonyPatch(typeof(DXSoundSystem), "PlaySound", new[] { typeof(DXSound) })]
+        private static class RemoteFlatSoundPatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(DXSound soundInfo, ref int __result)
+            {
+                if (!Determinism.InputCapture.ApplyingRemote || soundInfo == null || soundInfo.Is3D) return true;
+                __result = 0;
+                return false;
+            }
+        }
+
         [HarmonyPatch(typeof(ZX.ZXSystem_GameLevel), nameof(ZX.ZXSystem_GameLevel.ShowTravelTargetAnimation))]
         private static class RemoteMarkerPatch
         {

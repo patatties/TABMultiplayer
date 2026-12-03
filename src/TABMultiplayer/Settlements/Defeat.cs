@@ -23,6 +23,7 @@ namespace TABMultiplayer.Settlements
         private static readonly HashSet<int> Fallen = new HashSet<int>();
 
         private static bool _versusOver;
+        private static bool _testWon;
         private static bool _testDesynced, _testResynced, _testRejoined; // once per process: the reloaded game starts at an earlier tick
 
         public static void Reset() { Fallen.Clear(); _versusOver = false; }
@@ -82,6 +83,13 @@ namespace TABMultiplayer.Settlements
                     }
                     Log.Info("Test: instance 2 also moved " + moved + " zombies a little");
                 }
+            }
+            int winAt = Determinism.DeterminismTest.CurrentConfig?.TestWinAtTick ?? 0;
+            if (winAt > 0 && tick == winAt && !_testWon)
+            {
+                _testWon = true;
+                Log.Info("Test: the simulation schedules a won game at tick " + tick + " (as the final swarm's end does)");
+                DXHelper_Task.ExecuteWithDelay(2000, () => ZXSystem_GameLevel.get_Current().EndGame(won: true));
             }
             int resyncAt = Determinism.DeterminismTest.CurrentConfig?.TestResyncAtTick ?? 0;
             if (resyncAt > 0 && tick == resyncAt && Net.Lockstep.IsHost && !_testResynced)

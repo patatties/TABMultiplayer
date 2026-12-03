@@ -492,6 +492,7 @@ namespace TABMultiplayer.Determinism
             ZXCommand command = level._CurrentCommand;
             bool activated = level._WasCurrentCommandActivated;
             ZXCommandTarget target = level._CurrentTarget;
+            ZXCommandCategory category = level._SelectedCommandCategory; // the open build menu tab (UpdateCommands resets it for the other selection)
             ApplyingRemote = !isLocal;
             try
             {
@@ -516,6 +517,7 @@ namespace TABMultiplayer.Determinism
                 level._CurrentCommand = command;
                 level._WasCurrentCommandActivated = activated;
                 level._CurrentTarget = target;
+                level._SelectedCommandCategory = category;
                 try { level.UpdateCommands(); } // the command panel shows the local player's selection again
                 catch (Exception ex) { Log.Error("UpdateCommands after network input failed", ex); }
             }

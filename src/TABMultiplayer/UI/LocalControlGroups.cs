@@ -42,6 +42,7 @@ namespace TABMultiplayer.UI
         /// </summary>
         public static void AfterLoad(bool reload)
         {
+            if (Replay.Playing) return; // a replay loads the save exactly as it is (the recorded game had its groups)
             try
             {
                 ZXLevelState state = ZXLevelState.get_Current();

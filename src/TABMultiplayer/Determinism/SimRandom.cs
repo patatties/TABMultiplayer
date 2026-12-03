@@ -258,6 +258,26 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        // Shot effect parameters (CShotEffect.UpdateDicParameters): the first unit with a shot effect that enters the world
+        // in a game process makes the game load its "TemplateUnits" level once into a static cache, and every template
+        // entity in it draws an ID (171 on alphabeta12). In a fresh process that happens during the first level load, on a
+        // reload in the same process never: so a PC that loaded for the first time drew other entity IDs than one that
+        // reloaded (a rejoin or a restarted game desynced at once), and every replay of a reloaded game (replays always
+        // start a fresh process) failed at tick 1 (found 2026-12-03 with the user's evening games). Only looks: no draws
+        // from the simulation's generators.
+        [HarmonyPatch(typeof(ZX.Components.CShotEffect), nameof(ZX.Components.CShotEffect.UpdateDicParameters))]
+        private static class ShotEffectScopePatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix() => _presentationDepth++;
+
+            [HarmonyFinalizer]
+            private static void Finalizer()
+            {
+                if (_presentationDepth > 0) _presentationDepth--;
+            }
+        }
+
         // Simulation code = the logic tick (UpdatingGameLogic + holding SyncLogic), the sequential physics
         // step, or the level load (on the loading thread) - but not presentation code called from it.
         private static bool OnLogicTick =>

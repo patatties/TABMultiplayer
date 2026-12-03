@@ -27,7 +27,12 @@ Last updated: 2026-12-01 (phase C decisions).
 
 - [ ] **Idea: teammates' ghosts** (2026-12-03): a building another player placed shows only once its order is applied (after the input delay, or after a pause). Their placement order reaches us earlier through lockstep: show it then as a ghost in their colour.
 - [ ] **Desync after a building upgrade** (user, 2026-12-03): Chase was found (control groups, fixed); the upgrade report is still open. Check the evening's other desync segments (replays in W:De MODS map man!) for upgrades.
-- [ ] **Misleading "player left" after GAME LOST** (found 2026-12-03 in a 4-player test): when the colony falls, every window stops sending input, and 30 s later the host reports "player N left the game" and the others "the host left". Harmless (the game is over), but the message is wrong: stop the input-timeout once the game has ended.
+- [ ] **Check: no "player left" after GAME LOST** (found 2026-12-03 in a 4-player test). 30 s after the colony fell, the host reported "player N left the game" and the others "the host left". Likely fixed 2026-12-03 evening: the stuck check now skips a paused game, and the end screens pause it. Verified for GAME WON; verify with a lost game.
+- [ ] **In progress: reload leftovers. A part of a game after an in-process reload does not replay in a fresh process** (2026-12-03).
+  - Static state of the game survives an in-process reload, so a PC that reloaded computes differently from a fresh one. In the user's evening, desyncs came back after reloads.
+  - Fixed so far: the energy signature and the shot-effect ID draws (LoadLeftovers, SimRandom).
+  - Still REPLAY DESYNC AT TICK 30, for example replay `20261203-221709-alphabeta12` (the part after a resync at tick 600). Towers turn from tick 2 in the fresh run, and one zombie angle differs at tick 1.
+  - Method: run a session with TestResyncAtTick and DumpEvery=30. Replay the part after the reload with DumpEvery=30, diff the dumps at ticks 1 and 30, and use AngleWatch (WatchEntities) to find who sets the angles.
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 
 ## Next friend game (things to try for real)

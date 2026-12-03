@@ -216,6 +216,12 @@ namespace TABMultiplayer.Net
             if (peer != null) PlayerLost(peer, reason);
         }
 
+        /// <summary>The game itself stands still (in a session only the end screens do that; PauseVote undoes any other pause).</summary>
+        private static bool GamePaused()
+        {
+            try { return DXGame.Current?.Paused == true; } catch { return false; }
+        }
+
         private static void Reset(bool isHost, int inputDelay, string saveTag, int expectedPlayers)
         {
             Stop();
@@ -496,7 +502,9 @@ namespace TABMultiplayer.Net
                     // Not during a pause (user, 2026-12-03: "building while paused, and player 2 disconnected"): a pause does not
                     // start on the same tick everywhere, so a player who stopped a few ticks before the host looked stuck, and
                     // every pause longer than StuckDropSec dropped them (game zips 17:39 and 18:34: dropped 30 s after pausing).
-                    if (!missing || PauseVote.Paused) { p.NoProgress.Restart(); continue; }
+                    // Neither while the game itself is paused: the victory or defeat screen pauses the game on every PC
+                    // (test 2026-12-03: player 2 was dropped 30 s after the GAME WON screen). Only a read of a flag.
+                    if (!missing || PauseVote.Paused || GamePaused()) { p.NoProgress.Restart(); continue; }
                     double limit = loading ? StuckWhileLoadingDropSec : StuckDropSec;
                     if (p.NoProgress.Elapsed.TotalSeconds > limit)
                     {

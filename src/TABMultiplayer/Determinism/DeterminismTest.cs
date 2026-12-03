@@ -40,6 +40,7 @@ namespace TABMultiplayer.Determinism
             try
             {
                 LevelReady = false;
+                LoadLeftovers.Reset();
                 _recorder?.Finish("aborted: new level loaded");
                 _recorder = null;
 
