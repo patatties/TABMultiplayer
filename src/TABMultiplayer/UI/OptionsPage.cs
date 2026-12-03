@@ -75,7 +75,7 @@ namespace TABMultiplayer.UI
                 ("true", "On [FEWER TICKS]", "Every PC records every tick's state (to find a desync). Costs 15-20 ms per tick and hundreds of MB.") } },
             new Row { Label = "Far zombies", Key = "PerfFarZombies", Current = c => c.PerfFarZombies ? 1 : 0, Choices = new[] {
                 ("false", "Every tick [STABLE]", "STABLE: every zombie thinks every tick, as the game."),
-                ("true", "Every 2nd tick [MORE TICKS]", "More ticks on big maps: idle zombies more than 32 cells from every colony think every 2nd tick (react up to 1/30 s later).") } },
+                ("true", "Lighter far away [MORE TICKS]", "More ticks on big maps: zombies more than 32 cells from every colony think every 4th tick (react up to 1/10 s later) and walk without physics (through each other); near a colony they are normal again.") } },
         };
 
         /// <summary>The settings rows on a tab page: in the game's Options window and in the Multiplayer window (user, 2026-12-02).</summary>

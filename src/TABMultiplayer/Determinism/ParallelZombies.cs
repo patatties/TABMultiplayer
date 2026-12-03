@@ -243,9 +243,9 @@ namespace TABMultiplayer.Determinism
         /// </summary>
         public static bool PerformanceMode;
 
-        /// <summary>Research (ini TestFarZombieEvery: 2 = every 2nd tick, the default; 4 = every 4th): how often a far quiet zombie
-        /// thinks. A gameplay choice (reactions far from the players come later), so only a test switch until the user decides.</summary>
-        public static int FarEveryMask = 1;
+        /// <summary>How often a far quiet zombie thinks (ini TestFarZombieEvery: 4 = every 4th tick, the default since 2026-12-03 by the
+        /// user's choice; 2 = every 2nd). Reactions far from the players come up to 1/10 s later.</summary>
+        public static int FarEveryMask = 3;
         private const int NearCells = 32, Block = 8;
         private static bool[] _occupied = new bool[0];
         private static int _blocksW, _blocksH;

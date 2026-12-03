@@ -46,13 +46,13 @@ namespace TABMultiplayer.Determinism
         public static bool IsAsleep(DXEntity e) => SleeperSet.Count > 0 && SleeperSet.Contains(e);
 
         /// <summary>
-        /// Research (ini TestFarZombiesNoBody, default off; a gameplay choice for the user): far zombies have no body at all,
+        /// Part of "Far zombies" since 2026-12-03 (user's choice; ini TestFarZombiesNoBody, default on): far zombies have no body at all,
         /// also while they walk (30 ticks after they became far); they get it back when they are no longer far. A walking
         /// one moves without physics (StepBodiless, every tick): straight to its next path cell at the speed physics gives
         /// it, through other zombies. Measured cost it avoids: the bodies of far walking zombies in the native step, and
         /// the delete/create of a body each time a far zombie starts or stops walking (~10% of the main thread).
         /// </summary>
-        public static bool NoBodyWhenFar;
+        public static bool NoBodyWhenFar = true;
         private static long _bodilessSteps;
 
         /// <summary>Logic thread, after the zombie phase: one step for every far zombie without a body that has a target, in sleep-list order.</summary>

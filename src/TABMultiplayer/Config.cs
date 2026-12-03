@@ -239,14 +239,14 @@ namespace TABMultiplayer
         public bool TestParallelStartPhysics { get; private set; } = true;
         /// <summary>Research: physics steps at rest before a far zombie loses its body (0 = 30).</summary>
         public int TestSleepRestSteps { get; private set; }
-        /// <summary>Research: far zombies have no physics body, also while walking (PhysicsSleep.NoBodyWhenFar).</summary>
-        public bool TestFarZombiesNoBody { get; private set; }
+        /// <summary>Far zombies have no physics body, also while walking (PhysicsSleep.NoBodyWhenFar). Part of the host option "Far zombies" since 2026-12-03 (user); the ini key is a measurement switch only and must be equal on every PC.</summary>
+        public bool TestFarZombiesNoBody { get; private set; } = true;
         /// <summary>Test: compare the cached component fields IsActive reads with GetComponent.</summary>
         public bool TestCheckCachedComponents { get; private set; }
         /// <summary>Test: half of the bot's orders are given as if Shift were held.</summary>
         public bool TestBotShift { get; private set; }
-        /// <summary>Research: far quiet zombies think every N-th tick in performance mode (2 or 4).</summary>
-        public int TestFarZombieEvery { get; private set; } = 2;
+        /// <summary>Far quiet zombies think every N-th tick in performance mode (2 or 4; 4 since 2026-12-03, user). Measurement switch only, equal on every PC.</summary>
+        public int TestFarZombieEvery { get; private set; } = 4;
         /// <summary>Measurement switch: the clock's position and sprite passes in one (DeterministicClock.ClockStepMerged).</summary>
         public bool TestMergedClockStep { get; private set; } = true;
         /// <summary>Test: skip CLife updates that would do nothing (Determinism.LifeUpdateFast; default on).</summary>
@@ -578,10 +578,10 @@ RestoreSaveOnStart =
                 config.TestPhysicsSleep = GetBool(values, "TestPhysicsSleep", true);
                 config.TestParallelStartPhysics = GetBool(values, "TestParallelStartPhysics", true);
                 config.TestSleepRestSteps = GetInt(values, "TestSleepRestSteps", 0);
-                config.TestFarZombiesNoBody = GetBool(values, "TestFarZombiesNoBody", false);
+                config.TestFarZombiesNoBody = GetBool(values, "TestFarZombiesNoBody", true);
                 config.TestCheckCachedComponents = GetBool(values, "TestCheckCachedComponents", false);
                 config.TestBotShift = GetBool(values, "TestBotShift", false);
-                config.TestFarZombieEvery = GetInt(values, "TestFarZombieEvery", 2);
+                config.TestFarZombieEvery = GetInt(values, "TestFarZombieEvery", 4);
                 config.TestMergedClockStep = GetBool(values, "TestMergedClockStep", true);
                 config.TestLifeUpdateFast = GetBool(values, "TestLifeUpdateFast", true);
                 config.TestLogicThreadPriority = GetInt(values, "TestLogicThreadPriority", 0);

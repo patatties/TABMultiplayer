@@ -251,6 +251,7 @@ namespace TABMultiplayer.Determinism
                 if (Net.Lockstep.Active) Net.Lockstep.OnTickEnd(DeterministicClock.Ticks);
                 if (Profiler.Enabled) Profiler.Add("mod:lockstep state hash", System.Diagnostics.Stopwatch.GetTimestamp() - hashStart);
                 Profiler.OnTickEnd(DeterministicClock.Ticks);
+                SpeedLog.OnTickEnd(DeterministicClock.Ticks);
             }
             catch (Exception ex)
             {
