@@ -40,7 +40,7 @@ through your wall breaks through it for everyone at exactly the same moment.
 
 **It looks after itself**
 - **Updates itself** every time you start the game. Everybody plays the same version without thinking about it.
-- **Runs smoothly on big maps.** With the host option *Far zombies: Lighter far away*, zombies far from every
+- **Runs smoothly on big maps.** Zombies far from every
   colony think a little less often until they come closer. On a giant nightmare map with ~50,000 zombies a modern laptop keeps the full **30 game steps per second**.
 - **Out of sync?** In the rare case the PCs disagree, the host puts everyone back on the same game automatically
   within seconds, and you play on.
@@ -108,8 +108,8 @@ care of the mod.
 
 - **The slowest PC sets the speed for everyone.** The top line shows "fps" and "ticks/s". 30 ticks/s is full
   speed. Giant maps with many infected ask the most of a PC.
-- **For the most speed** on big maps the host sets *Options > Multiplayer > Far zombies* to **Lighter far away**
-  (the default is "Every tick") and keeps *Debug logs* off. Choices marked **[MORE TICKS]** make the game run faster.
+- **For the most speed** the host keeps *Options > Multiplayer > Debug logs* off. The speed-ups are always on;
+  there is nothing else to set.
 - **High ping?** The game adds a small input delay by itself, so it stays smooth. The ping of every player is at the
   top of the screen.
 

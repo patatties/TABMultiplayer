@@ -244,6 +244,20 @@ namespace TABMultiplayer.UI
             return list;
         }
 
+        /// <summary>A list cell in the smaller font, for two lines per row.</summary>
+        private static DXTextObject SmallCell(string text, Color? color = null)
+        {
+            var t = new DXTextObject
+            {
+                TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.MiddleLeft),
+                Text = text,
+                Clip = true,
+            };
+            if (color.HasValue) t.ColorHue = color.Value;
+            t.SetHeightAutomatically();
+            return t;
+        }
+
         private static DXTextObject Cell(string text, Color? color = null)
         {
             var t = new DXTextObject
@@ -389,7 +403,7 @@ namespace TABMultiplayer.UI
                 Refresh();
             });
             y += U * 32f;
-            Label(c, 0, y + U * 2f, w, "Map, mode, resources, debug logs and performance are set in the lobby.").ColorHue = Color.LightGray;
+            Label(c, 0, y + U * 2f, w, "Map, mode, resources and debug logs are set in the lobby. Load game: continue one of your recent games.").ColorHue = Color.LightGray;
             y += U * 40f;
             Label(c, 0, y, w,
                 "LAN / internet: players on your network find the game under Find game. Over the internet they connect to your\n" +
@@ -404,6 +418,18 @@ namespace TABMultiplayer.UI
                 {
                     SteamNet.HostLobby(SteamNet.Ready ? _steamKind : SteamNet.LobbyKind.Off);
                     Session.SetNewMap(Session.MapSettings); // a game normally starts on a new map; a save is one click away
+                }
+            });
+            // A saved game straight away: the lobby opens on "Continue a save" with the list of recent games (user, 2026-12-03).
+            Button(c, U * 170f, y, U * 160f, "Load game", () =>
+            {
+                TextField.ClearFocus();
+                PushGameOptions(force: true);
+                if (Session.Host(PlayerName(), ParsePort(_hostPortField), _hostOnNetwork, _hostPasswordField.Value))
+                {
+                    SteamNet.HostLobby(SteamNet.Ready ? _steamKind : SteamNet.LobbyKind.Off);
+                    string save = DefaultSave();
+                    if (save != null) Session.SetSave(save); else Session.SetNewMap(Session.MapSettings);
                 }
             });
         }
@@ -446,7 +472,6 @@ namespace TABMultiplayer.UI
             _optMode = Option(x1, 0, "Mode", i => { if (Session.IsHost) Session.SetGameMode((Session.GameMode)i); });
             _optStart = Option(x1, 1, "Start", PickStart);
             _optResources = Option(x1, 2, "Resources", i => { _resourceChoice = i; PushGameOptions(); });
-            _optPerformance = Option(x1, 3, "Performance", _ => SelectPage(PageOptions)); // shown here, chosen on the Options tab
             _optMap = Option(x2, 0, "Map", i => ChangeMap(m => m.Theme = NewMapGame.Themes()[i]));
             _optSize = Option(x2, 1, "Size", i => ChangeMap(m => m.Size = i));
             _optDays = Option(x2, 2, "Days", i => ChangeMap(m => m.Duration = i));
@@ -454,7 +479,8 @@ namespace TABMultiplayer.UI
             // A save instead of a new map: the host's list takes the place of the four map settings; clients read its name.
             _saveText = Label(c, x2, y0 + U * 2f, colW, "");
             _mapDetails = Label(c, x2, y0 + U * 26f, colW, "");
-            _saves = List(c, x2, y0, colW, 4 * step - U * 8f, ("Multiplayer saves", 100f));
+            _saves = List(c, x2, y0, colW, 4 * step - U * 8f, ("Recent games", 100f));
+            _saves.GridRows.DefaultRowHeight = U * 54f; // three lines per game
             _saves.SelectedItemChanged += _ =>
             {
                 int i = _saves.SelectedIndex;
@@ -474,7 +500,7 @@ namespace TABMultiplayer.UI
             _lobbyStatus = Label(c, w * 0.27f, bottom + U * 2f, w * 0.73f, "");
         }
 
-        private static OptionBox _optMode, _optStart, _optResources, _optPerformance, _optMap, _optSize, _optDays, _optInfected;
+        private static OptionBox _optMode, _optStart, _optResources, _optMap, _optSize, _optDays, _optInfected;
         private const int PageOptions = 3;
 
         /// <summary>
@@ -565,7 +591,19 @@ namespace TABMultiplayer.UI
             if (names.SequenceEqual(_saveNames)) return;
             _saveNames = names;
             _saves.DeleteAllRows();
-            foreach (string n in names) _saves.AddRow(Cell(n));
+            string folder = ZXGame.get_SaveGameFolder();
+            foreach (string n in names)
+            {
+                // Per game: who played (in the colour of the first player), the colony day and when it was last saved.
+                Net.SavedGameInfo.Info info = Net.SavedGameInfo.Read(folder, n);
+                Color? who = info.Players.Count > 0 ? SlotColor(info.Players[0].Color) : (Color?)null;
+                string played = info.Saved == default ? "" : info.Saved.Date == DateTime.Today ? "today " + info.Saved.ToString("HH:mm", CultureInfo.InvariantCulture)
+                    : info.Saved.Date == DateTime.Today.AddDays(-1) ? "yesterday " + info.Saved.ToString("HH:mm", CultureInfo.InvariantCulture)
+                    : info.Saved.ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
+                // Three short lines (the column is narrow): the save, who played, then day, last played and mode.
+                string third = string.Join(" - ", new[] { info.Day > 0 ? "day " + info.Day.ToString(CultureInfo.InvariantCulture) : "", played, info.Mode }.Where(s => s.Length > 0));
+                _saves.AddRow(SmallCell(n + "\n" + (info.Players.Count > 0 ? info.PlayersText : "players unknown") + "\n" + third, who));
+            }
             _saves.Update();
         }
 
@@ -660,6 +698,13 @@ namespace TABMultiplayer.UI
                         Session.SetNewMap(Session.MapSettings); // same default as the Create lobby button
                     }
                     break;
+                case "loadgame": // the Load game button, on this PC only
+                    if (Session.Host(PlayerName(), Session.DefaultPort, false, _hostPasswordField?.Value ?? ""))
+                    {
+                        string save = DefaultSave();
+                        if (save != null) Session.SetSave(save); else Session.SetNewMap(Session.MapSettings);
+                    }
+                    break;
                 case "join":
                     _ipField?.SetValue(arg);
                     ConnectDirect();
@@ -721,9 +766,6 @@ namespace TABMultiplayer.UI
             _optResources.Set(choices.Select(f => Settlements.ResourceBoost.Label(f) + (f == 1f ? " (the game's own)" : "")).ToList(), resources, host, inLobby,
                 Session.ResourceFactor == 1f ? "Income, storage and start stock as in the game."
                     : "Income, storage, food, energy, workers and start stock x" + Factor(Session.ResourceFactor) + ".");
-            _optPerformance.Set(new[] { Session.PerformanceMode ? "On [FASTER]" : "Off [STABLE]" }, 0, false, inLobby,
-                (Session.PerformanceMode ? "Idle zombies far from every colony think every 2nd tick. " : "Every zombie thinks every tick. ")
-                + (host ? "Chosen on the Options tab." : "The host's choice."));
             bool mapRows = inLobby && newMap;
             _optMap.Set(themes.Select(NewMapGame.ThemeName).ToList(), Math.Max(0, themes.IndexOf(m.Theme)), host, mapRows, NewMapGame.ThemeDescription(m.Theme));
             _optSize.Set(NewMapGame.Sizes.Select(s => s.Label + " (" + s.Cells + ")").ToList(), size, host, mapRows,

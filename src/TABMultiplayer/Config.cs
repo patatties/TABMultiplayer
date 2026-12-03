@@ -231,6 +231,8 @@ namespace TABMultiplayer
         public bool TestDesyncZombies { get; private set; }
         /// <summary>Test only: at this tick the simulation schedules a won game 2 s later, as the end of the final swarm does (EndGameDeferral).</summary>
         public int TestWinAtTick { get; private set; }
+        /// <summary>Test only: a replay folder whose recorded orders every window sends as its own player (Determinism.ReplayFeed).</summary>
+        public string TestFeedReplay { get; private set; } = "";
 
         /// <summary>Test only: at this tick the host types /resync (once per session).</summary>
         public int TestResyncAtTick { get; private set; }
@@ -268,7 +270,7 @@ namespace TABMultiplayer
         public float TestPhysicsHashDim { get; private set; }
         public int TestPhysicsHashCount { get; private set; } = 100003;
         public bool OwnPhysics { get; private set; } = false; // off until the in-game crash with optimised builds is solved (to-do)
-        /// <summary>Host's simulation choice (Options > Multiplayer): idle zombies far from every colony think every 2nd tick.</summary>
+        /// <summary>Far zombies (more than 32 cells from every colony) think every 4th tick, without a physics body. Always on (test switch TestFarZombiesOff).</summary>
         public bool PerfFarZombies { get; private set; }
         /// <summary>Host's choice (Options > Multiplayer): every PC records every tick's state (to analyse a desync). Costs speed.</summary>
         public bool DebugLogs { get; private set; }
@@ -581,6 +583,7 @@ RestoreSaveOnStart =
                 config.TestDesyncAtTick = GetInt(values, "TestDesyncAtTick", 0);
                 config.TestDesyncZombies = GetBool(values, "TestDesyncZombies", false);
                 config.TestWinAtTick = GetInt(values, "TestWinAtTick", 0);
+                if (values.TryGetValue("TestFeedReplay", out var feed)) config.TestFeedReplay = feed.Trim();
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
                 config.TestPhysicsOnTickThread = GetBool(values, "TestPhysicsOnTickThread", false);
                 config.TestPendingCull = GetBool(values, "TestPendingCull", true);
@@ -601,7 +604,8 @@ RestoreSaveOnStart =
                 config.OwnPhysics = GetBool(values, "OwnPhysics", false);
                 if (values.TryGetValue("TestPhysicsHashDim", out var hd) && float.TryParse(hd, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float hdv)) config.TestPhysicsHashDim = hdv;
                 config.TestPhysicsHashCount = GetInt(values, "TestPhysicsHashCount", 100003);
-                config.PerfFarZombies = GetBool(values, "PerfFarZombies", false);
+                // Always on since 2026-12-03 (user: "trust the optimisations, pick the best as default"); an old ini PerfFarZombies is ignored.
+                config.PerfFarZombies = !GetBool(values, "TestFarZombiesOff", false);
                 config.DebugLogs = GetBool(values, "DebugLogs", false);
                 config.TestRejoinAtTick = GetInt(values, "TestRejoinAtTick", 0);
                 config.Profile = GetBool(values, "Profile", false);

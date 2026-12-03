@@ -379,7 +379,7 @@ namespace TABMultiplayer.Net
                 if (!UseMultiplayerSaveFolder || (!AutoSession.Enabled && File.Exists(Path.Combine(mp, name + ".zxsav")))) return;
                 string parent = Path.GetDirectoryName(mp.TrimEnd('\\', '/'));
                 if (parent == null || !File.Exists(Path.Combine(parent, name + ".zxsav"))) return;
-                foreach (string ext in new[] { ".zxsav", ".zxcheck", Settlements.Settlements.SidecarExtension })
+                foreach (string ext in new[] { ".zxsav", ".zxcheck", Settlements.Settlements.SidecarExtension, SavedGameInfo.Extension })
                 {
                     string from = Path.Combine(parent, name + ext);
                     if (File.Exists(from)) File.Copy(from, Path.Combine(mp, name + ext), true); // same name: the save's password derives from it
@@ -1244,6 +1244,7 @@ namespace TABMultiplayer.Net
                 Lockstep.StartSession(IsHost, LocalPlayer, links, _gamePlayers, inputDelay, SaveName);
                 string saveFolder = IsHost ? ZXGame.get_SaveGameFolder() : SessionSaveFolder();
                 Replay.BeginRecording(_gameStartArg, SaveName, _gamePlayers, _gameSettlements, saveFolder);
+                Determinism.ReplayFeed.Start();
             }
             _lockstepAttached = true;
             while (GameBuffer.TryDequeue(out var m)) Lockstep.Deliver(m.Player, m.Line);
@@ -1308,7 +1309,7 @@ namespace TABMultiplayer.Net
             WatchMainMenu();
             LogShipper.Frame();
             UI.PendingBuildGhosts.Frame();
-            if (!_unpausePending && !_pendingLevel && Current == Phase.InGame && !Resyncing) UI.LocalControlGroups.Frame();
+            if (!_unpausePending && !_pendingLevel && Current == Phase.InGame && !Resyncing) { UI.LocalControlGroups.Frame(); Determinism.ReplayFeed.Frame(); }
             if (_unpausePending && !_pendingLevel) // after a resync the old level is still on screen until the new one loads
             {
                 ZXGame zx = ZXGame.get_Current();

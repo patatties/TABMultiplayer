@@ -57,14 +57,11 @@ namespace TABMultiplayer.UI
         // Labels: [MORE TICKS] or [MORE FPS] says what a choice buys; [STABLE] is the tested, as-the-game choice.
         private static readonly Row[] ThisPc =
         {
-            new Row { Label = "Smooth units", Key = "SmoothDrawing", Current = c => c.SmoothDrawing ? 0 : 1, Choices = new[] {
-                ("true", "On [RECOMMENDED]", "Units are drawn between two ticks, so they move smoothly at any frame rate."),
-                ("false", "Off", "Units are drawn where the last tick left them (small steps). Not faster.") } },
             new Row { Label = "Auto update", Key = "AutoUpdate", Current = c => c.AutoUpdate ? 0 : 1, Choices = new[] {
                 ("true", "On [RECOMMENDED]", "At game start the mod installs a newer release by itself."),
                 ("false", "Off", "No automatic updates: a game with friends on a newer build is refused.") } },
-            new Row { Label = "Game zip", Key = "GameZips", Current = c => c.GameZips ? 0 : 1, Choices = new[] {
-                ("true", "On [RECOMMENDED]", "After every game: one zip (replay + logs) in game-zips."),
+            new Row { Label = "Game recording", Key = "GameZips", Current = c => c.GameZips ? 0 : 1, Choices = new[] {
+                ("true", "On [RECOMMENDED]", "After every game: a zip with the recording (replay) and the logs, in game-zips."),
                 ("false", "Off", "No zip after a game (the replay and logs are still kept).") } },
         };
 
@@ -73,9 +70,6 @@ namespace TABMultiplayer.UI
             new Row { Label = "Debug logs", Key = "DebugLogs", Current = c => c.DebugLogs ? 1 : 0, Choices = new[] {
                 ("false", "Off [MORE TICKS]", "No recording per tick, the lightest load. The game zip still has the replay and logs."),
                 ("true", "On [FEWER TICKS]", "Every PC records every tick's state (to find a desync). Costs 15-20 ms per tick and hundreds of MB.") } },
-            new Row { Label = "Far zombies", Key = "PerfFarZombies", Current = c => c.PerfFarZombies ? 1 : 0, Choices = new[] {
-                ("false", "Every tick [STABLE]", "STABLE: every zombie thinks every tick, as the game."),
-                ("true", "Lighter far away [MORE TICKS]", "More ticks on big maps: zombies more than 32 cells from every colony think every 4th tick (react up to 1/10 s later) and walk without physics (through each other); near a colony they are normal again.") } },
         };
 
         /// <summary>The settings rows on a tab page: in the game's Options window and in the Multiplayer window (user, 2026-12-02).</summary>

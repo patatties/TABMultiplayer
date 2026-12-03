@@ -77,6 +77,8 @@ namespace TABMultiplayer.Net
         /// commits a boundary once everyone closed it, and everyone applies the same committed input.
         /// </summary>
         public static int InputDelay => _inputDelay;
+        /// <summary>Own boundaries closed up to here (an order for a later boundary keeps its tick).</summary>
+        public static long ClosedUpTo { get { lock (Sync) return _closedUpTo; } }
         private static volatile int _inputDelay = StartDelay;
         public static int MinDelay { get; private set; } = StartDelay;
         private static int _lowerVotes;
@@ -933,6 +935,7 @@ namespace TABMultiplayer.Net
             ulong h = ComputeStateHash(detail);
             KeepDetail(tick, detail);
             if (replay) Replay.OnHash(tick, h, detail.Header ?? "", TemplateSummary(detail));
+            Determinism.ReplayFeed.OnHash(tick, h.ToString("x16"));
             if (!exchange) return;
             List<int> compareWith;
             lock (Sync)
