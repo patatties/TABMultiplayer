@@ -208,10 +208,10 @@ namespace TABMultiplayer.Settlements
                 Chevrons[e.ID] = chevron;
             }
             // In the sprite's own (isometric screen) units: the frame is much bigger than the soldier in the middle of it.
-            float w = o.Width * 0.34f;
+            float w = o.Width * 0.52f; // big and clear (user, 2026-12-03: "clearly visible, cartoony")
             chevron.Width = w;
-            chevron.Height = w * 0.75f;
-            chevron.Center = new PointF(o.Width / 2f, o.Height * 0.13f);
+            chevron.Height = w * 0.8f;
+            chevron.Center = new PointF(o.Width / 2f, o.Height * 0.10f);
         }
 
         private static void RemoveChevron(ulong id)
@@ -228,18 +228,23 @@ namespace TABMultiplayer.Settlements
             if (_chevron != null) return _chevron;
             _chevron = DXImage.FromFunction(() =>
             {
-                var bmp = new Bitmap(64, 48);
+                // Two chunky cartoon chevrons (user, 2026-12-03: "clearly visible, cartoony fits the style"): a thick black
+                // outline, a golden fill with a darker lower edge and a light highlight on top.
+                var bmp = new Bitmap(128, 104);
                 using (Graphics g = Graphics.FromImage(bmp))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.Clear(Color.Transparent);
-                    foreach (int top in new[] { 4, 22 })
+                    Pen P(Color c, float width) => new Pen(c, width) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+                    foreach (int top in new[] { 12, 50 })
                     {
-                        PointF[] v = { new PointF(6, top + 18), new PointF(32, top), new PointF(58, top + 18) };
-                        using (var outline = new Pen(Color.FromArgb(220, 30, 20, 0), 12f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-                            g.DrawLines(outline, v);
-                        using (var gold = new Pen(Color.FromArgb(255, 255, 205, 60), 7f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-                            g.DrawLines(gold, v);
+                        PointF[] v = { new PointF(14, top + 36), new PointF(64, top), new PointF(114, top + 36) };
+                        PointF[] low = v.Select(p => new PointF(p.X, p.Y + 4)).ToArray();
+                        PointF[] high = v.Select(p => new PointF(p.X, p.Y - 4)).ToArray();
+                        using (Pen outline = P(Color.FromArgb(255, 25, 15, 5), 26f)) g.DrawLines(outline, v);
+                        using (Pen shade = P(Color.FromArgb(255, 205, 120, 10), 15f)) g.DrawLines(shade, low);
+                        using (Pen gold = P(Color.FromArgb(255, 255, 200, 40), 12f)) g.DrawLines(gold, v);
+                        using (Pen shine = P(Color.FromArgb(230, 255, 245, 170), 4f)) g.DrawLines(shine, high);
                     }
                 }
                 return bmp;

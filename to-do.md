@@ -26,6 +26,7 @@ Last updated: 2026-12-01 (phase C decisions).
 
 
 - [ ] **Idea: teammates' ghosts** (2026-12-03): a building another player placed shows only once its order is applied (after the input delay, or after a pause). Their placement order reaches us earlier through lockstep: show it then as a ghost in their colour.
+- [ ] **Needs the user: disconnect while building in a pause** (2026-12-03 evening, real game on the user's PC, build 1810 or 1838): no ghost, and player 2 disconnected. Teammates' ghosts reverted for now. Need the game zips of both PCs (ModsTABMultiplayergame-zips) and the build shown in the multiplayer screen.
 - [ ] **Misleading "player left" after GAME LOST** (found 2026-12-03 in a 4-player test): when the colony falls, every window stops sending input, and 30 s later the host reports "player N left the game" and the others "the host left". Harmless (the game is over), but the message is wrong: stop the input-timeout once the game has ended.
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 
