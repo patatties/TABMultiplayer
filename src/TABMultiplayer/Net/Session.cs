@@ -892,6 +892,26 @@ namespace TABMultiplayer.Net
             else Send(1, "S.MPING|" + x + "|" + y);
         }
 
+        /// <summary>Another player's selection changed (player, entity IDs). Main thread. Display only.</summary>
+        public static event Action<int, ulong[]> RemoteSelection;
+
+        /// <summary>
+        /// Our selection for the others to see (user, 2026-12-03: "see what they selected"). Through the host like chat and
+        /// pings, never through lockstep: a selection is local UI state and never touches the simulation.
+        /// </summary>
+        public static void SendSelection(ulong[] ids)
+        {
+            if (Current != Phase.InGame) return;
+            string list = string.Join(",", ids.Select(id => id.ToString(CultureInfo.InvariantCulture)));
+            if (IsHost) Broadcast("S.SEL|1|" + list);
+            else Send(1, "S.SEL|" + list);
+        }
+
+        private static ulong[] ParseIds(string s) =>
+            (s ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => ulong.TryParse(x, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong v) ? v : 0UL)
+                .Where(v => v != 0).Take(60).ToArray();
+
         private static void HostPing(int player, int x, int y)
         {
             Broadcast("S.MPING|" + x + "|" + y + "|" + player);
@@ -1067,6 +1087,21 @@ namespace TABMultiplayer.Net
                     if (x < 0 || y < 0) break;
                     if (IsHost && from > 1) HostPing(from, x, y);
                     else if (!IsHost && p.Length > 3) RaisePing(ParseInt(p[3], 0), x, y);
+                    break;
+                }
+                case "S.SEL": // client -> host: S.SEL|ids; host -> all: S.SEL|player|ids
+                {
+                    if (IsHost && from > 1)
+                    {
+                        string list = p.Length > 1 ? p[1] : "";
+                        Broadcast("S.SEL|" + from + "|" + list);
+                        RemoteSelection?.Invoke(from, ParseIds(list));
+                    }
+                    else if (!IsHost && p.Length > 1)
+                    {
+                        int who = ParseInt(p[1], 0);
+                        if (who >= 1 && who <= MaxPlayers && who != Lockstep.LocalPlayer) RemoteSelection?.Invoke(who, ParseIds(p.Length > 2 ? p[2] : ""));
+                    }
                     break;
                 }
                 case "S.CHAT":

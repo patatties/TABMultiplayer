@@ -49,6 +49,10 @@ namespace TABMultiplayer.Settlements
 
         public static Color MapColor(int settlement) => MapColors[ColorIndex(settlement)];
 
+        /// <summary>A player's own lobby colour (their slot's colour), e.g. for the circles around what they selected.</summary>
+        public static Color PlayerColor(int player) =>
+            player >= 1 && player <= Net.Session.Slots.Length ? MapColors[Math.Max(0, Net.Session.Slots[player - 1].Color) % MapColors.Length] : Color.White;
+
         [HarmonyPatch(typeof(ZXEntity), nameof(ZXEntity.MinimapColor), MethodType.Getter)]
         private static class MinimapColorPatch
         {
@@ -61,12 +65,16 @@ namespace TABMultiplayer.Settlements
             }
         }
 
-        /// <summary>No yellow veteran skin in a settlement game: the chevron shows the rank.</summary>
+        /// <summary>
+        /// No veteran skin (the game's colour change), in every game: the chevron above the unit shows the rank (user,
+        /// 2026-12-03: "veterans get chevrons, not another colour"; before only in settlement games). Looks only:
+        /// UpdateStyle sets nothing but the sprite's shader, saturation and contrast.
+        /// </summary>
         [HarmonyPatch(typeof(CVeteranUnit), "UpdateStyle")]
         private static class VeteranStylePatch
         {
             [HarmonyPrefix]
-            private static bool Prefix() => !Settlements.Active;
+            private static bool Prefix() => false;
         }
 
         /// <summary>Main thread, before drawing (no logic tick running): tints and chevrons, every 10th frame.</summary>
@@ -76,7 +84,13 @@ namespace TABMultiplayer.Settlements
             [HarmonyPrefix]
             private static void Prefix()
             {
-                if (!(Settlements.Active || TestAll > 0) || !Determinism.DeterminismTest.LevelReady || ++_frame % 10 != 0) return;
+                if (!Determinism.DeterminismTest.LevelReady || ++_frame % 10 != 0) return;
+                if (!(Settlements.Active || TestAll > 0))
+                {
+                    try { UpdateVeteransOnly(); }
+                    catch (Exception ex) { Log.Error("Veterans: chevrons failed", ex); }
+                    return;
+                }
                 try
                 {
                     Update();
@@ -118,6 +132,21 @@ namespace TABMultiplayer.Settlements
                 VersusFog.UpdateForeign(e, o);
             }
             foreach (ulong gone in Applied.Keys.Where(id => !seen.Contains(id)).ToList()) Applied.Remove(gone);
+            foreach (ulong gone in Chevrons.Keys.Where(id => !seen.Contains(id)).ToList()) RemoveChevron(gone);
+        }
+
+        /// <summary>A game without settlements (one colony, or single player): only the veteran chevrons.</summary>
+        private static void UpdateVeteransOnly()
+        {
+            var seen = new HashSet<ulong>();
+            foreach (DXEntity d in DXGame.Current.Entities)
+            {
+                if (!(d is Human h) || h.Disposed || h._Team != ZXTeamType.Player || !h.IsVeteran) continue;
+                DXObject o = h.SceneObject;
+                if (o == null) continue;
+                seen.Add(h.ID);
+                UpdateChevron(h, o);
+            }
             foreach (ulong gone in Chevrons.Keys.Where(id => !seen.Contains(id)).ToList()) RemoveChevron(gone);
         }
 

@@ -29,6 +29,9 @@ through your wall breaks through it for everyone at exactly the same moment.
 **Made for playing together**
 - **Chat** (Enter). In versus, start a line with `/t` to talk to your own team only.
 - **Ping the map** with Alt + click: "zombies HERE!".
+- **See what your teammates selected:** a circle in their colour around their units and buildings; your own
+  selection shows in your colour.
+- **Veterans wear chevrons** above their heads, so you can spot your best troops at a glance.
 - **Tab** shows every player: settlement, ping, colonists and army.
 - **Pause together**: Space asks the others; the game pauses once everyone agrees.
 - **Save and play on later.** The host saves from the Esc menu; multiplayer saves are kept apart from your own.

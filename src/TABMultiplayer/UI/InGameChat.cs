@@ -30,6 +30,7 @@ namespace TABMultiplayer.UI
         private static DXObject _parent;
         private static int _seenChat;              // Session.ChatLines.Count already handled
         private static bool _swallowEnterUp;       // the Enter that opened the line
+        private static DXKeys _swallowUp = DXKeys.None; // the Enter or Escape that closed the line
         private static readonly List<(string Text, Stopwatch Age)> Recent = new List<(string, Stopwatch)>();
         private static readonly Stopwatch Refresh = Stopwatch.StartNew();
 
@@ -51,7 +52,18 @@ namespace TABMultiplayer.UI
             {
                 try
                 {
-                    if (IsOpen) { BlockedKeys++; __result = true; return false; }
+                    if (IsOpen)
+                    {
+                        // The engine offers a key to the text objects only after every system passed on it (ProcessKeyPressed at
+                        // the end of ProcessKeyDown). This system swallows it, so the line would never get a key, not even
+                        // Enter or Escape (2026-12-03, user: "can't type, can't close it, and A no longer works"): hand it over.
+                        BlockedKeys++;
+                        __result = true;
+                        if (key == DXKeys.Escape) { Close(); _swallowUp = DXKeys.Escape; return false; }
+                        _field.Type(key);
+                        if (!IsOpen) _swallowUp = key; // Enter sent (and closed) the line: its key-up must not reach the game
+                        return false;
+                    }
                     if (key == DXKeys.Enter && Available && !DXModalScreen.IsInModal && !TextField.HasLiveFocus)
                     {
                         Open();
@@ -71,8 +83,9 @@ namespace TABMultiplayer.UI
             [HarmonyPrefix]
             private static bool Prefix(DXKeys key, ref bool __result)
             {
-                bool swallow = IsOpen || (_swallowEnterUp && key == DXKeys.Enter);
+                bool swallow = IsOpen || (_swallowEnterUp && key == DXKeys.Enter) || (_swallowUp == key);
                 if (key == DXKeys.Enter) _swallowEnterUp = false;
+                if (_swallowUp == key) _swallowUp = DXKeys.None;
                 if (!swallow) return true;
                 __result = true; // also keeps Escape (closing the line) from opening the game menu
                 return false;
@@ -242,25 +255,33 @@ namespace TABMultiplayer.UI
                 Log.Info("ChatTest: sent '" + content + "'");
                 return;
             }
-            ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
+            // Through the engine's own key path (DXGame.ProcessKeyDown/Up: objects, game, systems, then the text objects),
+            // as a real key press goes. 2026-12-03: the old test called the field directly and passed while real typing
+            // never reached the line.
             // As after closing a window whose text field still had the keyboard (the Options page's folder field):
             // a field that is not on screen holds the focus. Enter must still open the chat.
             new TextField(100f, 20f, "", "").Focus();
-            level.OnKeyDown(DXKeys.Enter);
-            level.OnKeyUp(DXKeys.Enter);
+            Press(DXKeys.Enter);
             if (!IsOpen) { Log.Info("ChatTest: FAIL, Enter did not open the chat line"); return; }
             long blocked = BlockedKeys;
             string message = "hello s from player " + Lockstep.LocalPlayer;
             foreach (char c in message)
-            {
-                DXKeys key = c == ' ' ? DXKeys.Space : char.IsDigit(c) ? (DXKeys)c : (DXKeys)char.ToUpperInvariant(c);
-                level.OnKeyDown(key); // what the game would get first
-                _field.Type(key);
-                level.OnKeyUp(key);
-            }
+                Press(c == ' ' ? DXKeys.Space : char.IsDigit(c) ? (DXKeys)c : (DXKeys)char.ToUpperInvariant(c));
             Log.Info("ChatTest: " + (BlockedKeys - blocked == message.Length ? "PASS" : "FAIL") + " the game's hotkeys got none of the "
                      + message.Length + " typed keys (blocked " + (BlockedKeys - blocked) + ")");
+            Log.Info("ChatTest: " + (_field.Value == message ? "PASS" : "FAIL") + " the line shows what was typed ('" + _field.Value + "')");
             _submitAt = Stopwatch.StartNew(); // Enter 2 s later: time for a screenshot of the open line
+            _escapeTest = true;
+        }
+
+        private static readonly System.Reflection.MethodInfo KeyDownMethod = AccessTools.Method(typeof(DXGame), "ProcessKeyDown");
+        private static readonly System.Reflection.MethodInfo KeyUpMethod = AccessTools.Method(typeof(DXGame), "ProcessKeyUp");
+        private static bool _escapeTest;
+
+        private static void Press(DXKeys key)
+        {
+            KeyDownMethod.Invoke(DXGame.Current, new object[] { key });
+            KeyUpMethod.Invoke(DXGame.Current, new object[] { key });
         }
 
         private static Stopwatch _submitAt;
@@ -269,8 +290,18 @@ namespace TABMultiplayer.UI
         {
             if (_submitAt == null || _submitAt.ElapsedMilliseconds < 2000) return;
             _submitAt = null;
-            _field?.Type(DXKeys.Enter);
-            Log.Info("ChatTest: " + (!IsOpen ? "PASS" : "FAIL") + " Enter sent the line and closed it");
+            Press(DXKeys.Enter);
+            Log.Info("ChatTest: " + (!IsOpen && !(_field?.Object.Visible ?? false) ? "PASS" : "FAIL") + " Enter sent the line and closed it");
+            if (!_escapeTest) return;
+            _escapeTest = false;
+            // Escape: opens again, types a letter, Escape closes without sending; then A must reach the game again.
+            Press(DXKeys.Enter);
+            Press(DXKeys.X);
+            Press(DXKeys.Escape);
+            Log.Info("ChatTest: " + (!IsOpen && !(_field?.Object.Visible ?? false) ? "PASS" : "FAIL") + " Escape closed the line");
+            long blocked = BlockedKeys;
+            Press(DXKeys.A);
+            Log.Info("ChatTest: " + (BlockedKeys == blocked ? "PASS" : "FAIL") + " after closing, keys reach the game again");
         }
     }
 }
