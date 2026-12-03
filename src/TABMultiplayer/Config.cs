@@ -253,8 +253,6 @@ namespace TABMultiplayer
         public bool TestLifeUpdateFast { get; private set; } = true;
         /// <summary>Test: AutoRun gives up after this many seconds (default 300; long replay tests need hours).</summary>
         public int TestMaxRunSeconds { get; private set; } = 300;
-        /// <summary>Test: the camera jumps to a teammate's ghost when it appears (screenshots).</summary>
-        public bool TestCenterOnRemoteGhost { get; private set; }
         /// <summary>Research: priority of the logic task's thread (0 normal, 1 above normal, 2 highest).</summary>
         public int TestLogicThreadPriority { get; private set; }
         /// <summary>Measurement switch: the logic task's entity pass looks at every entity on all cores first (FastEntityUpdate.PassList).</summary>
@@ -589,7 +587,6 @@ RestoreSaveOnStart =
                 config.TestMergedClockStep = GetBool(values, "TestMergedClockStep", true);
                 config.TestLifeUpdateFast = GetBool(values, "TestLifeUpdateFast", true);
                 config.TestMaxRunSeconds = GetInt(values, "TestMaxRunSeconds", 300);
-                config.TestCenterOnRemoteGhost = GetBool(values, "TestCenterOnRemoteGhost", false);
                 config.TestLogicThreadPriority = GetInt(values, "TestLogicThreadPriority", 0);
                 config.TestParallelEntityPass = GetBool(values, "TestParallelEntityPass", true);
                 config.OwnPhysics = GetBool(values, "OwnPhysics", false);

@@ -29,7 +29,6 @@ through your wall breaks through it for everyone at exactly the same moment.
 **Made for playing together**
 - **Chat** (Enter). In versus, start a line with `/t` to talk to your own team only.
 - **Ping the map** with Alt + click: "zombies HERE!".
-- **See what your teammates are building:** their placements show at once as ghosts in their colour, also while paused.
 - **See what your teammates selected:** a circle in their colour around their units and buildings; your own
   selection shows in your colour.
 - **Veterans wear chevrons** above their heads, so you can spot your best troops at a glance.
