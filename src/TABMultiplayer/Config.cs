@@ -249,6 +249,8 @@ namespace TABMultiplayer
         public int TestFarZombieEvery { get; private set; } = 2;
         /// <summary>Measurement switch: the clock's position and sprite passes in one (DeterministicClock.ClockStepMerged).</summary>
         public bool TestMergedClockStep { get; private set; } = true;
+        /// <summary>Test: skip CLife updates that would do nothing (Determinism.LifeUpdateFast; default on).</summary>
+        public bool TestLifeUpdateFast { get; private set; } = true;
         /// <summary>Research: priority of the logic task's thread (0 normal, 1 above normal, 2 highest).</summary>
         public int TestLogicThreadPriority { get; private set; }
         /// <summary>Measurement switch: the logic task's entity pass looks at every entity on all cores first (FastEntityUpdate.PassList).</summary>
@@ -581,6 +583,7 @@ RestoreSaveOnStart =
                 config.TestBotShift = GetBool(values, "TestBotShift", false);
                 config.TestFarZombieEvery = GetInt(values, "TestFarZombieEvery", 2);
                 config.TestMergedClockStep = GetBool(values, "TestMergedClockStep", true);
+                config.TestLifeUpdateFast = GetBool(values, "TestLifeUpdateFast", true);
                 config.TestLogicThreadPriority = GetInt(values, "TestLogicThreadPriority", 0);
                 config.TestParallelEntityPass = GetBool(values, "TestParallelEntityPass", true);
                 config.OwnPhysics = GetBool(values, "OwnPhysics", false);

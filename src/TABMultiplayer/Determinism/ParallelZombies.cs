@@ -548,11 +548,12 @@ namespace TABMultiplayer.Determinism
             private static bool Prefix(object __instance, object[] __args, MethodBase __originalMethod)
             {
                 if (_ctx == null) return true;
-                object instance = __instance;
-                object[] args = (object[])__args.Clone();
-                MethodBase method = __originalMethod;
-                return Defer(() => method.Invoke(instance, args), method.DeclaringType.Name + "." + method.Name);
+                return Later(__instance, (object[])__args.Clone(), __originalMethod);
             }
+
+            // In its own method: the closure would otherwise be allocated where Prefix starts, on every call.
+            private static bool Later(object instance, object[] args, MethodBase method) =>
+                Defer(() => method.Invoke(instance, args), method.DeclaringType.Name + "." + method.Name);
         }
 
         /// <summary>Damage (returns whether it killed): deferred, and "not killed" for now.</summary>
