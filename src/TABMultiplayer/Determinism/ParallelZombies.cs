@@ -198,6 +198,7 @@ namespace TABMultiplayer.Determinism
                 _phaseATicks += t1 - t0;
                 if (Profiler.Enabled) { Profiler.Add("zombies:phase A (parallel)", t1 - t0); Profiler.Add("zombies:phase B (active + deferred)", Stopwatch.GetTimestamp() - t1); }
                 _phaseBTicks += Stopwatch.GetTimestamp() - t1;
+                PhysicsSleep.StepBodiless(); // far zombies without a body walk here (test switch TestFarZombiesNoBody)
                 _ticks++;
                 if (_ticks % 300 == 0) LogStats();
             }

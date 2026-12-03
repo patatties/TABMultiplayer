@@ -44,6 +44,46 @@ namespace TABMultiplayer.Determinism
 
         public static bool IsAsleep(DXEntity e) => SleeperSet.Count > 0 && SleeperSet.Contains(e);
 
+        /// <summary>
+        /// Research (ini TestFarZombiesNoBody, default off; a gameplay choice for the user): far zombies have no body at all,
+        /// also while they walk (30 ticks after they became far); they get it back when they are no longer far. A walking
+        /// one moves without physics (StepBodiless, every tick): straight to its next path cell at the speed physics gives
+        /// it, through other zombies. Measured cost it avoids: the bodies of far walking zombies in the native step, and
+        /// the delete/create of a body each time a far zombie starts or stops walking (~10% of the main thread).
+        /// </summary>
+        public static bool NoBodyWhenFar;
+        private static long _bodilessSteps;
+
+        /// <summary>Logic thread, after the zombie phase: one step for every far zombie without a body that has a target, in sleep-list order.</summary>
+        public static void StepBodiless()
+        {
+            if (!NoBodyWhenFar || !Active || Sleepers.Count == 0) return;
+            for (int i = 0; i < Sleepers.Count; i++)
+            {
+                if (!(Sleepers[i] is Zombie z) || z.Disposed || z.Body != null) continue;
+                CMovable m = z.get_CMovable();
+                if (m == null || !m.TargetPosition.HasValue || m.IsJumping) continue;
+                System.Drawing.Point? next = m.get_NextCell();
+                System.Drawing.PointF dest = next.HasValue ? m.GetPositionWithPathfindingMargin(next.Value) : m.TargetPosition.Value;
+                System.Drawing.PointF pos = z.Position;
+                float dx = dest.X - pos.X, dy = dest.Y - pos.Y;
+                float len = (float)Math.Sqrt(dx * dx + dy * dy);
+                float step = m._CurrentSpeed * 1.3f / 30f; // physics drives a walker at 1.3 x its speed (CMovable.MoveTo)
+                System.Drawing.PointF np;
+                if (len <= step)
+                {
+                    np = dest;
+                    if (next.HasValue) m._RemoveFirstPathCell = true; // as MoveTo does when it reaches a path cell
+                }
+                else np = new System.Drawing.PointF(pos.X + dx / len * step, pos.Y + dy / len * step);
+                if (np == pos) continue;
+                z.LastPosition = pos;
+                m.TargetAngle = z.AngleToLookAt(np);
+                z.Position = np; // may move it to another grid cell: one by one, in list order
+                _bodilessSteps++;
+            }
+        }
+
         /// <summary>Start of the physics step, before its queued body work runs (so new bodies take part in this step).</summary>
         public static void Update(List<DXPhysicBody> bodies)
         {
@@ -59,7 +99,7 @@ namespace TABMultiplayer.Determinism
                 {
                     DXEntity s = sleepers[i];
                     stayFlags[i] = s != null && !s.Disposed && s.InScene && s.Body == null && s is Zombie z
-                                   && z.get_CMovable() is CMovable m && !m.TargetPosition.HasValue
+                                   && z.get_CMovable() is CMovable m && (NoBodyWhenFar || !m.TargetPosition.HasValue)
                                    && ParallelZombies.IsFar(z) && z.get_CLife()?.IsAlive != false;
                 });
                 int kept = 0;
@@ -85,7 +125,9 @@ namespace TABMultiplayer.Determinism
                 DXPhysicBody b = bodies[i];
                 if (b.Handle == IntPtr.Zero || !(b.GameEntity is Zombie z) || z.PhysicalType != DXBodyType.Dynamic || z.Disposed) return;
                 CMovable m = z.get_CMovable();
-                if (m == null || m.TargetPosition.HasValue || !ParallelZombies.IsFar(z)) return;
+                if (m == null || !ParallelZombies.IsFar(z)) return;
+                if (NoBodyWhenFar) { cand[i] = !m.IsJumping && z.get_CLife()?.IsAlive != false; return; } // far: no body, also while walking
+                if (m.TargetPosition.HasValue) return;
                 if (z.get_CLife()?.IsAlive == false) return;
                 System.Drawing.PointF v = b.Velocity;
                 cand[i] = v.X * v.X + v.Y * v.Y <= 1e-6f;
@@ -132,7 +174,8 @@ namespace TABMultiplayer.Determinism
             if (DeterministicClock.Ticks % 300 == 0)
             {
                 Log.Info("PhysicsSleep: tick " + DeterministicClock.Ticks + ", " + Sleepers.Count + " zombie(s) without a body, "
-                         + _logSleeps + " fell asleep and " + _logWakes + " woke in the last 300 ticks");
+                         + _logSleeps + " fell asleep and " + _logWakes + " woke in the last 300 ticks" + (NoBodyWhenFar ? ", " + _bodilessSteps + " steps walked without a body" : ""));
+                _bodilessSteps = 0;
                 _logSleeps = _logWakes = 0;
             }
             _sleeps = _wakes = 0;
