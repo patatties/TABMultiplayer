@@ -493,7 +493,10 @@ namespace TABMultiplayer.Net
                         missing = p.ClosedUpTo <= _committedUpTo && _committedUpTo < _closedUpTo;
                         loading = p.ClosedUpTo < StartDelay;
                     }
-                    if (!missing) { p.NoProgress.Restart(); continue; }
+                    // Not during a pause (user, 2026-12-03: "building while paused, and player 2 disconnected"): a pause does not
+                    // start on the same tick everywhere, so a player who stopped a few ticks before the host looked stuck, and
+                    // every pause longer than StuckDropSec dropped them (game zips 17:39 and 18:34: dropped 30 s after pausing).
+                    if (!missing || PauseVote.Paused) { p.NoProgress.Restart(); continue; }
                     double limit = loading ? StuckWhileLoadingDropSec : StuckDropSec;
                     if (p.NoProgress.Elapsed.TotalSeconds > limit)
                     {
@@ -1118,6 +1121,7 @@ namespace TABMultiplayer.Net
                 string file = System.IO.Path.Combine(dir, "desync-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-tick" + tick + "-p" + LocalPlayer + ".txt");
                 System.IO.File.WriteAllLines(file, new[] { d.Header }.Concat(d.Lines().OrderBy(r => r, StringComparer.Ordinal)));
                 Log.Info("Lockstep: state hash parts of tick " + tick + " written to " + file);
+                if (!IsHost) LogShipper.NoteDesyncFile(file); // goes to the host with this client's recording
             }
             catch (Exception ex) { Log.Error("Lockstep: could not write the desync details", ex); }
         }

@@ -227,6 +227,8 @@ namespace TABMultiplayer
 
         /// <summary>Test only: at this tick instance 2 alone gets 1 gold more (a deliberate desync).</summary>
         public int TestDesyncAtTick { get; private set; }
+        /// <summary>Test only: with TestDesyncAtTick, instance 2 also moves 200 zombies a little (a deep desync).</summary>
+        public bool TestDesyncZombies { get; private set; }
 
         /// <summary>Test only: at this tick the host types /resync (once per session).</summary>
         public int TestResyncAtTick { get; private set; }
@@ -573,6 +575,7 @@ RestoreSaveOnStart =
                 config.FastForwardSpeed = Math.Max(1, Math.Min(50, GetInt(values, "FastForwardSpeed", 1)));
                 config.VerifyDeterminism = GetBool(values, "VerifyDeterminism", true);
                 config.TestDesyncAtTick = GetInt(values, "TestDesyncAtTick", 0);
+                config.TestDesyncZombies = GetBool(values, "TestDesyncZombies", false);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
                 config.TestPhysicsOnTickThread = GetBool(values, "TestPhysicsOnTickThread", false);
                 config.TestPendingCull = GetBool(values, "TestPendingCull", true);

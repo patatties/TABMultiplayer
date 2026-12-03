@@ -20,6 +20,16 @@ namespace TABMultiplayer
         [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         private static extern System.IntPtr GetModuleHandle(string name);
 
+        private static string CpuName()
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
+                    return ((key?.GetValue("ProcessorNameString") as string) ?? Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "?").Trim();
+            }
+            catch { return Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "?"; }
+        }
+
         public override void OnLoad(Mod mod)
         {
             Mod = mod;
@@ -39,7 +49,8 @@ namespace TABMultiplayer
                 Log.Info("Game: " + typeof(ZX.ZXGame).Assembly.GetName().Version
                          + ", CLR " + Environment.Version
                          + ", 64-bit process: " + Environment.Is64BitProcess
-                         + ", CPUs: " + Environment.ProcessorCount);
+                         + ", CPUs: " + Environment.ProcessorCount
+                         + ", CPU: " + CpuName()); // desyncs between different processors (2026-12-03): which ones played
                 Log.Info("Harmony: " + typeof(Harmony).Assembly.GetName().Version);
 
                 Harmony = new Harmony(HarmonyId);

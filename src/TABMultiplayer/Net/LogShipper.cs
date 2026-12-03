@@ -43,6 +43,14 @@ namespace TABMultiplayer.Net
         /// <summary>Main thread, every frame (from Session's frame).</summary>
         public static void Frame()
         {
+            // The desync file (every entity of that tick) at once: the host's game zip then holds both sides to compare. Not
+            // cleared by a new game: the automatic reload comes a few seconds after the desync (2026-12-03).
+            string desyncFile = _desyncFile;
+            if (desyncFile != null && Session.Current == Session.Phase.InGame && !Session.IsHost && File.Exists(desyncFile))
+            {
+                _desyncFile = null;
+                SendFile(desyncFile, Path.GetFileName(desyncFile));
+            }
             // The recorder writes its files every 10 s of game time: send the desync recording a little later.
             if (_desyncUploadPending && Active && DesyncWait.Elapsed.TotalSeconds > 12)
             {
@@ -54,6 +62,11 @@ namespace TABMultiplayer.Net
             Timer.Restart();
             SendNewLogLines();
         }
+
+        private static volatile string _desyncFile;
+
+        /// <summary>Lockstep wrote this client's first desync file of the game (any thread).</summary>
+        public static void NoteDesyncFile(string path) { if (_desyncFile == null) _desyncFile = path; }
 
         /// <summary>Lockstep saw a DESYNC (any thread): send the whole recording once.</summary>
         public static void OnDesync()
@@ -129,11 +142,15 @@ namespace TABMultiplayer.Net
             string dir = DeterminismTest.CurrentRecorder?.Dir;
             if (dir == null || !Directory.Exists(dir)) return;
             foreach (string name in includeDumps ? new[] { "ticks.csv", "inputs.csv", "dumps.csv" } : new[] { "ticks.csv", "inputs.csv" })
+                SendFile(Path.Combine(dir, name), name);
+        }
+
+        private static void SendFile(string path, string name)
+        {
             {
                 try
                 {
-                    string path = Path.Combine(dir, name);
-                    if (!File.Exists(path)) continue;
+                    if (!File.Exists(path)) return;
                     byte[] zipped;
                     using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                     using (var output = new MemoryStream())

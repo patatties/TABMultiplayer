@@ -70,6 +70,18 @@ namespace TABMultiplayer.Settlements
                 _testDesynced = true;
                 ZXLevelState.get_Current().Gold += 1;
                 Log.Info("Test: instance 2 makes a deliberate desync at tick " + tick + " (1 gold more)");
+                if (Determinism.DeterminismTest.CurrentConfig?.TestDesyncZombies == true)
+                {
+                    // A desync that reaches the simulation's depths (physics, paths, caches), not only a saved number: does an
+                    // automatic reload really make both PCs equal again? (user, 2026-12-03: desyncs came back right after a reload)
+                    int moved = 0;
+                    foreach (var z in DXGame.Current.Entities.OfType<ZX.Entities.Zombie>().Where(z => !z.Disposed).OrderBy(z => z.ID).Take(200))
+                    {
+                        z.Position = new System.Drawing.PointF(z.Position.X + 0.35f, z.Position.Y);
+                        moved++;
+                    }
+                    Log.Info("Test: instance 2 also moved " + moved + " zombies a little");
+                }
             }
             int resyncAt = Determinism.DeterminismTest.CurrentConfig?.TestResyncAtTick ?? 0;
             if (resyncAt > 0 && tick == resyncAt && Net.Lockstep.IsHost && !_testResynced)
