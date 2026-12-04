@@ -178,6 +178,7 @@ namespace TABMultiplayer.Settlements
             if (!Active) return;
             Economy.CheckLevel();
             if (!_cameraDone) CameraToOwnStart();
+            else TestCamera();
             if (_cameraCheckAt != null && _cameraCheckAt.Elapsed.TotalSeconds > 8)
             {
                 _cameraCheckAt = null;
@@ -238,6 +239,41 @@ namespace TABMultiplayer.Settlements
                 Log.Info("Settlements: camera to settlement " + own + "'s start " + StartCells[own - 1] + (ZXSystem_GameLevel._ShowNewGameAnimation ? " (also the opening zoom's end)" : ""));
             }
             catch (Exception ex) { Log.Error("Settlements: camera to the own start failed", ex); }
+            finally { TestCamera(); }
+        }
+
+        private static bool _testCameraLogged;
+
+        /// <summary>
+        /// Test (ini TestCameraAt = "x,y[,width]"): the camera to that cell and width, for screenshots. View only. Set on
+        /// every frame start (the game's own camera steps move it again, as for TestCenterOnRemoteGhost).
+        /// </summary>
+        private static void TestCamera()
+        {
+            try
+            {
+                string spec = Determinism.DeterminismTest.CurrentConfig?.TestCameraAt;
+                if (string.IsNullOrWhiteSpace(spec)) return;
+                // "x,y[,width]" or "starts[,width]" (the middle of all settlement starts).
+                string[] p = spec.Split(',');
+                bool starts = p[0].Trim().Equals("starts", StringComparison.OrdinalIgnoreCase);
+                if (starts && StartCells.Count == 0) return;
+                var cell = starts
+                    ? new Point((int)StartCells.Average(c => c.X), (int)StartCells.Average(c => c.Y))
+                    : new Point(int.Parse(p[0].Trim()), int.Parse(p[1].Trim()));
+                int wAt = starts ? 1 : 2;
+                float width = p.Length > wAt ? float.Parse(p[wAt].Trim(), System.Globalization.CultureInfo.InvariantCulture) : 30f;
+                // Optional shift in cells after the width ("starts,40,-3,-3": up on screen, above the command bar).
+                if (p.Length > wAt + 2) cell = new Point(cell.X + int.Parse(p[wAt + 1].Trim()), cell.Y + int.Parse(p[wAt + 2].Trim()));
+                ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
+                if (level == null) return;
+                level.CenterCameraAtCell(cell, (int)width);
+                // A new map's opening zoom keeps steering the camera to its end area: end it at ours.
+                if (ZXSystem_GameLevel._ShowNewGameAnimation) level._NewGameAnimationFinalArea = level.Scene.CameraArea;
+                if (!_testCameraLogged) Log.Info("Test: camera at cell " + cell + ", width " + width + ": " + level.Scene.CameraArea);
+                _testCameraLogged = true;
+            }
+            catch (Exception ex) { Log.Error("Test: TestCameraAt failed", ex); }
         }
 
         private static int NearestStart(Point cell)

@@ -257,8 +257,8 @@ function Send-Nudge {
         $h = $p.MainWindowHandle
         if ($h -ne [IntPtr]::Zero) {
             # (20,20) lies in the game's edge-scroll zone and moves the camera; screenshot tests of a fixed spot
-            # (TestCenterOnRemoteGhost) nudge inside the window instead.
-            $nx, $ny = if ($testSettings -and $testSettings["TestCenterOnRemoteGhost"] -eq "true") { 300, 200 } else { 20, 20 }
+            # (TestCenterOnRemoteGhost, TestCameraAt) nudge inside the window instead.
+            $nx, $ny = if ($testSettings -and ($testSettings["TestCenterOnRemoteGhost"] -eq "true" -or $testSettings["TestCameraAt"])) { 300, 200 } else { 20, 20 }
             $xy = [IntPtr]((($ny + ($script:nudges % 2)) -shl 16) -bor $nx)
             [TabMp.Native]::PostMessage($h, 0x0200, [IntPtr]::Zero, $xy) | Out-Null # WM_MOUSEMOVE
             $script:nudges++

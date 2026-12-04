@@ -43,10 +43,25 @@ namespace TABMultiplayer.Settlements
             catch (Exception ex) { Log.Error("TestSpawn: failed", ex); }
         }
 
-        private static void Spawn(string list, long tick)
+        /// <summary>
+        /// Groups separated by '|'; a group ending in "#S" spawns next to settlement S's first Command Center (default:
+        /// player 1's), e.g. "Ranger*8,SoldierRegular*8#1|Ranger*8,SoldierRegular*8#2@60". Groups run in the order written.
+        /// </summary>
+        private static void Spawn(string spec, long tick)
         {
-            DXEntity cc = CommandCenterOfPlayer1();
-            if (cc == null) { Log.Info("TestSpawn: no Command Center found at tick " + tick); return; }
+            foreach (string group in spec.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string list = group;
+                int settlement = 0, hash = group.LastIndexOf('#');
+                if (hash >= 0) { int.TryParse(group.Substring(hash + 1).Trim(), out settlement); list = group.Substring(0, hash); }
+                SpawnGroup(list, settlement, tick);
+            }
+        }
+
+        private static void SpawnGroup(string list, int settlement, long tick)
+        {
+            DXEntity cc = settlement > 0 ? CommandCenterOfSettlement(settlement) : CommandCenterOfPlayer1();
+            if (cc == null) { Log.Info("TestSpawn: no Command Center found at tick " + tick + (settlement > 0 ? " for settlement " + settlement : "")); return; }
             var cells = FreeCellsAround(cc).GetEnumerator();
             var made = new List<DXEntity>();
             foreach (string part in list.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
@@ -74,12 +89,14 @@ namespace TABMultiplayer.Settlements
                 + " next to Command Center #" + cc.ID + " at tick " + tick);
         }
 
-        private static DXEntity CommandCenterOfPlayer1()
-        {
-            List<CommandCenter> all = DXGame.Current.Entities.OfType<CommandCenter>().Where(c => !c.Disposed).OrderBy(c => c.ID).ToList();
-            int s = Settlements.SettlementOfPlayer(1);
-            return (s > 0 ? all.FirstOrDefault(c => Settlements.OwnerOf(c) == s) : null) ?? all.FirstOrDefault();
-        }
+        private static DXEntity CommandCenterOfPlayer1() =>
+            CommandCenterOfSettlement(Settlements.SettlementOfPlayer(1)) ?? AllCommandCenters().FirstOrDefault();
+
+        private static DXEntity CommandCenterOfSettlement(int s) =>
+            s > 0 ? AllCommandCenters().FirstOrDefault(c => Settlements.OwnerOf(c) == s) : null;
+
+        private static List<CommandCenter> AllCommandCenters() =>
+            DXGame.Current.Entities.OfType<CommandCenter>().Where(c => !c.Disposed).OrderBy(c => c.ID).ToList();
 
         /// <summary>Free walkable cells around the Command Center, nearest rings first, in a fixed order.</summary>
         private static IEnumerable<Point> FreeCellsAround(DXEntity cc)

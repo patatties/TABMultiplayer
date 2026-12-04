@@ -286,6 +286,10 @@ namespace TABMultiplayer
         public int TestMaxRunSeconds { get; private set; } = 300;
         /// <summary>Test: the camera jumps to a teammate's ghost when it appears (screenshots of UI.PendingBuildGhosts).</summary>
         public bool TestCenterOnRemoteGhost { get; private set; }
+        /// <summary>Test (screenshots, e.g. the Workshop picture): "x,y[,width[,dx,dy]]" or "starts[,width[,dx,dy]]": on every frame
+        /// (with settlements), the camera centres on that cell or the middle of the settlement starts, showing <c>width</c>
+        /// scene units across (the game's normal view is 30; more = zoomed out). View only.</summary>
+        public string TestCameraAt { get; private set; } = "";
         /// <summary>Test: Chase ignores control groups in a lockstep game (Determinism.ChaseGroupsFix; default on).</summary>
         public bool TestChaseGroupsFix { get; private set; } = true;
         /// <summary>Research: priority of the logic task's thread (0 normal, 1 above normal, 2 highest).</summary>
@@ -641,6 +645,7 @@ RestoreSaveOnStart =
                 config.TestLifeUpdateFast = GetBool(values, "TestLifeUpdateFast", true);
                 config.TestMaxRunSeconds = GetInt(values, "TestMaxRunSeconds", 300);
                 config.TestCenterOnRemoteGhost = GetBool(values, "TestCenterOnRemoteGhost", false);
+                if (values.TryGetValue("TestCameraAt", out var camAt)) config.TestCameraAt = camAt.Trim();
                 config.TestChaseGroupsFix = GetBool(values, "TestChaseGroupsFix", true);
                 config.TestLogicThreadPriority = GetInt(values, "TestLogicThreadPriority", 0);
                 config.TestParallelEntityPass = GetBool(values, "TestParallelEntityPass", true);

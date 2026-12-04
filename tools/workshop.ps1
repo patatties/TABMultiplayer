@@ -62,7 +62,7 @@ try {
     $upArgs = @("--content", $content, "--changenote", $ChangeNote,
               "--title", "TAB Multiplayer: co-op and versus for 2-4 players",
               "--description-file", (Join-Path $root "docs\workshop\description.txt"))
-    $preview = Join-Path $root "docs\workshop\preview.png"
+    $preview = Join-Path $root "docs\workshop\preview.jpg"
     if (Test-Path $preview) { $upArgs += @("--preview", $preview) }
     if ($item) { $upArgs += @("--item", $item) }
     if ($Visibility) { $upArgs += @("--visibility", $Visibility) }
