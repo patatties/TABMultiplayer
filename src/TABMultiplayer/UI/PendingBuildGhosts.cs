@@ -41,6 +41,7 @@ namespace TABMultiplayer.UI
         {
             public DXObject Cells;          // a container of cell tiles plus a coloured outline, above buildings
             public List<DXObject> Pictures = new List<DXObject>(); // the building's picture(s), in the object layer
+            public DXObject Label;          // a teammate's name over the ghost
             public int Player;
             public int CommandId;
             public PointF Mouse;
@@ -152,6 +153,11 @@ namespace TABMultiplayer.UI
             ghost.Cells = CellTiles(area, color);
             try { ghost.Pictures = Pictures(template, area); }
             catch (Exception ex) { Log.Error("PendingBuildGhosts: the building's picture failed (cells only)", ex); }
+            if (player != Lockstep.LocalPlayer)
+            {
+                try { ghost.Label = NameLabel(player, area, color); }
+                catch (Exception ex) { Log.Error("PendingBuildGhosts: the name label failed", ex); }
+            }
             return ghost;
         }
 
@@ -186,7 +192,7 @@ namespace TABMultiplayer.UI
             outline.Y = 0;
             outline.Width = w;
             outline.Height = h;
-            outline.Border = new DXShaderEffect_Border(color, 4, DXShaderEffect_Border.TBorderUnit.InPixels, DXShaderEffect_Border.TBorderType.Frame);
+            outline.Border = new DXShaderEffect_Border(color, 8, DXShaderEffect_Border.TBorderUnit.InPixels, DXShaderEffect_Border.TBorderType.Frame);
             DXClip pulse = outline.Animation.NewClip(loop: true);
             pulse.NewTransition(700).RangeOpacity = new DXRange<float?>(1f, 0.35f);
             pulse.NewTransition(700).RangeOpacity = new DXRange<float?>(0.35f, 1f);
@@ -206,9 +212,16 @@ namespace TABMultiplayer.UI
             DXEntityTemplate t = template.Template;
             if (t == null || template.Components == null || DXIsometricGridObject.Current == null) return list;
             if (t.PerspectiveType != DXEntityTemplate.TypeOfPerspective.Isometric) return list;
+            DumpComponents(template);
             foreach (DXComponent c in template.Components.ToList())
             {
                 if (list.Count >= 4) break;
+                if (c is DXComponentAtlasClip atlasClip)
+                {
+                    DXObject a = AtlasPicture(atlasClip, t, area);
+                    if (a != null) list.Add(a);
+                    continue;
+                }
                 if (!(c is DXComponentVisual visual)) continue;
                 DXComponentVisual.SceneResourceTemplateConfiguration config = visual.TemplateConfiguration;
                 if (config == null) continue;
@@ -245,8 +258,86 @@ namespace TABMultiplayer.UI
             return list;
         }
 
+        /// <summary>
+        /// An atlas clip (the sprite sheet most buildings are drawn from): its first frame, placed the way
+        /// DXComponentAtlasClip.OnUpdateSceneObjectParallel places a building's frame. The atlas is the game's shared,
+        /// cached sprite sheet: only read.
+        /// </summary>
+        private static DXObject AtlasPicture(DXComponentAtlasClip clip, DXEntityTemplate t, Rectangle area)
+        {
+            try
+            {
+                DXComponentAtlasClip.TTemplateConfiguration cfg = clip.TemplateConfiguration;
+                if (cfg == null || string.IsNullOrWhiteSpace(cfg.File) || t.DrawingLayer != DXEntityTemplate.TypeOfDrawingLayer.Object) return null;
+                DXAtlas atlas = DXAtlas.GetAtlas(cfg.File);
+                List<DXAtlasImageInfo> frames = atlas?.GetFrames(cfg.Name);
+                if (atlas?.FullImage == null || frames == null || frames.Count == 0) return null;
+                DXAtlasImageInfo frame = atlas.GetFrame(frames, 0f);
+                if (frame == null) return null;
+                var o = new DXObject("TABMP-ghost-picture");
+                o.InheritImageAttributes = false;
+                o.Image = atlas.FullImage;
+                frame.SetImageFor(o);
+                float width = area.Width * 1.4142135f * cfg.SceneScalingFactor;
+                float height = frame.OriginalRatioY * width;
+                o.Width = width;
+                o.Height = height;
+                PointF bottom = DXWorldGrid.ScenePointFromWorldPoint(new PointF(area.Right, area.Bottom));
+                bottom.X += cfg.SceneOffsetFactor.X * width;
+                bottom.Y += cfg.SceneOffsetFactor.Y * height;
+                o.BottomCenter = bottom;
+                o.Z = DXWorldGrid.GetZ(t.LevelZ, new PointF(area.X + area.Width / 2f, area.Y + area.Height / 2f), 0f, t.LevelZ_Offset, t.Z_Offset);
+                o.Opacity = 0.6f;
+                DXIsometricGridObject.Current.AddObject(o);
+                return o;
+            }
+            catch (Exception ex) { Log.Error("PendingBuildGhosts: atlas picture of " + t?.Name + " failed", ex); return null; }
+        }
+
+        private static readonly HashSet<string> Dumped = new HashSet<string>();
+
+        /// <summary>Once per building type: which components it has (to see what draws its sprite).</summary>
+        private static void DumpComponents(ZXEntity template)
+        {
+            string name = template.GetType().Name;
+            if (!Dumped.Add(name)) return;
+            try
+            {
+                Log.Info("PendingBuildGhosts: " + name + " components: " + string.Join(", ", template.Components.Select(c =>
+                {
+                    string s = c.GetType().Name;
+                    if (c is DXComponentAtlasClip ac && ac.TemplateConfiguration != null) s += "(atlas " + ac.TemplateConfiguration.File + " / " + ac.TemplateConfiguration.Name + ")";
+                    else if (c is DXComponentVisual) s += "(visual " + c.TemplateConfiguration?.GetType().Name + ")";
+                    return s;
+                })) + "; layer " + template.Template?.DrawingLayer + ", perspective " + template.Template?.PerspectiveType);
+            }
+            catch (Exception ex) { Log.Error("PendingBuildGhosts: component dump failed", ex); }
+        }
+
         private static string PictureText(Ghost g) =>
-            g.Pictures.Count == 0 ? "none (no image or clip component with a gallery picture)" : g.Pictures.Count + ": " + string.Join(", ", g.Pictures.Select(Describe));
+            g.Pictures.Count == 0 ? "none (no image, clip or atlas component with a picture; see the components line)" : g.Pictures.Count + ": " + string.Join(", ", g.Pictures.Select(Describe));
+
+        /// <summary>
+        /// A teammate's name over their ghost, in their colour (2026-12-04: a green teammate's ghost looked just like the
+        /// game's own green placement cursor; the cursor never carries a name). Built like the cursor's own text.
+        /// </summary>
+        private static DXObject NameLabel(int player, Rectangle area, Color color)
+        {
+            if (DXScene.Current == null) return null;
+            string name = player >= 1 && player <= Session.Slots.Length ? Session.Slots[player - 1].Name : null;
+            var label = new DXTextObject();
+            label.TextRenderer = (DXTextRenderer)TextTemplates.Interface.get_TitleSmall().Clone();
+            label.State.AreaStyle = DXObjectState.TAreaStyle.CenterInParentCoordinates_SizeInPixels;
+            label.Size = new SizeF(320f, 50f).Scale(DXScene.ScreenVirtualUnit);
+            label.Z = 399999999;
+            label.TextRenderer.TextAlign = ContentAlignment.MiddleCenter;
+            label.InheritImageAttributes = false;
+            label.ColorHue = color;
+            DXScene.Current.AddObject(label);
+            label.Center = DXWorldGrid.ScenePointFromWorldPoint(new PointF(area.X, area.Y)); // the ghost's top corner
+            label.Text = (string.IsNullOrWhiteSpace(name) ? "" : name + " ") + "(P" + player + ")";
+            return label;
+        }
 
         /// <summary>
         /// An order was applied on its tick (main thread, frame start; ours or a teammate's): its ghost goes, the building is
@@ -356,6 +447,7 @@ namespace TABMultiplayer.UI
         private static void Remove(int i)
         {
             try { Ghosts[i].Cells?.RemoveFromScene(); } catch { }
+            try { Ghosts[i].Label?.RemoveFromScene(); } catch { }
             foreach (DXObject p in Ghosts[i].Pictures) { try { p.RemoveFromScene(); } catch { } }
             Ghosts.RemoveAt(i);
         }

@@ -564,5 +564,19 @@ namespace TABMultiplayer.Settlements
             [HarmonyFinalizer]
             private static void Finalizer(bool __state) { if (__state) EnterSim(); }
         }
+
+        /// <summary>
+        /// Tests that click like a player (UiTest): run <paramref name="action"/> with our own settlement loaded, as the
+        /// input phase does. False (nothing run) while a logic tick runs next to it: no economy switch then; try again later.
+        /// </summary>
+        internal static bool RunAsLocalInput(Action action)
+        {
+            if (Determinism.DeterministicClock.LogicOverlapping) return false;
+            bool enter = !_ui;
+            if (enter) EnterUi();
+            try { action(); }
+            finally { if (enter) EnterSim(); }
+            return true;
+        }
     }
 }

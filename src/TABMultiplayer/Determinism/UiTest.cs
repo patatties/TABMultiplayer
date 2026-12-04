@@ -417,12 +417,31 @@ namespace TABMultiplayer.Determinism
         //                                                    or refused, took it away), "-expired" (the order never came: gone
         //                                                    10 s after unpausing) or "-none" (versus: an enemy's placement never shows).
 
+        //                    "N:2:RemoteGhostTest-<Type>"    a building whose type name contains <Type> (e.g. -House, -Tent,
+        //                                                    -Tower: to see a real sprite; the log lists the types offered).
+        // The placer writes remoteghost-placed.txt (shared mod folder); a "-none" check waits for it, any check waits up to
+        // 20 s for the ghost, so the -Actions times need no exact gap.
+
         private static int _ghostCheckStep;
         private static string _ghostExpect;
         private static long _ghostAppliedBefore, _ghostExpiredBefore, _ghostClearedBefore;
         private static readonly Stopwatch GhostUnpaused = new Stopwatch();
+        private static readonly Stopwatch GhostWait = new Stopwatch();
+        private static string _ghostPlacePending;
 
+        private static string PlacedMarker => Path.Combine(ModEntry.Mod.ModPath, "remoteghost-placed.txt");
+
+        /// <summary>
+        /// Place as the local player clicks: with our own settlement loaded (its power and influence area; 2026-12-04 versus:
+        /// the check ran against the other settlement's grid and found no place). Retried next frame while a tick runs.
+        /// </summary>
         private static void RemoteGhostPlace(string mode)
+        {
+            _ghostPlacePending = null;
+            if (!Settlements.Economy.RunAsLocalInput(() => RemoteGhostPlaceCore(mode))) _ghostPlacePending = mode ?? "";
+        }
+
+        private static void RemoteGhostPlaceCore(string mode)
         {
             var level = ZXSystem_GameLevel.get_Current();
             int own = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
@@ -441,6 +460,13 @@ namespace TABMultiplayer.Determinism
             cc.get_CSelectable().Selected = true;
             level.UpdateCommands();
             List<Build> builds = cc.get_CCommandable()?.AvailableCommands?.OfType<Build>().Where(b => b.Entity != null).ToList() ?? new List<Build>();
+            Log.Info("UiTest: remote ghost test: buildings offered: " + string.Join(", ", builds.OrderBy(b => b.ID).Select(b => b.Entity.GetType().Name + " " + b.Entity.CellSize.Width + "x" + b.Entity.CellSize.Height)));
+            string wanted = mode == "occupied" ? "" : (mode ?? "");
+            if (wanted != "")
+            {
+                builds = builds.Where(b => b.Entity.GetType().Name.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+                if (builds.Count == 0) { Log.Error("UiTest: FAIL remote ghost test: no building type containing \"" + wanted + "\" is offered"); return; }
+            }
             // A building of 2x2 or more first (its picture is the point of the ghost), the smallest first; a wall otherwise.
             List<Build> order = builds.Where(b => b.Entity.CellSize.Width >= 2).OrderBy(b => b.Entity.CellSize.Width * b.Entity.CellSize.Height).ThenBy(b => b.ID)
                 .Concat(builds.Where(b => b.Entity.CellSize.Width < 2).OrderBy(b => b.ID)).ToList();
@@ -489,6 +515,7 @@ namespace TABMultiplayer.Determinism
             Log.Info("UiTest: remote ghost test: player " + Net.Lockstep.LocalPlayer + " placed " + build.Entity.GetType().Name + " (" + build.Entity.CellSize.Width + "x" + build.Entity.CellSize.Height
                 + ") at " + cell + (mode == "occupied" ? " on the Command Center (to be refused)" : "") + (DXGame.Current.Paused ? ", paused" : ", running"));
             Check("remote ghost: our own ghost shows at the click", UI.PendingBuildGhosts.CountOf(Net.Lockstep.LocalPlayer) == before + 1, "own ghosts " + (UI.PendingBuildGhosts.CountOf(Net.Lockstep.LocalPlayer) - before));
+            try { File.WriteAllText(PlacedMarker, Net.Lockstep.LocalPlayer + " " + build.Entity.GetType().Name + " " + cell); } catch { }
         }
 
         /// <summary>
@@ -512,25 +539,49 @@ namespace TABMultiplayer.Determinism
         private static void RemoteGhostCheckStart(string expect)
         {
             _ghostExpect = string.IsNullOrEmpty(expect) ? "applied" : expect;
-            int n = UI.PendingBuildGhosts.RemoteCount;
-            Log.Info("UiTest: remote ghost check (expect " + _ghostExpect + "): " + n + " teammate ghost(s) on screen" + (DXGame.Current?.Paused == true ? ", paused" : ", running")
-                + "; shown so far " + UI.PendingBuildGhosts.RemoteShown + ", applied " + UI.PendingBuildGhosts.RemoteApplied + ", expired " + UI.PendingBuildGhosts.RemoteExpired);
-            if (_ghostExpect == "none")
-            {
-                Check("remote ghost: an enemy's placement shows no ghost (versus)", n == 0 && UI.PendingBuildGhosts.RemoteShown == 0, "teammate ghosts " + n + ", shown " + UI.PendingBuildGhosts.RemoteShown);
-                return;
-            }
-            Check("remote ghost: the teammate's placement shows as a ghost", n >= 1, "teammate ghosts " + n);
+            Log.Info("UiTest: remote ghost check (expect " + _ghostExpect + "): " + UI.PendingBuildGhosts.RemoteCount + " teammate ghost(s) on screen" + (DXGame.Current?.Paused == true ? ", paused" : ", running")
+                + "; shown so far " + UI.PendingBuildGhosts.RemoteShown + ", applied " + UI.PendingBuildGhosts.RemoteApplied + ", expired " + UI.PendingBuildGhosts.RemoteExpired + "; waiting for the placement");
             _ghostAppliedBefore = UI.PendingBuildGhosts.RemoteApplied;
             _ghostExpiredBefore = UI.PendingBuildGhosts.RemoteExpired;
             _ghostClearedBefore = UI.PendingBuildGhosts.RemoteCleared;
             GhostUnpaused.Reset();
-            _ghostCheckStep = 1;
+            GhostWait.Restart();
+            _ghostCheckStep = 10; // wait for the ghost (or, for -none, for the placer's marker)
+        }
+
+        private static bool PlacedMarkerFresh()
+        {
+            try { return File.Exists(PlacedMarker) && (DateTime.Now - File.GetLastWriteTime(PlacedMarker)).TotalMinutes < 5; }
+            catch { return false; }
         }
 
         private static void RemoteGhostFrame()
         {
+            if (_ghostPlacePending != null) RemoteGhostPlace(_ghostPlacePending);
             if (_ghostCheckStep == 0) return;
+            if (_ghostCheckStep == 10)
+            {
+                if (_ghostExpect == "none")
+                {
+                    // Versus: nothing may ever show. Wait until the placer placed (its marker file), then 3 s for a stray hint.
+                    if (!PlacedMarkerFresh()) { if (GhostWait.Elapsed.TotalSeconds < 60) return; _ghostCheckStep = 0; Check("remote ghost: the other window placed a building (marker)", false, "no remoteghost-placed.txt within 60 s"); return; }
+                    if (GhostWait.Elapsed.TotalSeconds < 3) return;
+                    if (!_markerSeenAt.HasValue) { _markerSeenAt = GhostWait.Elapsed.TotalSeconds; return; }
+                    if (GhostWait.Elapsed.TotalSeconds - _markerSeenAt.Value < 3) return;
+                    _ghostCheckStep = 0;
+                    _markerSeenAt = null;
+                    try { File.Delete(PlacedMarker); } catch { }
+                    int n0 = UI.PendingBuildGhosts.RemoteCount;
+                    Check("remote ghost: an enemy's placement shows no ghost (versus)", n0 == 0 && UI.PendingBuildGhosts.RemoteShown == 0, "teammate ghosts " + n0 + ", shown " + UI.PendingBuildGhosts.RemoteShown);
+                    return;
+                }
+                int n = UI.PendingBuildGhosts.RemoteCount;
+                if (n == 0 && GhostWait.Elapsed.TotalSeconds < 20) return;
+                try { File.Delete(PlacedMarker); } catch { }
+                Check("remote ghost: the teammate's placement shows as a ghost (after " + GhostWait.Elapsed.TotalSeconds.ToString("0.0") + " s)", n >= 1, "teammate ghosts " + n + " after 20 s");
+                _ghostCheckStep = n >= 1 ? 1 : 0;
+                return;
+            }
             if (DXGame.Current?.Paused == true) { GhostUnpaused.Stop(); return; }
             GhostUnpaused.Start();
             if (UI.PendingBuildGhosts.RemoteCount > 0)
@@ -548,6 +599,8 @@ namespace TABMultiplayer.Determinism
             else if (cleared >= 1 && applied == 0 && expired == 0) Check("remote ghost: the teammate's ghost was cleared by a level load (resync) (" + detail + ")", true, detail);
             else Check("remote ghost: the applied order takes over the teammate's ghost (" + detail + ")", applied >= 1 && expired == 0, detail);
         }
+
+        private static double? _markerSeenAt;
 
         private static void Check(string what, bool ok, string detail)
         {
