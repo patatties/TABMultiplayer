@@ -15,6 +15,7 @@ The user talks to you in Dutch. Answer in Dutch.
 
 ## Working rules (agreed with the user)
 
+- **When the user reports something new:** add it to to-do.md and commit, then start sub-agents for the open items at once, with one coordinating testing agent that runs every game test (never two test runs at the same time), and push them through to done (user, 2026-12-04).
 - **to-do.md is the single list of open work.**
   - Add every new problem, wish or idea, whether it comes from the user, a test or a log.
   - When an item is done, remove it and record it in changelog-decisions.md.
