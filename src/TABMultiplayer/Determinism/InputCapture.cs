@@ -480,7 +480,8 @@ namespace TABMultiplayer.Determinism
             var level = ZXSystem_GameLevel.get_Current();
             if (level == null) return;
             LogOrder(e, isLocal);
-            if (isLocal && e.Kind == Kind.SelectedTarget) UI.PendingBuildGhosts.Applied(e.CommandId, e.Mouse); // the real one takes over
+            // The real one takes over (ours or a teammate's ghost). Display only: removes a picture, reads nothing of the order.
+            if (e.Kind == Kind.SelectedTarget) UI.PendingBuildGhosts.Applied(isLocal ? Net.Lockstep.LocalPlayer : OrderPlayer, e.CommandId, e.Mouse);
             List<CSelectable> selection = CSelectable.AllSelected.ToList();
             if (isLocal && DeterminismTest.CurrentConfig?.TestKeepLocalSelection == true)
             {

@@ -108,6 +108,18 @@ public struct RECT { public int L, T, R, B; }
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "walltest$suffix.trigger") ""
             }
+            { $_ -match '^RemoteGhostTest(-(\w+))?$' } { # file trigger (Determinism/UiTest.cs): this window places a building
+                # for the teammates' ghosts (UI.PendingBuildGhosts); RemoteGhostTest-occupied places it on the Command Center
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                $mode = ($a.What -split '-', 2)[1] # $Matches of the switch condition does not reach this block
+                Set-Content (Join-Path $mod "remoteghosttest$suffix.trigger") $(if ($mode) { $mode } else { "" })
+            }
+            { $_ -match '^RemoteGhostCheck(-(\w+))?$' } { # file trigger (Determinism/UiTest.cs): this window checks a teammate's
+                # ghost: shows now, then goes once the game runs; -applied (default), -expired or -none (versus)
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                $expect = ($a.What -split '-', 2)[1]
+                Set-Content (Join-Path $mod "remoteghostcheck$suffix.trigger") $(if ($expect) { $expect } else { "" })
+            }
             "GiftTest" { # file trigger read by the mod (Determinism/UiTest.cs): place a mayor's gift while paused
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "gifttest$suffix.trigger") ""

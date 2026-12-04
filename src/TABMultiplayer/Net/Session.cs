@@ -923,6 +923,44 @@ namespace TABMultiplayer.Net
             else Send(1, "S.SEL|" + list);
         }
 
+        /// <summary>A teammate placed a building (player, command ID, mouse world position). Display only; the receiver queues it.</summary>
+        public static event Action<int, int, System.Drawing.PointF> RemoteGhost;
+
+        /// <summary>
+        /// Our placement, for the teammates' ghosts (user, 2026-12-03/04: see what the others place, also while paused). A
+        /// hint only, like a selection or a ping: it never touches the lockstep, the ticks or the simulation. The order itself
+        /// leaves at its boundary (the host's only when that boundary closes, which never happens while paused); this message
+        /// leaves at the click. Never in versus (it would show the enemy's building plans).
+        /// </summary>
+        public static void SendGhost(int commandId, System.Drawing.PointF mouse)
+        {
+            if (Current != Phase.InGame) return;
+            string body = commandId.ToString(CultureInfo.InvariantCulture) + "|" + mouse.X.ToString("R", CultureInfo.InvariantCulture) + "|" + mouse.Y.ToString("R", CultureInfo.InvariantCulture);
+            if (IsHost) RelayGhost(1, body);
+            else Send(1, "S.GHOST|" + body);
+        }
+
+        /// <summary>May <paramref name="viewer"/> see <paramref name="placer"/>'s ghosts? Teammates: one settlement, co-op allies, or the same settlement in versus.</summary>
+        public static bool SeesGhostsOf(int viewer, int placer) =>
+            !Settlements.Settlements.Versus || Settlements.Settlements.SettlementOfPlayer(viewer) == Settlements.Settlements.SettlementOfPlayer(placer);
+
+        /// <summary>Host: pass a placement on to the teammates of its placer only (in versus the enemy never receives it).</summary>
+        private static void RelayGhost(int placer, string body)
+        {
+            List<int> players;
+            lock (LinksGate) players = Links.Keys.ToList();
+            foreach (int p in players)
+                if (p != placer && SeesGhostsOf(p, placer)) Send(p, "S.GHOST|" + placer + "|" + body);
+        }
+
+        private static void RaiseGhost(int player, string id, string x, string y)
+        {
+            if (!int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cmd)) return;
+            if (!float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out float fx) || !float.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out float fy)) return;
+            try { RemoteGhost?.Invoke(player, cmd, new System.Drawing.PointF(fx, fy)); }
+            catch (Exception ex) { Log.Error("Session: a teammate's ghost failed", ex); }
+        }
+
         private static ulong[] ParseIds(string s) =>
             (s ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(x => ulong.TryParse(x, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong v) ? v : 0UL)
@@ -1105,6 +1143,18 @@ namespace TABMultiplayer.Net
                     else if (!IsHost && p.Length > 3) RaisePing(ParseInt(p[3], 0), x, y);
                     break;
                 }
+                case "S.GHOST": // client -> host: S.GHOST|command|x|y; host -> all: S.GHOST|player|command|x|y (display only)
+                    if (IsHost && from > 1 && p.Length > 3)
+                    {
+                        RelayGhost(from, p[1] + "|" + p[2] + "|" + p[3]);
+                        if (SeesGhostsOf(1, from)) RaiseGhost(from, p[1], p[2], p[3]);
+                    }
+                    else if (!IsHost && p.Length > 4)
+                    {
+                        int who = ParseInt(p[1], 0);
+                        if (who >= 1 && who <= MaxPlayers && who != Lockstep.LocalPlayer) RaiseGhost(who, p[2], p[3], p[4]);
+                    }
+                    break;
                 case "S.SEL": // client -> host: S.SEL|ids; host -> all: S.SEL|player|ids
                 {
                     if (IsHost && from > 1)

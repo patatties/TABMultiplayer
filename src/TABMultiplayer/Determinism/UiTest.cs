@@ -50,8 +50,13 @@ namespace TABMultiplayer.Determinism
             GiftFrame();
             WallFrame();
             MercFrame();
+            RemoteGhostFrame();
             if (Poll.ElapsedMilliseconds < 250 || !Net.Lockstep.Active || DeterministicClock.Ticks <= 0) return;
             Poll.Restart();
+            string ghostPath = Path.Combine(ModEntry.Mod.ModPath, "remoteghosttest" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(ghostPath)) { string mode = File.ReadAllText(ghostPath).Trim(); File.Delete(ghostPath); RemoteGhostPlace(mode); }
+            string ghostCheckPath = Path.Combine(ModEntry.Mod.ModPath, "remoteghostcheck" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(ghostCheckPath)) { string expect = File.ReadAllText(ghostCheckPath).Trim(); File.Delete(ghostCheckPath); RemoteGhostCheckStart(expect); }
             string giftPath = Path.Combine(ModEntry.Mod.ModPath, "gifttest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(giftPath)) { File.Delete(giftPath); GiftStart(); }
             string wallPath = Path.Combine(ModEntry.Mod.ModPath, "walltest" + Instance.FileSuffix + ".trigger");
@@ -399,6 +404,116 @@ namespace TABMultiplayer.Determinism
             Check("wall: exactly one wall on A (no walls on top of each other)", a == 1, "walls at A " + a);
             Check("wall: the wall next to it stands", b == 1, "walls at A+1 " + b);
             Check("wall: the simulation refused the order that passed the click", BuildOverlapGuard.Refused > _wallRefusedBefore, "refused " + (BuildOverlapGuard.Refused - _wallRefusedBefore));
+        }
+
+        // ---------------- RemoteGhostTest ----------------
+        // Teammates' building ghosts (UI.PendingBuildGhosts, 2026-12-04). Two parts, on two windows:
+        //  run-tests -Actions "N:2:RemoteGhostTest"          window 2 places a building (2x2 or bigger if it can) near its
+        //                                                    Command Center, paused or not, through the normal click path;
+        //                    "N:2:RemoteGhostTest-occupied"  the same on the Command Center's own cell (the game refuses it
+        //                                                    when the order is applied: the ghost goes at that tick all the same);
+        //  run-tests -Actions "N+2:1:RemoteGhostCheck"        window 1 checks that the teammate's ghost shows now, then, once
+        //                                                    the game runs, that it goes: "-applied" (default: its order, built
+        //                                                    or refused, took it away), "-expired" (the order never came: gone
+        //                                                    10 s after unpausing) or "-none" (versus: an enemy's placement never shows).
+
+        private static int _ghostCheckStep;
+        private static string _ghostExpect;
+        private static long _ghostAppliedBefore, _ghostExpiredBefore;
+        private static readonly Stopwatch GhostUnpaused = new Stopwatch();
+
+        private static void RemoteGhostPlace(string mode)
+        {
+            var level = ZXSystem_GameLevel.get_Current();
+            int own = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            var cc = DXGame.Current.Entities.OfType<CommandCenter>()
+                .Where(e => !e.Disposed && e.Team == ZXTeamType.Player && (!Settlements.Settlements.Active || Settlements.Settlements.OwnerOf(e) == own))
+                .OrderBy(e => e.ID).FirstOrDefault();
+            if (level == null || cc == null) { Log.Error("UiTest: FAIL remote ghost test: no own Command Center"); return; }
+            CSelectable.UnSelectAll();
+            cc.get_CSelectable().Selected = true;
+            level.UpdateCommands();
+            List<Build> builds = cc.get_CCommandable()?.AvailableCommands?.OfType<Build>().Where(b => b.Entity != null).ToList() ?? new List<Build>();
+            // A building of 2x2 or more first (its picture is the point of the ghost), the smallest first; a wall otherwise.
+            List<Build> order = builds.Where(b => b.Entity.CellSize.Width >= 2).OrderBy(b => b.Entity.CellSize.Width * b.Entity.CellSize.Height).ThenBy(b => b.ID)
+                .Concat(builds.Where(b => b.Entity.CellSize.Width < 2).OrderBy(b => b.ID)).ToList();
+            if (order.Count == 0) { Log.Error("UiTest: FAIL remote ghost test: the Command Center offers no building"); return; }
+            Build build = null;
+            Point cell = Point.Empty;
+            if (mode == "occupied")
+            {
+                build = order[0];
+                cell = cc.Cell; // the Command Center stands there: the game refuses the order when it is applied
+            }
+            else
+            {
+                foreach (Build b in order)
+                {
+                    for (int r = 6; r < 40 && build == null; r++)
+                        for (int dx = -r; dx <= r && build == null; dx++)
+                        {
+                            var a = new Point(cc.Cell.X + dx, cc.Cell.Y + r);
+                            level._OCellAreaCursor.Show(b.Entity, a);
+                            if (level._OCellAreaCursor.IsValid) { build = b; cell = a; }
+                        }
+                    if (build != null) break;
+                }
+                level._OCellAreaCursor.Hide();
+                if (build == null) { Log.Error("UiTest: FAIL remote ghost test: no free place for a building"); return; }
+            }
+            level._CurrentCommand = build;
+            level._WasCurrentCommandActivated = false;
+            level._MouseCell = cell;
+            level._MouseWorldPosition = DXWorldGrid.PointFromCell_Center(cell);
+            level._CurrentTarget.Clear();
+            level._OCellAreaCursor.Show(build.Entity, cell);
+            level._CurrentTarget.set_CellArea(Rectangle.Truncate(level._OCellAreaCursor.Area));
+            level._OCellAreaCursor.Hide();
+            int before = UI.PendingBuildGhosts.CountOf(Net.Lockstep.LocalPlayer);
+            level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
+            level._CurrentCommand = null;
+            level.CancelSelectingTarget();
+            level.CenterCameraAtCell(cell, 14);
+            Log.Info("UiTest: remote ghost test: player " + Net.Lockstep.LocalPlayer + " placed " + build.Entity.GetType().Name + " (" + build.Entity.CellSize.Width + "x" + build.Entity.CellSize.Height
+                + ") at " + cell + (mode == "occupied" ? " on the Command Center (to be refused)" : "") + (DXGame.Current.Paused ? ", paused" : ", running"));
+            Check("remote ghost: our own ghost shows at the click", UI.PendingBuildGhosts.CountOf(Net.Lockstep.LocalPlayer) == before + 1, "own ghosts " + (UI.PendingBuildGhosts.CountOf(Net.Lockstep.LocalPlayer) - before));
+        }
+
+        private static void RemoteGhostCheckStart(string expect)
+        {
+            _ghostExpect = string.IsNullOrEmpty(expect) ? "applied" : expect;
+            int n = UI.PendingBuildGhosts.RemoteCount;
+            Log.Info("UiTest: remote ghost check (expect " + _ghostExpect + "): " + n + " teammate ghost(s) on screen" + (DXGame.Current?.Paused == true ? ", paused" : ", running")
+                + "; shown so far " + UI.PendingBuildGhosts.RemoteShown + ", applied " + UI.PendingBuildGhosts.RemoteApplied + ", expired " + UI.PendingBuildGhosts.RemoteExpired);
+            if (_ghostExpect == "none")
+            {
+                Check("remote ghost: an enemy's placement shows no ghost (versus)", n == 0 && UI.PendingBuildGhosts.RemoteShown == 0, "teammate ghosts " + n + ", shown " + UI.PendingBuildGhosts.RemoteShown);
+                return;
+            }
+            Check("remote ghost: the teammate's placement shows as a ghost", n >= 1, "teammate ghosts " + n);
+            _ghostAppliedBefore = UI.PendingBuildGhosts.RemoteApplied;
+            _ghostExpiredBefore = UI.PendingBuildGhosts.RemoteExpired;
+            GhostUnpaused.Reset();
+            _ghostCheckStep = 1;
+        }
+
+        private static void RemoteGhostFrame()
+        {
+            if (_ghostCheckStep == 0) return;
+            if (DXGame.Current?.Paused == true) { GhostUnpaused.Stop(); return; }
+            GhostUnpaused.Start();
+            if (UI.PendingBuildGhosts.RemoteCount > 0)
+            {
+                if (GhostUnpaused.Elapsed.TotalSeconds < 15) return;
+                _ghostCheckStep = 0;
+                Check("remote ghost: the teammate's ghost goes once the game runs", false, "still " + UI.PendingBuildGhosts.RemoteCount + " after 15 s unpaused");
+                return;
+            }
+            _ghostCheckStep = 0;
+            long applied = UI.PendingBuildGhosts.RemoteApplied - _ghostAppliedBefore, expired = UI.PendingBuildGhosts.RemoteExpired - _ghostExpiredBefore;
+            string detail = "applied " + applied + ", expired " + expired + ", after " + GhostUnpaused.Elapsed.TotalSeconds.ToString("0.0") + " s unpaused";
+            if (_ghostExpect == "expired") Check("remote ghost: a refused placement's ghost expires (" + detail + ")", expired >= 1 && applied == 0 && GhostUnpaused.Elapsed.TotalSeconds >= 9, detail);
+            else Check("remote ghost: the applied order takes over the teammate's ghost (" + detail + ")", applied >= 1 && expired == 0, detail);
         }
 
         private static void Check(string what, bool ok, string detail)
