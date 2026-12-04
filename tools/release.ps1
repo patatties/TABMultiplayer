@@ -38,12 +38,19 @@ try {
     if (Test-Path $zip) { Remove-Item $zip }
     Compress-Archive -Path $stage -DestinationPath $zip
 
+    # The one-click installer for players (src\TABMultiplayer.Setup): every release carries it, so
+    # .../releases/latest/download/TABMultiplayer-Setup.exe always works (README, Workshop page).
+    dotnet build (Join-Path $root "src\TABMultiplayer.Setup") -c Release | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Building TABMultiplayer-Setup failed" }
+    $setup = Join-Path $root "build\TABMultiplayer-Setup.exe"
+    Copy-Item (Join-Path $root "src\TABMultiplayer.Setup\bin\Release\net472\TABMultiplayer-Setup.exe") $setup -Force
+
     $id = (Get-FileHash (Join-Path $stage "TABMultiplayer.dll") -Algorithm SHA256).Hash.Substring(0, 12)
     $tag = "build-" + (Get-Date -Format "yyyyMMdd-HHmm")
     $commit = git rev-parse --short HEAD
     $text = "build $id`n`nCommit $commit." + $(if ($Notes) { "`n`n$Notes" } else { "" }) +
-        "`n`nInstall: unzip into <game>\Mods (see docs/install.md). Installed mods update themselves at game start."
-    gh release create $tag $zip --repo $Repo --target $branch --title "TAB Multiplayer build $id" --notes $text
+        "`n`nInstall: download and run TABMultiplayer-Setup.exe (installs the mod loader and the mod). By hand: see docs/install.md. Installed mods update themselves at game start."
+    gh release create $tag $zip $setup --repo $Repo --target $branch --title "TAB Multiplayer build $id" --notes $text
     if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
     # Your own game runs this build: name the release next to it (BuildInfo.Release, shown in the multiplayer screen).
     $gameMod = Join-Path $(if ($env:TAB_GAMEDIR) { $env:TAB_GAMEDIR } else { "F:\SteamLibrary\steamapps\common\They Are Billions" }) "Mods\TABMultiplayer"

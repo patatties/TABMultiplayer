@@ -51,21 +51,27 @@ through your wall breaks through it for everyone at exactly the same moment.
 
 You need *They Are Billions* from Steam. Close the game, then:
 
-1. Press the **Windows key**, type **PowerShell** and press **Enter**. A blue (or black) window opens.
-2. Copy this line, paste it into that window (right-click pastes) and press **Enter**:
+1. Download **[TABMultiplayer-Setup.exe](https://github.com/patatties/TABMultiplayer/releases/latest/download/TABMultiplayer-Setup.exe)** and run it.
+   Windows may say it does not know the program: click **More info**, then **Run anyway**.
+2. Click **Install** and wait until it says **All done!**
+3. Click **Start They Are Billions**. The main menu now has a **Multiplayer** button. That's it.
 
-   ```powershell
-   irm https://raw.githubusercontent.com/patatties/TABMultiplayer/master/install.ps1 | iex
-   ```
+Prefer Steam? Subscribe to the mod on the Steam Workshop and run Setup once: it then installs only the mod loader,
+and Steam keeps the mod up to date.
 
-3. Wait until it says **All done!**
-4. Start They Are Billions from Steam as usual. The main menu now has a **Multiplayer** button. That's it.
+Prefer PowerShell? Press the **Windows key**, type **PowerShell**, press **Enter**, paste this line (right-click
+pastes) and press **Enter**:
 
-The installer finds your game, installs the mod loader
+```powershell
+irm https://raw.githubusercontent.com/patatties/TABMultiplayer/master/install.ps1 | iex
+```
+
+Setup (or the PowerShell line) finds your game, installs the mod loader
 ([TABModLoader](https://codeberg.org/JKstring/TABModLoader), which loads mods into the game) and this mod. Your
 original game program is kept as `TheyAreBillions.original.exe`, so you can always go back.
 
-**"Windows does not allow changes"?** Right-click PowerShell and choose **Run as administrator**, then try again.
+**Game in Program Files?** Setup asks Windows for administrator rights by itself. With PowerShell: right-click
+PowerShell, choose **Run as administrator**, and try again.
 
 ### "Windows protected your PC"
 
@@ -81,10 +87,10 @@ working on signing the mod so this is no longer needed.
 
 ### Repairing, updating and removing
 
-- **Something broken?** Run the same line from step 2 again. It repairs the installation.
+- **Something broken?** Run Setup again and click **Repair / update** (or run the PowerShell line again).
 - **Updates** come by themselves at game start (you can switch that off in *Options > Multiplayer*).
-- **Steam updated or verified the game** and Multiplayer is gone? Run the line from step 2 again.
-- **Uninstall** (puts the original game back):
+- **Steam updated or verified the game** and Multiplayer is gone? Run Setup again.
+- **Uninstall** (puts the original game back): Setup > **Uninstall**, or in PowerShell:
 
   ```powershell
   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/patatties/TABMultiplayer/master/install.ps1))) -Uninstall

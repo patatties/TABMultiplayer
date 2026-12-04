@@ -53,9 +53,9 @@ namespace TABMultiplayer.Setup
         {
             var roots = new System.Collections.Generic.List<string>();
             foreach (var (hive, key) in new[] {
-                (Registry.CurrentUser, @"Software\Valve\Steam"),
-                (Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Valve\Steam"),
-                (Registry.LocalMachine, @"SOFTWARE\Valve\Steam") })
+                (Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Valve\Steam"), // InstallPath: properly cased (HKCU SteamPath is lower case)
+                (Registry.LocalMachine, @"SOFTWARE\Valve\Steam"),
+                (Registry.CurrentUser, @"Software\Valve\Steam") })
             {
                 try
                 {
@@ -111,17 +111,33 @@ namespace TABMultiplayer.Setup
 
         internal string InstalledGameVersion()
         {
-            try { return FileVersionInfo.GetVersionInfo(File.Exists(OriginalExe) ? OriginalExe : GameExe).FileVersion; }
+            // The game's own program: the exe itself, unless a loader stands in its place (then the kept original).
+            try { return FileVersionInfo.GetVersionInfo(IsLoader(GameExe) && File.Exists(OriginalExe) ? OriginalExe : GameExe).FileVersion; }
             catch { return "?"; }
         }
 
-        // The loader is in place when the game exe is a different file than the original we kept (a Steam update or
-        // "verify files" puts the original back, after which Setup simply installs the loader again).
+        // The loader is in place when the game exe is a loader (a Steam update or "verify files" puts the original back,
+        // after which Setup simply installs the loader again).
         internal bool LoaderInstalled()
         {
-            if (!File.Exists(OriginalExe) || !File.Exists(GameExe)) return false;
-            try { return Sha256(GameExe) != Sha256(OriginalExe); }
+            try { return File.Exists(GameExe) && IsLoader(GameExe); }
             catch { return false; }
+        }
+
+        // TABModLoader's exe carries its name ("...ModLoader...") in plain text; the original game program (same version
+        // info, obfuscated) does not. So a loader, also another version of it, is never kept as "the original".
+        internal static bool IsLoader(string path)
+        {
+            byte[] marker = System.Text.Encoding.ASCII.GetBytes("ModLoader");
+            byte[] data = File.ReadAllBytes(path);
+            for (int i = 0; i + marker.Length <= data.Length; i++)
+            {
+                if (data[i] != marker[0]) continue;
+                int j = 1;
+                while (j < marker.Length && data[i + j] == marker[j]) j++;
+                if (j == marker.Length) return true;
+            }
+            return false;
         }
 
         internal bool ModInstalled() => File.Exists(Path.Combine(ModDir, "TABMultiplayer.dll"));
@@ -166,13 +182,18 @@ namespace TABMultiplayer.Setup
             string version = InstalledGameVersion();
             if (version != GameVersion && askVersion != null && !askVersion(version))
                 throw new SetupException("Cancelled. Nothing was changed.");
-            // Keep the original exactly once: after a Steam update the exe is the (new) original again, so refresh the
-            // backup then; never overwrite it with a loader.
-            if (!File.Exists(OriginalExe) || Sha256(GameExe) != Sha256(OriginalExe))
+            // Keep the original: after a Steam update the exe is the (new) original again, so the backup is refreshed then.
+            // Another loader version in its place is replaced, never kept as the original.
+            if (!IsLoader(GameExe))
             {
-                File.Copy(GameExe, OriginalExe, true);
-                _log("  Kept the original game program as TheyAreBillions.original.exe.");
+                if (!File.Exists(OriginalExe) || Sha256(GameExe) != Sha256(OriginalExe))
+                {
+                    File.Copy(GameExe, OriginalExe, true);
+                    _log("  Kept the original game program as TheyAreBillions.original.exe.");
+                }
             }
+            else if (!File.Exists(OriginalExe))
+                _log("  Another mod loader version was in place and no original was kept; Steam's \"Verify integrity of game files\" restores the game if ever needed.");
             File.Copy(loaderExe, GameExe, true);
             _log("  Mod loader installed.");
         }

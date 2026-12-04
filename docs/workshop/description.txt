@@ -30,12 +30,15 @@ The host picks the mode in the lobby.
 [/list]
 
 [h2]Installing[/h2]
+Steam's Workshop for this game only loads maps, so a code mod needs one step outside Steam. Setup does that step for you:
 [olist]
-[*]This mod needs [b]TABModLoader[/b] (by JKstring), which loads mods into the game. It is not part of this item: install it first from codeberg.org/JKstring/TABModLoader (see its page for how). It replaces the game's program; Steam's "Verify integrity of game files" puts the original back.
 [*][b]Subscribe[/b] to this item.
+[*]Download and run [b]TABMultiplayer-Setup.exe[/b]: github.com/patatties/TABMultiplayer/releases/latest/download/TABMultiplayer-Setup.exe
+It finds your game and installs [b]TABModLoader[/b] (by JKstring), the mod loader this mod needs. Windows may warn that the program is unknown: choose [i]More info > Run anyway[/i].
 [*]Start the game. The mod loader installs the mod by itself. If no Multiplayer button shows, open [b]Mods[/b] in the main menu, switch [b]TAB Multiplayer[/b] on and press [b]Apply[/b].
 [*]The main menu now has a [b]Multiplayer[/b] button.
 [/olist]
+The mod loader replaces the game's program. After a Steam update of the game, run Setup again. To remove everything: Setup > Uninstall (or Steam's "Verify integrity of game files").
 Steam keeps the mod up to date. Everyone in a game needs the same version of the game and of the mod; the lobby tells you when they differ.
 
 Already installed the mod from GitHub (folder Mods\TABMultiplayer)? Then that copy keeps updating itself and is the one that loads. To switch to this Workshop item, delete the folder Mods\TABMultiplayer.
