@@ -22,7 +22,7 @@ namespace TABMultiplayer.Determinism
     {
         [ThreadStatic] private static int _frameQueue;
 
-        private static bool InSimulation =>
+        internal static bool InSimulation =>
             DXGame.IsIADeterministic && (SimRandom.InSimulation || ParallelZombies.InPhaseA || Settlements.Settlements.ApplyingOrder || _frameQueue > 0);
 
         public static bool HasCellEnergy(SysMiniMapUpdater mm, int x, int y) =>

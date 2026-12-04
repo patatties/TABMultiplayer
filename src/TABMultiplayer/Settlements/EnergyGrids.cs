@@ -120,6 +120,17 @@ namespace TABMultiplayer.Settlements
 
         public static int Current => _current;
 
+        /// <summary>
+        /// Settlement <paramref name="s"/>'s energy map (cell != 0 = powered), or null before the grids exist. Read only;
+        /// the same arrays on every PC (EnergyAreas: no building in another settlement's area).
+        /// </summary>
+        public static uint[,] LayerOf(int s)
+        {
+            Grid[] grids = _grids;
+            if (grids == null || s <= 0 || s >= grids.Length || !ReferenceEquals(SysMiniMapUpdater.Current, _owner)) return null;
+            return grids[s].Layer;
+        }
+
         private static int OwnerOf(DXEntity e) => Settlements.OwnerOf(e);
 
         private static long MakeKey(Point cell, int radius, bool canConduct, bool commandCenter)

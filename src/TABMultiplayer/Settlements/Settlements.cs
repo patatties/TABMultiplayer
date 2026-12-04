@@ -75,6 +75,7 @@ namespace TABMultiplayer.Settlements
             _loadedSidecar = null;
             Economy.Reset();
             EnergyGrids.Reset();
+            EnergyAreas.Reset();
             VersusFog.Reset();
             SwarmTargets.Reset();
             Stats.Reset();

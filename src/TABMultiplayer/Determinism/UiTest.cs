@@ -49,6 +49,7 @@ namespace TABMultiplayer.Determinism
             }
             QueueFrame();
             BuildMenuFrame();
+            EnergyAreaFrame();
             GiftFrame();
             WallFrame();
             MercFrame();
@@ -61,6 +62,8 @@ namespace TABMultiplayer.Determinism
             if (File.Exists(ghostCheckPath)) { string expect = File.ReadAllText(ghostCheckPath).Trim(); File.Delete(ghostCheckPath); RemoteGhostCheckStart(expect); }
             string buildMenuPath = Path.Combine(ModEntry.DataPath, "buildmenutest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(buildMenuPath)) { File.Delete(buildMenuPath); _buildMenuStep = 1; }
+            string energyAreaPath = Path.Combine(ModEntry.DataPath, "energyareatest" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(energyAreaPath)) { File.Delete(energyAreaPath); _energyStep = 1; }
             string giftPath = Path.Combine(ModEntry.DataPath, "gifttest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(giftPath)) { File.Delete(giftPath); GiftStart(); }
             string wallPath = Path.Combine(ModEntry.DataPath, "walltest" + Instance.FileSuffix + ".trigger");
@@ -259,6 +262,180 @@ namespace TABMultiplayer.Determinism
             Check("BuildMenu: " + build.Entity?.GetType().Name + " can be placed next to the own Command Center", valid > 0,
                 "0 of " + tried + " cells valid around " + cc.Cell + ": " + ZXEntity.MessageForCannotBuildInCurrentCell);
             if (valid > 0) Log.Info("UiTest: BuildMenu: " + valid + " of " + tried + " cells valid around the own Command Center " + cc.Cell + ", first " + first);
+        }
+
+        // ---------------- EnergyAreaTest ----------------
+        // run-tests.ps1 -Actions "N:2:EnergyAreaTest" (co-op or versus with 2 settlements, a new map): energy areas are
+        // exclusive (Settlements.EnergyAreas, user 2026-12-04). As local input with the own settlement loaded, this window
+        //  A. finds a cell near its own Command Center where the placement cursor accepts an ordinary building;
+        //  B. finds a cell inside another settlement's powered area where the cursor refuses that building with the
+        //     "another settlement's energy area" reason;
+        //  C. finds a cell outside that area where the cursor refuses an energy building (EnergyTransferRadius > 0) because
+        //     its area would overlap ("would overlap" reason);
+        //  D. checks that the cursor accepts that energy building somewhere near its own Command Center;
+        // then gives the orders A, B and C through lockstep past the cursor (as a racing or cheating client would), and
+        // ~4 s of running game later checks that the tick refused B and C (EnergyAreas counters, nothing stands there)
+        // and built A.
+
+        private static int _energyStep, _energyFrames;
+        private static long _energyInAreaBefore, _energyOverlapBefore;
+        private static Type _energyPlainType, _energyPowerType;
+        private static Point _energyA, _energyB, _energyC;
+        private static bool _energyHaveA, _energyHaveB, _energyHaveC;
+
+        private static void EnergyAreaFrame()
+        {
+            if (_energyStep == 0) return;
+            if (_energyStep == 1)
+            {
+                if (!Settlements.Economy.RunAsLocalInput(EnergyAreaStart)) return; // a tick runs next to this frame: next frame
+                return;
+            }
+            if (DXGame.Current?.Paused == true || --_energyFrames > 0) return;
+            _energyStep = 0;
+            long inArea = Settlements.EnergyAreas.RefusedInArea - _energyInAreaBefore, overlap = Settlements.EnergyAreas.RefusedOverlap - _energyOverlapBefore;
+            if (_energyHaveB)
+            {
+                Check("EnergyArea: the tick refused the building order inside another settlement's energy area", inArea >= 1, "refused in area " + inArea);
+                Check("EnergyArea: nothing stands at B " + _energyB, BuildingsAt(_energyPlainType, _energyB) == 0, BuildingsAt(_energyPlainType, _energyB) + " building(s)");
+            }
+            if (_energyHaveC)
+            {
+                Check("EnergyArea: the tick refused the energy building whose area would overlap", overlap >= 1, "refused overlap " + overlap);
+                Check("EnergyArea: nothing stands at C " + _energyC, BuildingsAt(_energyPowerType, _energyC) == 0, BuildingsAt(_energyPowerType, _energyC) + " building(s)");
+            }
+            if (_energyHaveA)
+                Check("EnergyArea: the building in the own area (A " + _energyA + ") stands", BuildingsAt(_energyPlainType, _energyA) == 1, BuildingsAt(_energyPlainType, _energyA) + " building(s)");
+        }
+
+        private static int BuildingsAt(Type type, Point cell) => type == null ? 0 : DXGame.Current.Entities.OfType<Building>()
+            .Count(b => !b.Disposed && b.GetType() == type && b.CellArea.Contains(cell));
+
+        private static void EnergyAreaStart()
+        {
+            _energyStep = 0;
+            _energyHaveA = _energyHaveB = _energyHaveC = false;
+            var level = ZXSystem_GameLevel.get_Current();
+            int own = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            if (level == null || !Settlements.Settlements.Active || own == 0)
+            {
+                Log.Error("UiTest: FAIL energy area test: needs a game with settlements (co-op or versus on a new map: AutoSessionSave=newmap:...;AutoSessionMode=coop;AutoSessionSettlements=1,2); own settlement " + own);
+                return;
+            }
+            List<CommandCenter> ccs = DXGame.Current.Entities.OfType<CommandCenter>().Where(e => !e.Disposed && e.Team == ZXTeamType.Player).OrderBy(e => e.ID).ToList();
+            CommandCenter ownCc = ccs.FirstOrDefault(e => Settlements.Settlements.OwnerOf(e) == own);
+            CommandCenter otherCc = ccs.FirstOrDefault(e => Settlements.Settlements.OwnerOf(e) > 0 && Settlements.Settlements.OwnerOf(e) != own);
+            if (ownCc == null || otherCc == null) { Log.Error("UiTest: FAIL energy area test: no own (" + ownCc?.Cell + ") or other (" + otherCc?.Cell + ") Command Center"); return; }
+            int other = Settlements.Settlements.OwnerOf(otherCc);
+            uint[,] otherLayer = Settlements.EnergyGrids.LayerOf(other);
+            if (otherLayer == null) { Log.Error("UiTest: FAIL energy area test: settlement " + other + " has no energy grid yet"); return; }
+
+            CSelectable.UnSelectAll();
+            ownCc.get_CSelectable().Selected = true;
+            level.UpdateCommands();
+            List<Build> builds = ownCc.get_CCommandable()?.AvailableCommands?.OfType<Build>()
+                .Where(b => b.Entity is Building && !(b.Entity is CommandCenter) && b.Entity.get_Params().BuildingTarget == ZXBuildingTargetType.None)
+                .OrderBy(b => b.Entity.CellSize.Width * b.Entity.CellSize.Height).ThenBy(b => b.ID).ToList() ?? new List<Build>();
+            Build plain = builds.Where(b => b.Entity.get_Params().EnergyTransferRadius <= 0).OrderBy(b => b.Entity.CellSize.Width >= 2 ? 0 : 1).FirstOrDefault();
+            Build power = builds.FirstOrDefault(b => b.Entity.get_Params().EnergyTransferRadius > 0);
+            Log.Info("UiTest: energy area test: settlement " + own + " (Command Center " + ownCc.Cell + ") next to settlement " + other + " (" + otherCc.Cell + "); ordinary building "
+                     + plain?.Entity.GetType().Name + ", energy building " + power?.Entity.GetType().Name + " (radius " + power?.Entity.get_Params().EnergyTransferRadius + "); " + Settlements.EnergyGrids.Describe());
+            if (plain == null) { Log.Error("UiTest: FAIL energy area test: the Command Center offers no ordinary building"); return; }
+            _energyPlainType = plain.EntityType;
+            _energyPowerType = power?.EntityType;
+
+            // What the placement cursor says at a cell (the game sets the entity's cell to the mouse cell before Show).
+            string reason = null;
+            Rectangle area = Rectangle.Empty;
+            bool Cursor(Build b, Point cell)
+            {
+                b.Entity.Cell = cell;
+                bool ok = ShowCursor(level, b.Entity, cell);
+                reason = ZXEntity.MessageForCannotBuildInCurrentCell;
+                area = Rectangle.Truncate(level._OCellAreaCursor.Area);
+                return ok;
+            }
+            bool Free(Rectangle r) => DXWorldGrid.EntitiesAtCellArea(r, 2048u).Count == 0;
+            int Powered(Rectangle r)
+            {
+                int k = 0, n = otherLayer.GetLength(0);
+                for (int i = r.Left; i < r.Right; i++)
+                    for (int j = r.Top; j < r.Bottom; j++)
+                        if (i >= 0 && j >= 0 && i < n && j < n && otherLayer[i, j] != 0) k++;
+                return k;
+            }
+            Point? Find(Build b, Point center, int from, int to, Func<bool, bool> accept)
+            {
+                for (int r = from; r <= to; r++)
+                    foreach (Point a in Ring(center, r))
+                        if (accept(Cursor(b, a))) return a;
+                return null;
+            }
+            var reasons = new Dictionary<string, int>();
+            void Note() { string k = reason ?? "(none)"; reasons[k] = reasons.TryGetValue(k, out int c) ? c + 1 : 1; }
+            string Reasons() => string.Join("; ", reasons.OrderByDescending(p => p.Value).Take(4).Select(p => p.Value + "x " + p.Key));
+
+            // A: an ordinary building in the own area.
+            Point? a0 = Find(plain, ownCc.Cell, 2, 25, ok => ok && Free(area));
+            Check("EnergyArea: A cursor accepts " + plain.Entity.GetType().Name + " in the own energy area", a0.HasValue, "no valid cell within 25 of " + ownCc.Cell);
+            Rectangle areaA = area;
+
+            // B: the same building inside the other settlement's powered area.
+            reasons.Clear();
+            Point? b0 = Find(plain, otherCc.Cell, 2, 20, ok =>
+            {
+                Note();
+                return !ok && reason == Settlements.EnergyAreas.MessageInArea && Powered(area) == area.Width * area.Height && Free(area);
+            });
+            Check("EnergyArea: B cursor refuses " + plain.Entity.GetType().Name + " in settlement " + other + "'s energy area, reason \"" + Settlements.EnergyAreas.MessageInArea + "\"",
+                b0.HasValue, "no such cell within 20 of " + otherCc.Cell + "; cursor reasons: " + Reasons());
+            Rectangle areaB = area;
+
+            // C and D: an energy building.
+            Point? c0 = null;
+            Rectangle areaC = Rectangle.Empty;
+            if (power == null) Log.Error("UiTest: FAIL energy area test: the Command Center offers no energy building (EnergyTransferRadius > 0)");
+            else
+            {
+                reasons.Clear();
+                c0 = Find(power, otherCc.Cell, 2, 45, ok =>
+                {
+                    Note();
+                    return !ok && reason == Settlements.EnergyAreas.MessageOverlap && Powered(area) == 0 && Free(area);
+                });
+                Check("EnergyArea: C cursor refuses " + power.Entity.GetType().Name + " outside settlement " + other + "'s area whose energy area would overlap it, reason \"" + Settlements.EnergyAreas.MessageOverlap + "\"",
+                    c0.HasValue, "no such cell within 45 of " + otherCc.Cell + "; cursor reasons: " + Reasons());
+                areaC = area;
+                Point? d0 = Find(power, ownCc.Cell, 2, 25, ok => ok);
+                Check("EnergyArea: D cursor accepts " + power.Entity.GetType().Name + " in the own energy area" + (d0.HasValue ? " (at " + d0.Value + ")" : ""), d0.HasValue,
+                    "no valid cell within 25 of " + ownCc.Cell);
+            }
+            level._OCellAreaCursor.Hide();
+
+            // The orders, past the cursor (the click handler checks the cursor; OnSelectedTargetForCurrentCommand does not).
+            void Order(Build b, Point cell, Rectangle target)
+            {
+                CSelectable.UnSelectAll();
+                ownCc.get_CSelectable().Selected = true;
+                level._CurrentCommand = b;
+                level._WasCurrentCommandActivated = false;
+                level._MouseCell = cell;
+                level._MouseWorldPosition = DXWorldGrid.PointFromCell_Center(cell);
+                level._CurrentTarget.Clear();
+                level._CurrentTarget.set_CellArea(target);
+                level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
+                level._CurrentCommand = null;
+                level.CancelSelectingTarget();
+                Log.Info("UiTest: energy area test: ordered " + b.Entity.GetType().Name + " at " + cell + " (cells " + target + ")");
+            }
+            _energyInAreaBefore = Settlements.EnergyAreas.RefusedInArea;
+            _energyOverlapBefore = Settlements.EnergyAreas.RefusedOverlap;
+            if (a0.HasValue) { _energyA = a0.Value; _energyHaveA = true; Order(plain, _energyA, areaA); }
+            if (b0.HasValue) { _energyB = b0.Value; _energyHaveB = true; Order(plain, _energyB, areaB); }
+            if (c0.HasValue) { _energyC = c0.Value; _energyHaveC = true; Order(power, _energyC, areaC); }
+            if (!_energyHaveA && !_energyHaveB && !_energyHaveC) return;
+            _energyStep = 2;
+            _energyFrames = 240; // running frames: the orders go through lockstep and the buildings enter the world
         }
 
         // ---------------- GiftTest ----------------

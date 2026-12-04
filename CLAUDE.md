@@ -51,7 +51,7 @@ Every PC must compute exactly the same simulation. Code that runs in the simulat
 .\tools\deploy.ps1                                                  # build + deploy + Smart App Control check (rebuilds if blocked)
 dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + deploy without the check
 .\tools\run-tests.ps1 -Runs 1 -Parallel 2 -Extra "AutoSession=auto;AutoSessionPlayers=2;AutoSessionSave=newmap:1,0,2;NetMode=off;ReplayInputs=;RecordTicks=900"
-.\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also UiTest, BuildMenuTest, SaveTest, ChatTest, PingTest, Close, Shot, Freeze, Kill, PauseKey
+.\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also UiTest, BuildMenuTest, EnergyAreaTest, SaveTest, ChatTest, PingTest, Close, Shot, Freeze, Kill, PauseKey
 .\tools\release.ps1
 .\tools\workshop.ps1 [-DryRun] [-Visibility private|friends|public]  # the latest release to the Steam Workshop (ask the user first)
 ```
