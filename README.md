@@ -123,11 +123,20 @@ description of what happened, or [open an issue](https://github.com/patatties/TA
 **Watching a replay:** put `PlayReplay=<folder name>` (a folder in `Mods\TABMultiplayer\replays`) or
 `PlayReplay=<zip name>` in `Mods\TABMultiplayer\TABMultiplayer.ini` and start the game. Remove the line afterwards.
 
+## License and credits
+
+MIT licensed: see [LICENSE](LICENSE). The mod is loaded by [TABModLoader](https://codeberg.org/JKstring/TABModLoader)
+(JKstring) and patches the game with [Harmony](https://github.com/pardeike/Harmony). Our physics library builds on
+[Chipmunk2D](https://chipmunk-physics.net/) and musl's math functions. We also learned from
+[TABMP](https://github.com/Tanaille/TABMultiplayer), Tanaille's independent multiplayer mod for the same game.
+Details and license texts: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 ---
 
 ## For developers
 
-**This repo contains only our own code.** Decompiled game code, game/engine DLLs and
+**This repo contains only our own code** (plus the open-source physics and math sources in `native/`, see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)). Decompiled game code, game/engine DLLs and
 savegames never go in here (see `.gitignore`). This folder is in OneDrive, so keep all
 of that in local, non-synced folders (`C:\Mods\...`).
 

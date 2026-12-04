@@ -29,6 +29,11 @@ try {
     if (Test-Path (Split-Path $stage -Parent)) { Remove-Item (Split-Path $stage -Parent) -Recurse -Force }
     New-Item -ItemType Directory -Force $stage | Out-Null
     foreach ($f in "TABMultiplayer.dll", "ModInfos.json") { Copy-Item (Join-Path $built $f) $stage }
+    # The DLL embeds our physics library (Chipmunk2D, musl): MIT requires their notices in every copy.
+    foreach ($f in "LICENSE", "THIRD-PARTY-NOTICES.md") { Copy-Item (Join-Path $root $f) $stage }
+    foreach ($f in "native\chipmunk\LICENSE.txt|LICENSE-chipmunk.txt", "native\mathf\COPYRIGHT|LICENSE-musl.txt") {
+        $src, $dst = $f -split '\|'; Copy-Item (Join-Path $root $src) (Join-Path $stage $dst)
+    }
     $zip = Join-Path $root "build\TABMultiplayer.zip"
     if (Test-Path $zip) { Remove-Item $zip }
     Compress-Archive -Path $stage -DestinationPath $zip
