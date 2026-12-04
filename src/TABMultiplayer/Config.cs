@@ -244,6 +244,8 @@ namespace TABMultiplayer
         public long TestTraceGoldTo { get; private set; }
         /// <summary>Test switch (default on): compute the economy totals at the end of every logic tick.</summary>
         public bool TestStatsOnTick { get; private set; } = true;
+        /// <summary>Diagnostics: log who draws seeded IDs while a level loads (SimRandom.LoadIdCallers).</summary>
+        public bool TestTraceLoadIds { get; private set; }
         /// <summary>Test only (AutoSession host): Expert Veterancy on.</summary>
         public bool AutoSessionVeterancy { get; private set; }
 
@@ -603,6 +605,7 @@ RestoreSaveOnStart =
                 config.TestTraceGoldFrom = GetInt(values, "TestTraceGoldFrom", 0);
                 config.TestTraceGoldTo = GetInt(values, "TestTraceGoldTo", 0);
                 config.TestStatsOnTick = GetBool(values, "TestStatsOnTick", true);
+                config.TestTraceLoadIds = GetBool(values, "TestTraceLoadIds", false);
                 config.AutoSessionVeterancy = GetBool(values, "AutoSessionVeterancy", false);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
                 config.TestPhysicsOnTickThread = GetBool(values, "TestPhysicsOnTickThread", false);

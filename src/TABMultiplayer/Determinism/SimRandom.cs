@@ -37,6 +37,8 @@ namespace TABMultiplayer.Determinism
         public static bool Enabled { get; private set; }
         public static long RandomCalls;
         public static long IdCalls;
+        /// <summary>Diagnostics (ini TestTraceLoadIds): who draws seeded IDs while a level loads, logged at the first tick.</summary>
+        public static System.Collections.Generic.Dictionary<string, int> LoadIdCallers;
         public static long SceneCalls;
         private static int _sceneScopeLogs; // diagnostics: scene draws outside the logic task (reset per load)
 
@@ -278,6 +280,32 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        // Objects that are made once per process, or taken from a pool, and are not simulated: an entity template (e.g. the
+        // cliff template, made the first time a map with cliffs loads), a template's prototype entity (made the first time
+        // the template is used), and the drawing objects of the scene (sprites, clips: DXProjectObject). They drew IDs
+        // from the simulation's generator, so a PC that loaded a game for the first time in its process drew other IDs
+        // than one that reloaded (found 2026-12-04 with TestTraceLoadIds: 2 IDs more in a fresh process), and every unit
+        // made afterwards got another ID there. Only presentation: no draws from the simulation's generators.
+        [HarmonyPatch]
+        private static class OncePerProcessScopePatch
+        {
+            private static System.Collections.Generic.IEnumerable<System.Reflection.MethodBase> TargetMethods()
+            {
+                yield return AccessTools.Constructor(typeof(DXEntityTemplate), System.Type.EmptyTypes);
+                yield return AccessTools.Constructor(typeof(DXProjectObject), System.Type.EmptyTypes);
+                yield return AccessTools.PropertyGetter(typeof(DXEntityTemplate), nameof(DXEntityTemplate.Entity));
+            }
+
+            [HarmonyPrefix]
+            private static void Prefix() => _presentationDepth++;
+
+            [HarmonyFinalizer]
+            private static void Finalizer()
+            {
+                if (_presentationDepth > 0) _presentationDepth--;
+            }
+        }
+
         // Simulation code = the logic tick (UpdatingGameLogic + holding SyncLogic), the sequential physics
         // step, or the level load (on the loading thread) - but not presentation code called from it.
         private static bool OnLogicTick =>
@@ -442,6 +470,7 @@ namespace TABMultiplayer.Determinism
                 }
                 IdCalls++;
                 Trace("id");
+                if (LoadIdCallers != null) lock (LoadIdCallers) { string c = CallerName(7); LoadIdCallers.TryGetValue(c, out int n); LoadIdCallers[c] = n + 1; }
                 ulong id;
                 do
                 {

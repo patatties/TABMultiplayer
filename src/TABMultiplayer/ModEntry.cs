@@ -60,6 +60,7 @@ namespace TABMultiplayer
                 Log.Info("Mod version: " + BuildInfo.Display());
                 Determinism.SaveRestorer.UseTestFolder = config.TestSaveFolder; // fixed for the whole process
                 if (config.TestSaveFolder) Log.Info("TestSaveFolder: saves go to " + Determinism.SaveRestorer.InstanceSavesFolder);
+                Determinism.BehaviourModel.Prepare(); // the behaviour trees and their checksum, the same in every process (before any save is read)
                 Determinism.SaveRestorer.RestoreIfConfigured(mod.ModPath, config);
                 Determinism.AutoRunner.Init(config);
                 Net.AutoSession.Configure(config);

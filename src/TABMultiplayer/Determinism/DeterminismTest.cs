@@ -64,6 +64,7 @@ namespace TABMultiplayer.Determinism
                 FastEntityUpdate.ParallelPass = _config.TestParallelEntityPass;
                 GoldTrace.From = _config.TestTraceGoldFrom; GoldTrace.To = _config.TestTraceGoldTo;
                 StatsOnTick = _config.TestStatsOnTick;
+                SimRandom.LoadIdCallers = _config.TestTraceLoadIds ? new System.Collections.Generic.Dictionary<string, int>() : null;
                 if (ParallelZombies.PerformanceMode) Log.Info("ParallelZombies: performance mode on (idle zombies far from every colony think every 2nd tick)");
                 if (sessionGame)
                 {
@@ -252,6 +253,12 @@ namespace TABMultiplayer.Determinism
         {
             try
             {
+                if (SimRandom.LoadIdCallers != null)
+                {
+                    var callers = SimRandom.LoadIdCallers;
+                    SimRandom.LoadIdCallers = null;
+                    lock (callers) foreach (var kv in callers.OrderByDescending(k => k.Value)) Log.Info("LoadIds: " + kv.Value + " x " + kv.Key);
+                }
                 SimScheduler.RunDue();
                 TABMultiplayer.Settlements.Defeat.OnTickEnd(DeterministicClock.Ticks);
                 TABMultiplayer.Settlements.Mayors.OnTickEnd(DeterministicClock.Ticks);

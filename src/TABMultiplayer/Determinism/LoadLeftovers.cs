@@ -25,6 +25,11 @@ namespace TABMultiplayer.Determinism
             try
             {
                 EnergySignature()?.Clear(); // the first energy computation after the load is a full one, on every PC
+                // The entity pool: a save restores zombies (fast serialized: only ID and position) through DXEntityPool.New,
+                // so after a reload in the same process they were recycled objects of the previous game, with whatever
+                // their pool reset leaves (pending damage, path caches, behaviour data); a fresh process makes new ones.
+                // The pool is only a speed cache: empty it, so every PC loads into new objects (2026-12-04).
+                DXVision.DXEntityPool.Clear();
             }
             catch (Exception ex) { Log.Error("LoadLeftovers: reset failed", ex); }
         }
