@@ -334,12 +334,18 @@ namespace TABMultiplayer.Determinism
             ownCc.get_CSelectable().Selected = true;
             level.UpdateCommands();
             List<Build> builds = ownCc.get_CCommandable()?.AvailableCommands?.OfType<Build>()
-                .Where(b => b.Entity is Building && !(b.Entity is CommandCenter) && b.Entity.get_Params().BuildingTarget == ZXBuildingTargetType.None)
+                .Where(b => b.Entity is Building && !(b.Entity is CommandCenter) && b.Entity.get_Params().BuildingTarget == ZXBuildingTargetType.EmptyArea
+                            && b.IsEnabledFor(ownCc)) // the game drops an order it cannot pay (or lacks colonists/requisite) before PerformBuild
                 .OrderBy(b => b.Entity.CellSize.Width * b.Entity.CellSize.Height).ThenBy(b => b.ID).ToList() ?? new List<Build>();
-            Build plain = builds.Where(b => b.Entity.get_Params().EnergyTransferRadius <= 0).OrderBy(b => b.Entity.CellSize.Width >= 2 ? 0 : 1).FirstOrDefault();
-            Build power = builds.FirstOrDefault(b => b.Entity.get_Params().EnergyTransferRadius > 0);
+            // The game charges a build order when it executes, before PerformBuild refuses it: B and C cost too, so take the
+            // cheapest buildings (2x2 or bigger first, the cursor cases need an area).
+            int Price(Build b) { ZXResourcesCost c = ZXResourcesCost.FromEntityType(b.EntityType); return c.Gold + 10 * (c.Wood + c.Stone + c.Iron + c.Oil); }
+            string Cost(Build b) => ZXResourcesCost.FromEntityType(b.EntityType).ToString().Replace("\r", "").Replace("\n", ", ");
+            Build plain = builds.Where(b => b.Entity.get_Params().EnergyTransferRadius <= 0).OrderBy(b => b.Entity.CellSize.Width >= 2 ? 0 : 1).ThenBy(Price).ThenBy(b => b.ID).FirstOrDefault();
+            Build power = builds.Where(b => b.Entity.get_Params().EnergyTransferRadius > 0).OrderBy(Price).ThenBy(b => b.ID).FirstOrDefault();
             Log.Info("UiTest: energy area test: settlement " + own + " (Command Center " + ownCc.Cell + ") next to settlement " + other + " (" + otherCc.Cell + "); ordinary building "
-                     + plain?.Entity.GetType().Name + ", energy building " + power?.Entity.GetType().Name + " (radius " + power?.Entity.get_Params().EnergyTransferRadius + "); " + Settlements.EnergyGrids.Describe());
+                     + plain?.Entity.GetType().Name + (plain == null ? "" : " (" + Cost(plain) + ")") + ", energy building " + power?.Entity.GetType().Name
+                     + (power == null ? "" : " (" + Cost(power) + ")") + " (radius " + power?.Entity.get_Params().EnergyTransferRadius + "); " + Settlements.EnergyGrids.Describe());
             if (plain == null) { Log.Error("UiTest: FAIL energy area test: the Command Center offers no ordinary building"); return; }
             _energyPlainType = plain.EntityType;
             _energyPowerType = power?.EntityType;
@@ -430,9 +436,11 @@ namespace TABMultiplayer.Determinism
             }
             _energyInAreaBefore = Settlements.EnergyAreas.RefusedInArea;
             _energyOverlapBefore = Settlements.EnergyAreas.RefusedOverlap;
-            if (a0.HasValue) { _energyA = a0.Value; _energyHaveA = true; Order(plain, _energyA, areaA); }
-            if (b0.HasValue) { _energyB = b0.Value; _energyHaveB = true; Order(plain, _energyB, areaB); }
+            // The game charges every build order when it executes, also one PerformBuild refuses, and drops an order it
+            // cannot pay before PerformBuild (then the energy rule is never asked). C first (the energy building), then B, A last.
             if (c0.HasValue) { _energyC = c0.Value; _energyHaveC = true; Order(power, _energyC, areaC); }
+            if (b0.HasValue) { _energyB = b0.Value; _energyHaveB = true; Order(plain, _energyB, areaB); }
+            if (a0.HasValue) { _energyA = a0.Value; _energyHaveA = true; Order(plain, _energyA, areaA); }
             if (!_energyHaveA && !_energyHaveB && !_energyHaveC) return;
             _energyStep = 2;
             _energyFrames = 240; // running frames: the orders go through lockstep and the buildings enter the world
