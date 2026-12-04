@@ -53,7 +53,8 @@ namespace TABMultiplayer.Net
                         if (File.Exists(from)) File.Copy(from, Path.Combine(dir, saveName + ext), true);
                     }
                 var w = new StreamWriter(Path.Combine(dir, FileName), false) { AutoFlush = true };
-                w.WriteLine("format=1");
+                // Format 2 (2026-12-04): orders run after the start-frame queue. Format 1: before it (old builds, TestOldOrderPlacement).
+                w.WriteLine("format=" + (Determinism.DeterministicClock.OldOrderPlacement ? "1" : "2"));
                 w.WriteLine("build=" + BuildInfo.Id);
                 w.WriteLine("start=" + start);
                 w.WriteLine("save=" + (saveName ?? ""));
@@ -114,6 +115,12 @@ namespace TABMultiplayer.Net
         // ================= playback =================
 
         public static bool Playing { get; private set; }
+
+        /// <summary>
+        /// The replay being played was recorded with the old frame order (format 1: orders before the start-frame queue,
+        /// see DeterministicClock.OldOrderPlacement), so it plays with that order too.
+        /// </summary>
+        public static bool OldFrameOrder { get; private set; }
 
         /// <summary>The ini asks for a replay (tests: AutoRun waits for it instead of loading its own save).</summary>
         public static bool Wanted
@@ -214,6 +221,8 @@ namespace TABMultiplayer.Net
             List<int> players = (header.TryGetValue("players", out string pl) ? pl : "1").Split(',').Select(x => int.Parse(x, CultureInfo.InvariantCulture)).ToList();
             string settlements = header.TryGetValue("settlements", out string se) ? se : "";
             if (header.TryGetValue("options", out string options)) Session.ApplyOptionsText(options); else Session.ApplyOptionsText("0,1");
+            OldFrameOrder = !header.TryGetValue("format", out string format) || format.Trim() == "1";
+            if (OldFrameOrder) Log.Info("Replay: recorded with the old frame order (format " + (format ?? "none") + "): orders run before the start-frame queue in this playback");
             if (header.TryGetValue("build", out string build) && build != BuildInfo.Id)
                 Log.Info("Replay: recorded with mod build " + build + ", this is " + BuildInfo.Id + "; it may play differently");
             if (!start.StartsWith("NEW:", StringComparison.Ordinal))

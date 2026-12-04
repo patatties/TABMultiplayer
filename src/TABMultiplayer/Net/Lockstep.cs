@@ -793,11 +793,26 @@ namespace TABMultiplayer.Net
 
         // ---------------- clock integration ----------------
 
-        /// <summary>Frame start: apply all input of boundary Ticks once it is committed.</summary>
-        public static void ApplyAtFrameStart()
+        /// <summary>Test only (ini TestStallInstance2Every, instance 2): every Nth boundary's orders wait one frame, as when its input came late.</summary>
+        public static int TestStallEvery;
+        private static long _testStalledAt = -1;
+        private static long _testStalls;
+
+        /// <summary>
+        /// Frame start: apply all input of boundary Ticks once it is committed. <paramref name="beforeOrders"/> runs right
+        /// before the first order of the boundary (not when it has none).
+        /// </summary>
+        public static void ApplyAtFrameStart(Action beforeOrders)
         {
             long k = DeterministicClock.Ticks;
             if (k <= _appliedBoundary || !ReadyFor(k)) return;
+            if (TestStallEvery > 0 && k % TestStallEvery == 0 && _testStalledAt != k)
+            {
+                // The boundary is here, but this frame runs as if it were not: queue, frame start, no orders, no tick.
+                _testStalledAt = k;
+                if (++_testStalls % 100 == 1) Log.Info("TestStallInstance2Every: boundary " + k + " waits one frame (" + _testStalls + " so far)");
+                return;
+            }
             List<(int Player, int Seq, InputCapture.InputEvent Event)> list;
             lock (Sync)
             {
@@ -806,6 +821,7 @@ namespace TABMultiplayer.Net
                 _appliedBoundary = k;
             }
             if (list == null) return;
+            beforeOrders?.Invoke();
             // Orders read DXEntity.Position (distribution over the target, path cell, look-at angle): put every dynamic
             // entity on its deterministic position first, on screen or not.
             DeterministicClock.InterpolateAllPositions(DXGame.Current);

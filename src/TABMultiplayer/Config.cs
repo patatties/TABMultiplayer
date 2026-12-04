@@ -142,6 +142,12 @@ namespace TABMultiplayer
 
         /// <summary>Test only: settlement 2's Command Center is destroyed at this tick (0 = never).</summary>
         public int TestDestroySettlement2AtTick { get; private set; }
+        /// <summary>Test only: at this tick every Command Center gets lethal damage, in ID order (a lost game; Settlements.TestLose).</summary>
+        public int TestLoseAtTick { get; private set; }
+        /// <summary>Test only: instance 2 holds back every Nth boundary's orders for one frame, as a PC whose input came late (0 = never).</summary>
+        public int TestStallInstance2Every { get; private set; }
+        /// <summary>Test only: the old frame order (orders before the start-frame queue), to show the desync it caused.</summary>
+        public bool TestOldOrderPlacement { get; private set; }
 
         /// <summary>Test only: at this tick every player unit that can be a veteran becomes one (0 = never).</summary>
         public int TestVeteransAtTick { get; private set; }
@@ -350,6 +356,8 @@ namespace TABMultiplayer
             TestLatencyMs = 0; // never in a real game
             TestLatencyUntilTick = 0;
             TestSlowFramesInstance2Ms = 0;
+            TestStallInstance2Every = 0;
+            TestOldOrderPlacement = false;
             TestBotEveryMs = 0;
             CameraWander = false;
         }
@@ -567,6 +575,9 @@ RestoreSaveOnStart =
                 config.TestSelectAnyInstance2 = GetBool(values, "TestSelectAnyInstance2", false);
                 config.TestRich = GetBool(values, "TestRich", false);
                 config.TestDestroySettlement2AtTick = GetInt(values, "TestDestroySettlement2AtTick", 0);
+                config.TestLoseAtTick = GetInt(values, "TestLoseAtTick", 0);
+                config.TestStallInstance2Every = GetInt(values, "TestStallInstance2Every", 0);
+                config.TestOldOrderPlacement = GetBool(values, "TestOldOrderPlacement", false);
                 config.TestVeteransAtTick = GetInt(values, "TestVeteransAtTick", 0);
                 config.TestMapCells = GetInt(values, "TestMapCells", 0);
                 config.TestSwarmAtTick = GetInt(values, "TestSwarmAtTick", 0);

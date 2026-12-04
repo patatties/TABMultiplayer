@@ -574,19 +574,75 @@ namespace TABMultiplayer.Determinism
             [HarmonyPrefix]
             private static void Prefix()
             {
+                if (!OldOrderPlacement) return; // the orders run after the start-frame queue (OrdersAfterStartQueuePatch)
                 if (!Active || PendingFrame) return; // next to a running tick: the orders wait for the frame after it
                 if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || DXGame.LastGameTimeIAUpdate == 0.0) return;
                 try
                 {
                     Settlements.Settlements.ProcessPending(); // between two ticks, before this boundary's orders
                     if (InputCapture.HasPendingReplay) InputCapture.RunReplay();
-                    if (Net.Lockstep.Active) Net.Lockstep.ApplyAtFrameStart();
+                    if (Net.Lockstep.Active) Net.Lockstep.ApplyAtFrameStart(null);
                 }
                 catch (Exception ex)
                 {
                     Log.Error("Replay at frame start failed", ex);
                 }
             }
+        }
+
+        /// <summary>Test switch (ini TestOldOrderPlacement): the old frame order, orders before the start-frame queue.</summary>
+        public static bool TestOldOrderPlacement;
+
+        /// <summary>The old frame order runs: the test switch, or the playback of a replay recorded with it (format 1).</summary>
+        public static bool OldOrderPlacement => TestOldOrderPlacement || (Net.Replay.Playing && Net.Replay.OldFrameOrder);
+
+        private static bool _secondDrain;
+
+        /// <summary>
+        /// The frame order (2026-12-04, desyncs after upgrades and with Chase): [start-frame queue][orders][start-frame queue
+        /// again], then the tick. Before, the orders ran in the StartFrame prefix, before the queue, but only on a PC whose
+        /// boundary was committed. A PC that waited for input ran the queue (what the last tick queued: an upgrade swapping
+        /// its building, a building finished, dead units removed, projectiles) and the frame start's economy totals in a
+        /// frame without orders, and the orders only after that, one frame later. So the orders met another state on that PC
+        /// (more or fewer resources left for "upgrade 91 walls", a dead unit still or no longer there). Now every PC runs
+        /// the queue first, whether it waited or not; then the economy totals are computed again from that state (the
+        /// orders check resources against them), then the orders; then the queue again, so what the orders queued (a
+        /// building placed) still comes before the tick, as before. A waiting PC runs the queue in the frame it waits, and
+        /// finds it empty in the frame its orders come: the same sequence.
+        /// </summary>
+        [HarmonyPatch(typeof(DXGame), "ExecutePostMethods")]
+        private static class OrdersAfterStartQueuePatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(DXGame __instance, DXPostMethodManager manager)
+            {
+                if (_secondDrain || OldOrderPlacement || manager == null || !ReferenceEquals(manager, __instance.PostMethods_OnStartFrame)) return;
+                if (!Active || PendingFrame) return; // next to a running tick: the orders wait for the frame after it
+                if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || DXGame.LastGameTimeIAUpdate == 0.0) return;
+                try
+                {
+                    Settlements.Settlements.ProcessPending(); // between two ticks, after the queue, before this boundary's orders
+                    if (InputCapture.HasPendingReplay) InputCapture.RunReplay();
+                    if (Net.Lockstep.Active) Net.Lockstep.ApplyAtFrameStart(BeforeOrders);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Orders at frame start failed", ex);
+                }
+                _secondDrain = true;
+                try { ExecutePostMethods(__instance, manager, "OnStartFrame"); } // what the orders queued, before the tick
+                finally { _secondDrain = false; }
+            }
+        }
+
+        /// <summary>Right before a boundary's orders run: the economy totals from the state the orders meet (they check resources against them).</summary>
+        private static void BeforeOrders()
+        {
+            try
+            {
+                if (ZX.ZXLevelState.get_EnableUpdateResourceStats()) ZX.ZXLevelState.get_Current()?.UpdateResourcesStats();
+            }
+            catch (Exception ex) { Log.Error("Economy totals before the orders failed", ex); }
         }
 
 

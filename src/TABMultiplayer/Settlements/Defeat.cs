@@ -62,6 +62,7 @@ namespace TABMultiplayer.Settlements
         {
             if (Settlements.Active && tick == 300) OwnCounts.LogCheck();
             ResourceBoost.OnTickEnd(tick);
+            TestLose.OnTickEnd(tick);
             if (Settlements.Active && tick == 2) LogArmies();
             int pickAt = Determinism.DeterminismTest.CurrentConfig?.TestPickupAtTick ?? 0;
             if (Settlements.Active && pickAt > 0 && tick == pickAt) TestPickup();

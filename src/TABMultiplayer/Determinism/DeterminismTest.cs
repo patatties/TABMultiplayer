@@ -121,6 +121,10 @@ namespace TABMultiplayer.Determinism
                 GateStructureFix.Reset();
                 DeterministicClock.TestSlowFramesMs = Instance.Id == 2 ? _config.TestSlowFramesInstance2Ms : 0;
                 if (DeterministicClock.TestSlowFramesMs > 0) Log.Info("TestSlowFramesInstance2Ms: every frame sleeps " + DeterministicClock.TestSlowFramesMs + " ms");
+                DeterministicClock.TestOldOrderPlacement = _config.TestOldOrderPlacement;
+                if (DeterministicClock.TestOldOrderPlacement) Log.Info("TestOldOrderPlacement: orders run before the start-frame queue (the old frame order)");
+                Net.Lockstep.TestStallEvery = Instance.Id == 2 ? _config.TestStallInstance2Every : 0;
+                if (Net.Lockstep.TestStallEvery > 0) Log.Info("TestStallInstance2Every: every " + Net.Lockstep.TestStallEvery + "th boundary's orders wait one frame here");
                 if (_config.TestLatencyMs > 0) Log.Info("TestLatencyMs: every lockstep message waits " + _config.TestLatencyMs + " ms");
                 string netMode = _config.NetMode;
                 if (netMode == "auto") netMode = Instance.Id == 1 ? "host" : "client";
