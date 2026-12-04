@@ -33,7 +33,7 @@ The host picks the mode in the lobby.
 [olist]
 [*]This mod needs [b]TABModLoader[/b] (by JKstring), which loads mods into the game. It is not part of this item: install it first from codeberg.org/JKstring/TABModLoader (see its page for how). It replaces the game's program; Steam's "Verify integrity of game files" puts the original back.
 [*][b]Subscribe[/b] to this item.
-[*]Start the game. The mod loader installs the mod by itself. The first time, open [b]Mods[/b] in the main menu, switch [b]TAB Multiplayer[/b] on and press [b]Apply[/b].
+[*]Start the game. The mod loader installs the mod by itself. If no Multiplayer button shows, open [b]Mods[/b] in the main menu, switch [b]TAB Multiplayer[/b] on and press [b]Apply[/b].
 [*]The main menu now has a [b]Multiplayer[/b] button.
 [/olist]
 Steam keeps the mod up to date. Everyone in a game needs the same version of the game and of the mod; the lobby tells you when they differ.
