@@ -91,6 +91,7 @@ namespace TABMultiplayer.Settlements
                 Log.Info("Test: the simulation schedules a won game at tick " + tick + " (as the final swarm's end does)");
                 DXHelper_Task.ExecuteWithDelay(2000, () => ZXSystem_GameLevel.get_Current().EndGame(won: true));
             }
+            TestSpawn.OnTickEnd(tick);
             int xpAt = Determinism.DeterminismTest.CurrentConfig?.TestExperienceAtTick ?? 0;
             if (xpAt > 0 && tick == xpAt)
             {
@@ -101,7 +102,8 @@ namespace TABMultiplayer.Settlements
                 {
                     int v = u.get_Params()?.ExperienceNeededToVeteran ?? 0;
                     int fixedRank = Determinism.DeterminismTest.CurrentConfig?.TestExperienceRank ?? 0;
-                    u.AddExperience((v > 0 ? v : 600) * factor[fixedRank > 0 ? Math.Min(fixedRank, 5) - 1 : n % factor.Length] - u.Experience);
+                    // Big units (no threshold of their own) use the Soldier's 80 (user, 2026-12-04).
+                    u.AddExperience((v > 0 ? v : 80) * factor[fixedRank > 0 ? Math.Min(fixedRank, 5) - 1 : n % factor.Length] - u.Experience);
                     n++;
                 }
                 Log.Info("Test: " + n + " army unit(s) got experience for ranks 1-5 at tick " + tick);
