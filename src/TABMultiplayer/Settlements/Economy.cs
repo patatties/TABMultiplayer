@@ -93,6 +93,7 @@ namespace TABMultiplayer.Settlements
                 _fromSidecar = null;
                 _researchFromSidecar = null;
                 _mayorsFromSidecar = null;
+                _ownCc = null; _ownCcSettlement = 0; _uiCc = default;
             }
         }
 
@@ -194,6 +195,7 @@ namespace TABMultiplayer.Settlements
                 _ui = true;
             }
             Ensure(own);
+            _uiCc = UseOwnCommandCenter(own);
         }
 
         private static void EnterSim()
@@ -205,7 +207,70 @@ namespace TABMultiplayer.Settlements
                 _ui = false;
                 back = _simLoaded;
             }
+            BackToSimCommandCenter(_uiCc);
+            _uiCc = default;
             Ensure(back);
+        }
+
+        // ---------------- the game's one "current" Command Center ----------------
+
+        /// <summary>
+        /// The game knows one Command Center of "the" player (ZXSystem_GameLevel._CurrentCommandCenter: the first one at
+        /// level start, so on a new map either settlement's). The command panel shows the build categories only when the
+        /// selection IS that Command Center, the Command Center button and hotkey select it, and the placement check measures
+        /// from it. So for the player of the other settlement the build menu fell apart (the categories vanished on mouse
+        /// over; user 2026-12-02 for the host, 2026-12-04 for player 2: "after opening and cancelling the mayor it worked
+        /// again"). In the UI phases (drawing, local input, the HUD updates) it is the local player's own Command Center;
+        /// the simulation (zombies, colonists, energy) keeps the game's, the same on every PC. Never next to a running tick.
+        /// </summary>
+        private struct CcSwap { public CommandCenter Sim, Own; public bool Done; }
+        private static CcSwap _uiCc;
+        private static readonly AccessTools.FieldRef<ZXSystem_GameLevel, CommandCenter> LevelCc =
+            AccessTools.FieldRefAccess<ZXSystem_GameLevel, CommandCenter>("_CurrentCommandCenter");
+        private static CommandCenter _ownCc;
+        private static int _ownCcSettlement;
+
+        private static CcSwap UseOwnCommandCenter(int own)
+        {
+            if (Determinism.DeterministicClock.LogicOverlapping) return default;
+            try
+            {
+                ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
+                if (level == null) return default;
+                CommandCenter mine = OwnCommandCenter(own);
+                CommandCenter sim = LevelCc(level);
+                if (mine == null || sim == null || ReferenceEquals(mine, sim)) return default;
+                LevelCc(level) = mine;
+                return new CcSwap { Sim = sim, Own = mine, Done = true };
+            }
+            catch (Exception ex) { Log.Error("Economy: own Command Center for the UI failed", ex); return default; }
+        }
+
+        private static void BackToSimCommandCenter(CcSwap swap)
+        {
+            if (!swap.Done) return;
+            try
+            {
+                ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
+                // Only if it is still ours: the game may have set a new one meanwhile (a level load); that one stays.
+                if (level != null && ReferenceEquals(LevelCc(level), swap.Own)) LevelCc(level) = swap.Sim;
+            }
+            catch (Exception ex) { Log.Error("Economy: the game's Command Center back failed", ex); }
+        }
+
+        /// <summary>The settlement's own standing Command Center (the lowest ID: its first one), cached while it stands.</summary>
+        private static CommandCenter OwnCommandCenter(int own)
+        {
+            CommandCenter c = _ownCc;
+            if (c != null && !c.Disposed && _ownCcSettlement == own && Settlements.OwnerOf(c) == own) return c;
+            c = null;
+            HashSet<DXEntity> ccs = DXGame.Current?.EntitiesOfTypeSet<CommandCenter>();
+            if (ccs != null)
+                foreach (DXEntity e in ccs)
+                    if (e is CommandCenter cc && !cc.Disposed && Settlements.OwnerOf(cc) == own && (c == null || cc.ID < c.ID)) c = cc;
+            _ownCc = c;
+            _ownCcSettlement = own;
+            return c;
         }
 
         /// <summary>The settlement's current values (the live object when it is loaded there).</summary>
@@ -496,20 +561,23 @@ namespace TABMultiplayer.Settlements
                     .Select(n => (MethodBase)AccessTools.Method(typeof(ZXSystem_GameLevel), n)).Where(m => m != null);
 
             [HarmonyPrefix]
-            private static void Prefix(out int __state)
+            private static void Prefix(out (int economy, CcSwap cc) __state)
             {
-                __state = 0;
+                __state = default;
                 if (!Ready || _ui) return;
                 int own = Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
                 if (own == 0) return;
-                lock (Gate) __state = _loaded;
+                int loaded;
+                lock (Gate) loaded = _loaded;
                 Ensure(own);
+                __state = (loaded, UseOwnCommandCenter(own));
             }
 
             [HarmonyFinalizer]
-            private static void Finalizer(int __state)
+            private static void Finalizer((int economy, CcSwap cc) __state)
             {
-                if (__state > 0) Ensure(__state);
+                BackToSimCommandCenter(__state.cc);
+                if (__state.economy > 0) Ensure(__state.economy);
             }
         }
 

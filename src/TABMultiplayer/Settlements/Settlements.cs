@@ -495,6 +495,12 @@ namespace TABMultiplayer.Settlements
                 ZXEntity v = ViewOnly;
                 if (v == null) return;
                 if (!Active || v.Disposed || v.get_CSelectable()?.Selected != true) { ViewOnly = null; return; }
+                // Our own after all: the level start selects the game's first Command Center before the owners are known, so
+                // a player's own Command Center was marked view only and stayed so while selected: every refresh of the
+                // command panel (a hover over it, too) emptied the build menu until something else was selected (user,
+                // 2026-12-04: "after opening and cancelling the mayor it worked again"; 2026-12-02 for the host).
+                int own = SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+                if (own > 0 && OwnerOf(v) == own && !Defeat.HasFallen(own)) { ViewOnly = null; return; }
                 try { __instance._CommandsControl?.Clear(); }
                 catch (Exception ex) { Log.Error("Settlements: hiding the orders of a view-only selection failed", ex); }
             }

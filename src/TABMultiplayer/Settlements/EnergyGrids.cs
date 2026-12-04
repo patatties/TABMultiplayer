@@ -155,10 +155,19 @@ namespace TABMultiplayer.Settlements
 
         private static void Recompute(SysMiniMapUpdater mm, bool force)
         {
-            // Reachability (the game's own, from the level's Command Center), as the game does it.
-            var reachSeeds = new List<Point>(1);
+            // Reachability: a building may only be placed on cells you can walk to from "the" Command Center (ZXEntity's
+            // placement check, SysMiniMapUpdater.IsCellReachableFromCommandCenter). The game seeds it with its one current
+            // Command Center, the first settlement's: a settlement behind cliffs or ice could not build at all (user,
+            // 2026-12-04: player 2 could not place buildings at his Command Center, Frozen Highlands). Every player's
+            // Command Center seeds it (RebuildReachability sorts the cells: the same map on every PC); each settlement's
+            // own energy grid still limits where it can build.
+            var reachSeeds = new List<Point>(4);
             CommandCenter levelCc = ZXSystem_GameLevel.get_Current()?.CurrentCommandCenter;
             if (levelCc != null) reachSeeds.Add(levelCc.Cell);
+            HashSet<DXEntity> ccs = DXGame.Current.EntitiesOfTypeSet<CommandCenter>();
+            if (ccs != null)
+                foreach (DXEntity e in ccs)
+                    if (e is CommandCenter cc && !cc.Disposed && cc.Team == ZXTeamType.Player && !reachSeeds.Contains(cc.Cell)) reachSeeds.Add(cc.Cell);
             mm.RebuildReachability(reachSeeds);
 
             int count = Settlements.Count;

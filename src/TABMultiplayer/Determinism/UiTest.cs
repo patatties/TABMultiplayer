@@ -10,6 +10,7 @@ using ZX;
 using ZX.Commands;
 using ZX.Components;
 using ZX.Entities;
+using ZX.GUI;
 
 namespace TABMultiplayer.Determinism
 {
@@ -47,6 +48,7 @@ namespace TABMultiplayer.Determinism
                     "current command " + level?._CurrentCommand?.GetType().Name);
             }
             QueueFrame();
+            BuildMenuFrame();
             GiftFrame();
             WallFrame();
             MercFrame();
@@ -57,6 +59,8 @@ namespace TABMultiplayer.Determinism
             if (File.Exists(ghostPath)) { string mode = File.ReadAllText(ghostPath).Trim(); File.Delete(ghostPath); RemoteGhostPlace(mode); }
             string ghostCheckPath = Path.Combine(ModEntry.DataPath, "remoteghostcheck" + Instance.FileSuffix + ".trigger");
             if (File.Exists(ghostCheckPath)) { string expect = File.ReadAllText(ghostCheckPath).Trim(); File.Delete(ghostCheckPath); RemoteGhostCheckStart(expect); }
+            string buildMenuPath = Path.Combine(ModEntry.DataPath, "buildmenutest" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(buildMenuPath)) { File.Delete(buildMenuPath); _buildMenuStep = 1; }
             string giftPath = Path.Combine(ModEntry.DataPath, "gifttest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(giftPath)) { File.Delete(giftPath); GiftStart(); }
             string wallPath = Path.Combine(ModEntry.DataPath, "walltest" + Instance.FileSuffix + ".trigger");
@@ -150,6 +154,111 @@ namespace TABMultiplayer.Determinism
             Check("queue icon click cancels one order through lockstep", QueueLength(_queueBuilding) == _queueBefore - 1,
                 "queue " + _queueBefore + " -> " + QueueLength(_queueBuilding));
             _queueStep = 0;
+        }
+
+        // ---------------- BuildMenuTest ----------------
+        // run-tests.ps1 -Actions "N:2:BuildMenuTest" (a settlement game): the build menu of the window's own settlement, the
+        // way a player uses it (user, 2026-12-04: player 2's build tiles vanished on mouse over, and player 2 could not
+        // place buildings at his Command Center). Selects through the game's Command Center button, opens the first build
+        // category with its click handler, then for ~3 s hovers the build tiles every frame and counts frames in which a
+        // tile lost its picture or the category closed; last, looks for a cell next to the own Command Center where the
+        // game's placement cursor accepts the first building. All as local input (own settlement loaded).
+
+        private static int _buildMenuStep, _buildMenuFrames, _buildMenuBad, _buildMenuHovered;
+        private static string _buildMenuBadDetail;
+
+        private static ZXControlCommand[] Buttons(ZXSystem_GameLevel level)
+        {
+            var list = new List<ZXControlCommand>();
+            for (int x = 0; x < 5; x++) for (int y = 0; y < 3; y++) list.Add(level._CommandsControl[x, y]);
+            return list.ToArray();
+        }
+
+        private static void BuildMenuFrame()
+        {
+            if (_buildMenuStep == 0) return;
+            var level = ZXSystem_GameLevel.get_Current();
+            if (level == null) { _buildMenuStep = 0; return; }
+            int own = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            bool ran = Settlements.Economy.RunAsLocalInput(() =>
+            {
+                if (_buildMenuStep == 1)
+                {
+                    CSelectable.UnSelectAll();
+                    level.SelectCommandCenter(); // the game's own Command Center button and hotkey
+                    level.UpdateCommands();
+                    ZXEntity sel = CSelectable.get_CurrentEntitySelected();
+                    Check("BuildMenu: the Command Center button selects the own Command Center (settlement " + own + ")",
+                        sel is CommandCenter && Settlements.Settlements.OwnerOf(sel) == own,
+                        "selected " + sel?.GetType().Name + " of settlement " + (sel == null ? 0 : Settlements.Settlements.OwnerOf(sel)));
+                    ZXControlCommand category = Buttons(level).FirstOrDefault(b => b.Visible && b.Tag is ZXCommandCategory);
+                    Check("BuildMenu: build categories shown", category != null,
+                        "visible buttons: " + string.Join(", ", Buttons(level).Where(b => b.Visible).Select(b => b.Tag?.GetType().Name ?? b.Text))
+                        + "; level CC " + level._CurrentCommandCenter?.ID + " selected " + sel?.ID + " IsCommandCenterSelected " + level.get_IsCommandCenterSelected()
+                        + " view-only " + Settlements.Settlements.ViewOnly?.ID + " category " + level._SelectedCommandCategory + " being built " + (sel as CommandCenter)?.IsBeingBuilt
+                        + " commands " + (sel?.get_CCommandable()?.AvailableCommands?.Count ?? -1)
+                        + " visible-for " + (sel?.get_CCommandable()?.AvailableCommands?.Count(c => c.IsVisibleFor(sel)) ?? -1)
+                        + " all selected " + CSelectable.AllSelected.Count + " panel visible " + level._CommandsControl.ScnObject.Visible);
+                    if (category == null) { BuildMenuPlacement(level, own); _buildMenuStep = 0; return; }
+                    level._CommandsManager_OnOptionActivated(category); // a click on the category
+                    var builds = Buttons(level).Where(b => b.Visible && b.Tag is Build).ToList();
+                    Check("BuildMenu: category " + category.Tag + " shows buildings", builds.Count > 0, "none visible");
+                    if (builds.Count == 0) { _buildMenuStep = 0; return; }
+                    _buildMenuFrames = 0; _buildMenuBad = 0; _buildMenuHovered = 0; _buildMenuBadDetail = null;
+                    _buildMenuStep = 2;
+                    return;
+                }
+                // Step 2: every frame the mouse enters and leaves each build tile, as moving over the menu does.
+                var tiles = Buttons(level).Where(b => b.Visible && b.Tag is Build).ToList();
+                foreach (ZXControlCommand t in tiles)
+                {
+                    level._CommandsControl.ScnObject_MouseEnter(t.ScnObject);
+                    _buildMenuHovered++;
+                    if (t._OImage == null || !t._OImage.Visible || t._OImage.Image == null)
+                    {
+                        _buildMenuBad++;
+                        _buildMenuBadDetail = _buildMenuBadDetail ?? ("frame " + _buildMenuFrames + ": " + ((Build)t.Tag).Entity?.GetType().Name + " lost its picture, selected "
+                                                + CSelectable.get_CurrentEntitySelected()?.GetType().Name);
+                    }
+                    level._CommandsControl.ScnObject_MouseLeave(t.ScnObject);
+                }
+                if (tiles.Count == 0)
+                {
+                    _buildMenuBad++;
+                    _buildMenuBadDetail = _buildMenuBadDetail ?? ("frame " + _buildMenuFrames + ": no build tiles left (category " + level._SelectedCommandCategory + ", selected "
+                                            + CSelectable.get_CurrentEntitySelected()?.GetType().Name + ")");
+                }
+                if (++_buildMenuFrames < 90) return;
+                Check("BuildMenu: build tiles stay while hovered (" + _buildMenuFrames + " frames, " + _buildMenuHovered + " hovers)", _buildMenuBad == 0,
+                    _buildMenuBad + " bad: " + _buildMenuBadDetail);
+                BuildMenuPlacement(level, own);
+                _buildMenuStep = 0;
+            });
+            if (!ran) return; // a tick runs next to this frame: next frame
+        }
+
+        private static void BuildMenuPlacement(ZXSystem_GameLevel level, int own)
+        {
+            CommandCenter cc = DXGame.Current.Entities.OfType<CommandCenter>().Where(e => !e.Disposed && Settlements.Settlements.OwnerOf(e) == own).OrderBy(e => e.ID).FirstOrDefault();
+            Build build = Buttons(level).Select(b => b.Tag).OfType<Build>().FirstOrDefault()
+                          ?? cc?.get_CCommandable()?.AvailableCommands?.OfType<Build>().FirstOrDefault(b => b.Entity is Building);
+            if (cc == null || build == null) { Check("BuildMenu: placement next to the own Command Center", false, "no Command Center or no building"); return; }
+            int valid = 0, tried = 0;
+            Point first = Point.Empty;
+            for (int r = 4; r < 14; r++)
+                for (int dx = -r; dx <= r; dx++)
+                    for (int dy = -r; dy <= r; dy++)
+                    {
+                        if (Math.Abs(dx) != r && Math.Abs(dy) != r) continue;
+                        var cell = new Point(cc.Cell.X + dx, cc.Cell.Y + dy);
+                        tried++;
+                        level._OCellAreaCursor.Show(build.Entity, cell);
+                        if (level._OCellAreaCursor.IsValid) { if (valid == 0) first = cell; valid++; }
+                    }
+            level._OCellAreaCursor.Hide();
+            Check("BuildMenu: " + build.Entity?.GetType().Name + " can be placed next to the own Command Center", valid > 0,
+                "0 of " + tried + " cells valid around " + cc.Cell + ": " + ZXEntity.MessageForCannotBuildInCurrentCell);
+            if (valid > 0) Log.Info("UiTest: BuildMenu: " + valid + " of " + tried + " cells valid around the own Command Center " + cc.Cell + ", first " + first);
         }
 
         // ---------------- GiftTest ----------------
