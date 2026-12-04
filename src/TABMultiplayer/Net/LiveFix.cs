@@ -27,7 +27,10 @@ namespace TABMultiplayer.Net
     ///     state of those entities, its economy numbers and its random generators, and sends them (LFD). The client waits at
     ///     B until they are there (Lockstep.ReadyFor), applies them at the same point, and reports (LFA).
     ///  5. Both compare the next state hash after B (tick V, the next multiple of 30). Equal: verified (LFV), no reload.
-    ///     Still different, or a problem, or 20 s without an end: the host gives up (LFX) and reloads everyone, as before.
+    ///     Still different: once per episode a second correction starts from the mismatch at V (2026-12-04: entities whose
+    ///     rows matched at T can differ in hidden state, such as an idle zombie's look-around, and show up only at V; their
+    ///     rows differ now): "LIVE FIX RETRY", steps 1-5 again. Still different after that, or a problem, or 20 s without
+    ///     an end: the host gives up (LFX) and reloads everyone, as before.
     /// The host alone decides (its ini LiveDesyncFix); a client always takes part. The desync stays visible: the DESYNC log
     /// line, the runs\desync-... files and the on-screen message are written as before.
     /// Threads: messages arrive on network threads, the hash compare on the logic or a network thread (inside Lockstep's
@@ -48,7 +51,10 @@ namespace TABMultiplayer.Net
         private const int MaxFixesInWindow = 3;
         private const int HashInterval = 30;
 
-        public enum Verdict { NotHandled, NewEpisode, Ongoing }
+        private const int MaxAttempts = 2;         // a correction whose verification fails is retried once, then the reload
+
+        /// <summary>Retry: the verification of a correction failed and a second correction starts (host), or may (client).</summary>
+        public enum Verdict { NotHandled, NewEpisode, Ongoing, Retry }
 
         /// <summary>One entity's part of a state hash.</summary>
         public struct Row
@@ -94,6 +100,8 @@ namespace TABMultiplayer.Net
         {
             public int Player;
             public long T;
+            public long FirstT;            // the desync that started the first attempt (T of attempt 1)
+            public int Attempt = 1;        // 2: the retry after a failed verification
             public Stage Stage;
             public Row[] Mine;
             public Header MyHeader;
@@ -138,6 +146,7 @@ namespace TABMultiplayer.Net
                 _gaveUp = false;
                 _cT = -1; _cRows = null; CAge.Reset();
                 _cB = -1; _cData = null; _cWaiting = false; _cVerify = -1; _cGaveUp = false;
+                _cAppliedFixes = 0;
             }
         }
 
@@ -183,7 +192,7 @@ namespace TABMultiplayer.Net
             }
             if (done == null) return;
             string text = "Lockstep: LIVE FIX VERIFIED with player " + done.Player + ": the state hash is equal again at tick " + tick
-                          + " (desync at tick " + done.T + ", " + done.Ids.Count + " entities corrected at boundary " + done.B
+                          + " (desync at tick " + done.T + (done.Attempt > 1 ? ", retry " + (done.Attempt - 1) + " of the desync at tick " + done.FirstT : "") + ", " + done.Ids.Count + " entities corrected at boundary " + done.B
                           + (done.Notes.Length > 0 ? "; " + done.Notes : "") + (done.AppliedText.Length > 0 ? "; client: " + done.AppliedText : "")
                           + "); no reload, " + _fixes + " live correction(s) this game";
             Log.Info(text);
@@ -199,6 +208,7 @@ namespace TABMultiplayer.Net
             Episode fresh = null;
             string failWhy = null;
             Episode failEp = null;
+            bool retry = false;
             lock (Gate)
             {
                 if (_gaveUp) return Verdict.Ongoing; // the reload is on its way
@@ -206,8 +216,25 @@ namespace TABMultiplayer.Net
                 {
                     if (ep.Stage == Stage.Verifying && ep.Verify >= 0 && tick >= ep.Verify)
                     {
-                        failEp = ep;
-                        failWhy = "the state hash still differs at tick " + tick + " after the correction at boundary " + ep.B;
+                        // The verification failed. Entities whose hash rows matched at T can still differ in hidden state
+                        // (an idle zombie's look-around) and show up only now: one more correction from this mismatch (its
+                        // rows now include them), at most MaxAttempts per desync episode; then the full reload.
+                        failWhy = "the state hash still differs at tick " + tick + " after the correction at boundary " + ep.B
+                                  + (ep.Attempt > 1 ? " (retry " + (ep.Attempt - 1) + " of the desync at tick " + ep.FirstT + ")" : "");
+                        if (ep.Attempt < MaxAttempts && Lockstep.TryGetLiveRows(tick, out Row[] rows2, out Header header2))
+                        {
+                            fresh = new Episode { Player = player, T = tick, FirstT = ep.FirstT, Attempt = ep.Attempt + 1, Stage = Stage.WaitBuckets, Mine = rows2, MyHeader = header2 };
+                            Episodes[player] = fresh;
+                            if (EarlyBuckets.TryGetValue((player, tick), out early)) EarlyBuckets.Remove((player, tick));
+                            retry = true;
+                            Log.Info("Lockstep: LIVE FIX RETRY " + (fresh.Attempt - 1) + " of " + (MaxAttempts - 1) + " with player " + player + ": " + failWhy
+                                     + "; a second live correction starts from the mismatch at tick " + tick + " (" + rows2.Length + " entities here), the full reload if it fails too");
+                        }
+                        else
+                        {
+                            failEp = ep;
+                            if (ep.Attempt < MaxAttempts) failWhy += "; no retry: the hash rows of tick " + tick + " are no longer kept";
+                        }
                     }
                     else return Verdict.Ongoing;
                 }
@@ -226,7 +253,7 @@ namespace TABMultiplayer.Net
                         Log.Info("LiveFix: the hash rows of tick " + tick + " are no longer kept: the full reload instead");
                         return Verdict.NotHandled;
                     }
-                    fresh = new Episode { Player = player, T = tick, Stage = Stage.WaitBuckets, Mine = mine, MyHeader = header };
+                    fresh = new Episode { Player = player, T = tick, FirstT = tick, Stage = Stage.WaitBuckets, Mine = mine, MyHeader = header };
                     Episodes[player] = fresh;
                     if (EarlyBuckets.TryGetValue((player, tick), out early)) EarlyBuckets.Remove((player, tick));
                     Log.Info("Lockstep: LIVE FIX: desync with player " + player + " at tick " + tick + "; waiting for their hash rows ("
@@ -239,24 +266,32 @@ namespace TABMultiplayer.Net
                 return Verdict.Ongoing;
             }
             if (early != null) { string data = early; ThreadPool.QueueUserWorkItem(_ => Guard(() => OnBuckets(player, tick, data))); }
-            return Verdict.NewEpisode;
+            return retry ? Verdict.Retry : Verdict.NewEpisode;
         }
 
+        /// <summary>
+        /// Client: send our hash rows to the host. The client does not know the host's LiveDesyncFix: the host answers with a
+        /// correction (LFAT), or reloads the game. After a correction whose verification failed here, the rows of the new
+        /// mismatch go out again at once (the host retries once, or gives up with LFX): Verdict.Retry.
+        /// </summary>
         private static Verdict ClientMismatch(long tick)
         {
             Row[] rows;
             Header header;
+            bool verifyFailed;
             lock (Gate)
             {
                 if (_cGaveUp) return Verdict.Ongoing; // the host reloads the game
-                if (_cT >= 0 && CAge.Elapsed.TotalSeconds < 60) return Verdict.Ongoing;
+                verifyFailed = _cVerify >= 0 && tick >= _cVerify;
+                if (!verifyFailed && _cT >= 0 && CAge.Elapsed.TotalSeconds < 60) return Verdict.Ongoing;
                 if (!Lockstep.TryGetLiveRows(tick, out rows, out header)) return Verdict.NotHandled;
                 _cT = tick;
                 _cRows = rows;
                 _cVerify = -1;
                 CAge.Restart();
             }
-            Log.Info("Lockstep: LIVE FIX: desync with the host at tick " + tick + "; sending our hash rows in groups (" + rows.Length + " entities)");
+            Log.Info("Lockstep: LIVE FIX: desync with the host at tick " + tick + (verifyFailed ? " (the correction did not hold here)" : "")
+                     + "; sending our hash rows to the host in groups (" + rows.Length + " entities); the host corrects live or reloads the game");
             ThreadPool.QueueUserWorkItem(_ => Guard(() =>
             {
                 ulong[] sums = BucketSums(rows);
@@ -269,7 +304,7 @@ namespace TABMultiplayer.Net
                 });
                 Lockstep.SendToPlayer(1, "LFB|" + tick.ToString(CultureInfo.InvariantCulture) + "|" + b64);
             }));
-            return Verdict.NewEpisode;
+            return verifyFailed ? Verdict.Retry : Verdict.NewEpisode;
         }
 
         // ================= messages (network threads) =================
@@ -628,6 +663,31 @@ namespace TABMultiplayer.Net
             else Log.Error("Lockstep: LIVE FIX could not apply everything at boundary " + k + ": " + (error ?? string.Join("; ", res.Problems)) + " - " + summary);
             string report = (ok ? summary : (error ?? string.Join("; ", res.Problems.Take(5)))).Replace('|', '/').Replace('\n', ' ');
             Lockstep.SendToPlayer(1, "LFA|" + k.ToString(CultureInfo.InvariantCulture) + "|" + (ok ? "ok" : "fail") + "|" + report);
+            if (ok) TestDisturbAfterFix(k);
+        }
+
+        private static int _cAppliedFixes; // client: live corrections applied this game (test switch)
+
+        /// <summary>
+        /// Test only (ini TestLiveFixDisturb=N, instance 2 as a client): after each of its first N applied corrections the
+        /// window disturbs its state again, as hidden state the correction did not take would: the 5 zombies with the highest
+        /// IDs turn 18 degrees (their look-around target too, so it stays). N=1: the verification fails once and the retry
+        /// must hold; N=2: the retry fails too and the full reload follows. Main thread, between two ticks, on purpose.
+        /// </summary>
+        private static void TestDisturbAfterFix(long k)
+        {
+            int n = DeterminismTest.CurrentConfig?.TestLiveFixDisturb ?? 0;
+            if (n <= 0 || Instance.Id != 2) return;
+            if (++_cAppliedFixes > n) return;
+            int turned = 0;
+            foreach (var z in DXGame.Current.Entities.OfType<ZX.Entities.Zombie>().Where(z => !z.Disposed).OrderByDescending(z => z.ID).Take(5))
+            {
+                z.Angle = (z.Angle + 18f) % 360f;
+                ZX.Components.CMovable m = z.get_CMovable();
+                if (m != null) m._TargetAngle = (m._TargetAngle + 18f) % 360f;
+                turned++;
+            }
+            Log.Info("Test: TestLiveFixDisturb: instance 2 disturbs its state again after live correction " + _cAppliedFixes + " of " + n + " (boundary " + k + ", " + turned + " zombies turned 18 degrees)");
         }
 
         // ================= giving up =================
@@ -654,7 +714,8 @@ namespace TABMultiplayer.Net
                 release = !released && ep.Stage == Stage.Scheduled && ep.B >= 0; // the client waits at B for data that will not come
                 ep.Stage = Stage.Verifying; // HostAtBoundary must not take it any more
             }
-            Log.Error("Lockstep: LIVE FIX FAILED with player " + ep.Player + " (desync at tick " + ep.T + "): " + why + "; the full reload follows");
+            Log.Error("Lockstep: LIVE FIX FAILED with player " + ep.Player + " (desync at tick " + ep.T
+                      + (ep.Attempt > 1 ? ", attempt " + ep.Attempt + " of " + MaxAttempts + ", first desync at tick " + ep.FirstT : "") + "): " + why + "; the full reload follows");
             if (release) Lockstep.SendToPlayer(ep.Player, "LFD|" + ep.B.ToString(CultureInfo.InvariantCulture) + "|-");
             Lockstep.SendToPlayer(ep.Player, "LFX|" + ep.T.ToString(CultureInfo.InvariantCulture) + "|" + why.Replace('|', '/'));
             string text = why;
