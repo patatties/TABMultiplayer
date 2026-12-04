@@ -90,6 +90,7 @@ namespace TABMultiplayer.Net
         /// <summary>ini AdaptiveDelay (default on).</summary>
         public static bool AdaptiveDelay = true;
         public static int Desyncs;
+        private static bool _desyncShown; // the desync message (and the host's automatic reload) of this game ran
         private static int _replayIgnored;
         public static long StalledFrames;
 
@@ -238,7 +239,7 @@ namespace TABMultiplayer.Net
             {
                 Peers.Clear(); Inputs.Clear(); ClosedBy.Clear(); LocalHashes.Clear(); RemoteHashes.Clear();
                 _appliedBoundary = -1; _closedUpTo = StartDelay - 1; _committedUpTo = StartDelay - 1;
-                _localSeq = 0; Desyncs = 0; StalledFrames = 0;
+                _localSeq = 0; Desyncs = 0; StalledFrames = 0; _desyncShown = false;
                 lock (Details) { Details.Clear(); _detailFiles = 0; }
                 _activePlayers = new List<int>();
                 ReportedLag.Clear();
@@ -246,6 +247,7 @@ namespace TABMultiplayer.Net
             Stall.Reset();
             _allJoined = false;
             PauseVote.Reset();
+            LiveFix.Reset();
             Active = true;
             if (IsHost && _expectedPlayers == 1) MarkAllJoined();
             _pingTimer = new Timer(_ => PingAndWatch(), null, PingIntervalMs, PingIntervalMs);
@@ -517,6 +519,7 @@ namespace TABMultiplayer.Net
                     }
                 }
                 if (_allJoined) AdaptDelay();
+                LiveFix.Watch();
                 if (IsHost && _allJoined)
                 {
                     // Everyone sees everyone's connection: LAG|player:rtt:behind,...
@@ -671,6 +674,9 @@ namespace TABMultiplayer.Net
                         lock (Sync) if (b > _committedUpTo) _committedUpTo = b;
                         break;
                     }
+                    case "LFB": case "LFQ": case "LFR": case "LFAT": case "LFD": case "LFA": case "LFX": case "LFV":
+                        LiveFix.OnMessage(from.Player, p); // live desync correction (LiveFix)
+                        break;
                     case "HASH": // HASH|tick|hash
                     {
                         long tick = long.Parse(p[1], CultureInfo.InvariantCulture);
@@ -820,6 +826,8 @@ namespace TABMultiplayer.Net
                 Inputs.Remove(k);
                 _appliedBoundary = k;
             }
+            // Live desync correction: the host takes, a client applies the state for this boundary (between two ticks, before its orders).
+            LiveFix.AtBoundary(k);
             if (list == null) return;
             beforeOrders?.Invoke();
             // Orders read DXEntity.Position (distribution over the target, path cell, look-at angle): put every dynamic
@@ -854,6 +862,7 @@ namespace TABMultiplayer.Net
             if (!_allJoined) return false;
             if (PeerGone) return true; // alone now: only local input
             if (boundary < StartDelay) return true; // initial boundaries are empty for everyone
+            if (LiveFix.ClientWaits(boundary)) return false; // the host's correction for this boundary has not arrived yet
             lock (Sync) return boundary <= _committedUpTo;
         }
 
@@ -972,16 +981,27 @@ namespace TABMultiplayer.Net
             {
                 Desyncs++;
                 LogShipper.OnDesync();
-                if (Desyncs <= 3) { long t = tick; ThreadPool.QueueUserWorkItem(_ => WriteDetail(t)); }
-                if (Desyncs <= 5)
-                    Log.Error("Lockstep: DESYNC at tick " + tick + " with player " + player + " (local " + a.ToString("x16") + ", player " + player + " " + b.ToString("x16") + ")");
-                if (Desyncs == 1) { long t = tick; int who = player; Session.Post(() => Session.ShowDesync(t, who)); } // loud: on screen too
-
+                // Live desync correction (2026-12-04): the host corrects the differing state while the game runs; the full
+                // reload stays the fallback. The desync stays loud either way: the log line, the files, the message.
+                LiveFix.Verdict live = LiveFix.OnMismatch(tick, player);
+                if (Desyncs <= 3 || live == LiveFix.Verdict.NewEpisode) { long t = tick; ThreadPool.QueueUserWorkItem(_ => WriteDetail(t)); }
+                if (Desyncs <= 5 || live == LiveFix.Verdict.NewEpisode)
+                    Log.Error("Lockstep: DESYNC at tick " + tick + " with player " + player + " (local " + a.ToString("x16") + ", player " + player + " " + b.ToString("x16") + ")"
+                              + (live == LiveFix.Verdict.NewEpisode ? "; live correction starts" : live == LiveFix.Verdict.Ongoing ? "; live correction running" : ""));
+                long t2 = tick; int who = player;
+                if (live == LiveFix.Verdict.NewEpisode) Session.Post(() => Session.ShowLiveFix(t2, who)); // loud: on screen too
+                else if (live == LiveFix.Verdict.NotHandled && !_desyncShown)
+                {
+                    _desyncShown = true;
+                    Session.Post(() => Session.ShowDesync(t2, who)); // loud: on screen too (the host's automatic reload starts there)
+                }
             }
-            else if (tick % (HashInterval * 10) == 0)
+            else
             {
-                Log.Info("Lockstep: in sync with player " + player + " at tick " + tick
-                         + (Settlements.Settlements.Active ? " (owners " + Settlements.Settlements.Summary() + ")" : ""));
+                LiveFix.OnMatch(tick, player);
+                if (tick % (HashInterval * 10) == 0)
+                    Log.Info("Lockstep: in sync with player " + player + " at tick " + tick
+                             + (Settlements.Settlements.Active ? " (owners " + Settlements.Settlements.Summary() + ")" : ""));
             }
         }
 
@@ -1001,9 +1021,19 @@ namespace TABMultiplayer.Net
             foreach (int v in Settlements.Economy.HashValues()) sum = Mix(sum, (uint)v); // phase C: every settlement's stock
             foreach (int fallen in Settlements.Defeat.FallenList) sum = Mix(sum, 0xFA11u + (uint)fallen);
             if (detail != null)
+            {
                 detail.Header = "draws ids=" + SimRandom.IdCalls + " random=" + SimRandom.RandomCalls + " scene=" + SimRandom.SceneCalls
                                 + " behaviour=" + SimRandom.BehaviourCalls + (colony == null ? "" : " | wood=" + colony.Wood + " stone=" + colony.Stone
                                 + " iron=" + colony.Iron + " oil=" + colony.Oil + " gold=" + colony.Gold + " colonists=" + colony._Colonists);
+                // For the live correction: what the hash took besides the entities, as values.
+                detail.Live = new LiveFix.Header
+                {
+                    Draws = new[] { SimRandom.IdCalls, SimRandom.RandomCalls, SimRandom.SceneCalls, SimRandom.BehaviourCalls },
+                    Econ = Settlements.Economy.LiveFixCapture(),
+                    EconRest = Settlements.Economy.LiveFixRestHash(),
+                    Fallen = Settlements.Defeat.FallenList.Aggregate(17UL, (acc, s) => acc * 31 + (ulong)s),
+                };
+            }
             // Speed (2026-12-02): every entity's part on all cores (a sum, so the order does not matter), and the
             // desync-file rows as raw values: on a 512 map at nightmare the text of ~60,000 rows every 30 ticks was a
             // spike of tens of milliseconds, and it is only read after a desync.
@@ -1042,16 +1072,22 @@ namespace TABMultiplayer.Net
                 }
                 int owner = Settlements.Settlements.OwnerOf(e);
                 if (owner != 0) h = Mix(h, (uint)owner);
-                if (rows != null)
-                    rows[i] = new HashRow
-                    {
-                        Id = e.ID, Name = name, P = p, Angle = angle, Life = lifeValue, HasCommandable = commandable != null,
-                        Command = command?.GetType().Name, Queue = queued, Owner = owner,
-                    };
                 ulong z = h;
                 z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL;
                 z = (z ^ (z >> 27)) * 0x94d049bb133111ebUL;
                 parts[i] = z ^ (z >> 31);
+                if (rows != null)
+                {
+                    // Live correction: what it cannot correct (type, command, order queue, settlement) in one number.
+                    ulong sig = 14695981039346656037UL;
+                    foreach (char c in name) { sig ^= c; sig *= 1099511628211UL; }
+                    sig = Mix(Mix(Mix(Mix(sig, commandable != null ? 1u : 0u), (uint)(command?.ID ?? -1)), (uint)queued), (uint)owner);
+                    rows[i] = new HashRow
+                    {
+                        Id = e.ID, Name = name, P = p, Angle = angle, Life = lifeValue, HasCommandable = commandable != null,
+                        Command = command?.GetType().Name, Queue = queued, Owner = owner, Part = parts[i], Sig = (uint)(sig ^ (sig >> 32)),
+                    };
+                }
             };
             if (Determinism.ParallelZombies.Enabled && n >= 4096) Determinism.ParallelZombies.For(n, part);
             else for (int i = 0; i < n; i++) part(i);
@@ -1091,6 +1127,8 @@ namespace TABMultiplayer.Net
             public string Command;
             public int Queue;
             public int Owner;
+            public ulong Part; // this entity's part of the hash (live correction: which entities differ)
+            public uint Sig;   // type, command, queue and settlement only (live correction: can it be corrected)
 
             public string Text() =>
                 Id + " " + Name + " pos " + P.X.ToString("R", CultureInfo.InvariantCulture) + "," + P.Y.ToString("R", CultureInfo.InvariantCulture)
@@ -1104,6 +1142,7 @@ namespace TABMultiplayer.Net
         private sealed class HashDetail
         {
             public string Header;
+            public LiveFix.Header Live;
             public HashRow[] Rows;
             public int Count;
 
@@ -1142,13 +1181,57 @@ namespace TABMultiplayer.Net
             }
         }
 
+        // ---------------- live desync correction (LiveFix) ----------------
+
+        /// <summary>A copy of the hash rows of <paramref name="tick"/> (entity ID order) and the hash's other values, while still kept.</summary>
+        internal static bool TryGetLiveRows(long tick, out LiveFix.Row[] rows, out LiveFix.Header header)
+        {
+            rows = null;
+            header = null;
+            lock (Details)
+            {
+                if (!Details.TryGetValue(tick, out HashDetail d) || d.Rows == null || d.Live == null) return false;
+                var list = new List<LiveFix.Row>(d.Count);
+                for (int i = 0; i < d.Count; i++)
+                    if (d.Rows[i].Name != null) list.Add(new LiveFix.Row { Id = d.Rows[i].Id, Part = d.Rows[i].Part, Sig = d.Rows[i].Sig });
+                list.Sort((x, y) => x.Id.CompareTo(y.Id));
+                rows = list.ToArray();
+                header = d.Live;
+                return true;
+            }
+        }
+
+        /// <summary>A message to one player's link (the host to a client, a client to the host). Any thread.</summary>
+        internal static void SendToPlayer(int player, string message)
+        {
+            Peer peer;
+            lock (Sync) Peers.TryGetValue(player, out peer);
+            SendTo(peer, message);
+        }
+
+        /// <summary>
+        /// Host: pick the first boundary not committed yet for a live correction of <paramref name="player"/> and tell them
+        /// (LFAT) before that boundary's COMMIT can go out (same lock, same ordered link): the client then waits at that
+        /// boundary for the host's state. -1 when the player is gone.
+        /// </summary>
+        internal static long ScheduleLiveFix(int player, long hashTick)
+        {
+            lock (Sync)
+            {
+                if (!Peers.TryGetValue(player, out Peer peer) || peer.Gone) return -1;
+                long b = Math.Max(_closedUpTo, _committedUpTo) + 1;
+                SendTo(peer, "LFAT|" + b.ToString(CultureInfo.InvariantCulture) + "|" + hashTick.ToString(CultureInfo.InvariantCulture));
+                return b;
+            }
+        }
+
         /// <summary>On a desync: the hash parts of that tick into runs/desync-tick-pN.txt (compare the files of two players).</summary>
         private static void WriteDetail(long tick)
         {
             try
             {
                 HashDetail d;
-                lock (Details) { if (!Details.TryGetValue(tick, out d) || _detailFiles >= 3) return; _detailFiles++; }
+                lock (Details) { if (!Details.TryGetValue(tick, out d) || _detailFiles >= 8) return; _detailFiles++; }
                 string dir = System.IO.Path.Combine(ModEntry.DataPath, "runs");
                 System.IO.Directory.CreateDirectory(dir);
                 string file = System.IO.Path.Combine(dir, "desync-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-tick" + tick + "-p" + LocalPlayer + ".txt");

@@ -45,6 +45,17 @@ namespace TABMultiplayer.Determinism
 
         public static bool IsAsleep(DXEntity e) => SleeperSet.Count > 0 && SleeperSet.Contains(e);
 
+        /// <summary>Live desync correction: how many steps this zombie has been resting (0 = not counted).</summary>
+        internal static int RestOf(DXEntity e) => e != null && Resting.TryGetValue(e, out int n) ? n : 0;
+
+        /// <summary>Live desync correction (main thread, between ticks): set the rest count to the host's (lookups only, order-free).</summary>
+        internal static void SetRest(DXEntity e, int n)
+        {
+            if (e == null) return;
+            if (n <= 0) Resting.Remove(e);
+            else Resting[e] = n;
+        }
+
         /// <summary>
         /// Part of "Far zombies" since 2026-12-03 (user's choice; ini TestFarZombiesNoBody, default on): far zombies have no body at all,
         /// also while they walk (30 ticks after they became far); they get it back when they are no longer far. A walking

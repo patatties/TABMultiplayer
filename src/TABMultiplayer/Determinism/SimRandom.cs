@@ -83,6 +83,63 @@ namespace TABMultiplayer.Determinism
 
         public static string TakeStateLog() => StateLog.ToString();
 
+        /// <summary>
+        /// Live desync correction (Net.LiveFix): the four seeded generators (their Mersenne Twister state) and the draw
+        /// counters, so the host can hand its exact random state to a client. Main thread, between two ticks only.
+        /// </summary>
+        internal static void WriteState(System.IO.BinaryWriter w)
+        {
+            DXRandom[] gens = { _random, _ids, _scene, _behaviour };
+            w.Write(gens.Length);
+            foreach (DXRandom r in gens)
+            {
+                bool has = r != null;
+                w.Write(has);
+                if (!has) continue;
+                w.Write(Mti(r));
+                uint[] mt = r.Mt;
+                w.Write(mt.Length);
+                foreach (uint v in mt) w.Write(v);
+            }
+            w.Write(RandomCalls); w.Write(IdCalls); w.Write(SceneCalls); w.Write(BehaviourCalls);
+        }
+
+        /// <summary>Applies <see cref="WriteState"/>; returns what differed ("" = nothing).</summary>
+        internal static string ReadState(System.IO.BinaryReader r)
+        {
+            DXRandom[] gens = { _random, _ids, _scene, _behaviour };
+            string[] names = { "random", "ids", "scene", "behaviour" };
+            var changed = new List<string>();
+            int n = r.ReadInt32();
+            for (int i = 0; i < n; i++)
+            {
+                if (!r.ReadBoolean()) continue;
+                int mti = r.ReadInt32();
+                int len = r.ReadInt32();
+                var mt = new uint[len];
+                for (int k = 0; k < len; k++) mt[k] = r.ReadUInt32();
+                DXRandom g = i < gens.Length ? gens[i] : null;
+                if (g == null) continue;
+                if (Mti(g) != mti || !g.Mt.SequenceEqual(mt))
+                {
+                    Mti(g) = mti;
+                    Array.Copy(mt, g.Mt, Math.Min(mt.Length, g.Mt.Length));
+                    changed.Add(names[i]);
+                }
+            }
+            long rc = r.ReadInt64(), ic = r.ReadInt64(), sc = r.ReadInt64(), bc = r.ReadInt64();
+            if (rc != RandomCalls || ic != IdCalls || sc != SceneCalls || bc != BehaviourCalls)
+            {
+                changed.Add("draw counters " + RandomCalls + "/" + IdCalls + "/" + SceneCalls + "/" + BehaviourCalls
+                            + " -> " + rc + "/" + ic + "/" + sc + "/" + bc);
+                Interlocked.Exchange(ref RandomCalls, rc);
+                Interlocked.Exchange(ref IdCalls, ic);
+                Interlocked.Exchange(ref SceneCalls, sc);
+                Interlocked.Exchange(ref BehaviourCalls, bc);
+            }
+            return string.Join(", ", changed);
+        }
+
         // DXBehaviour<BData>._GlobalRandom is [ThreadStatic]: every thread gets its own generator, freshly seeded
         // on first use. The logic tick runs as a new Task each frame on whatever pool thread is free, so the
         // behaviour sequence silently restarted or continued depending on the thread. One shared generator,

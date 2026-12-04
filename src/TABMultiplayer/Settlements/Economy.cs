@@ -291,6 +291,134 @@ namespace TABMultiplayer.Settlements
             return v is int i ? i : v is float fl ? (int)fl : 0;
         }
 
+        // ---------------- live desync correction (Net.LiveFix) ----------------
+
+        private static FieldInfo[] _numberFields;
+
+        /// <summary>The economy fields that are plain numbers (int, float, bool), in FieldNames order: the same on every PC.</summary>
+        private static FieldInfo[] NumberFields()
+        {
+            if (_numberFields != null) return _numberFields;
+            var list = new List<FieldInfo>();
+            foreach (string name in FieldNames)
+            {
+                FieldInfo f = AccessTools.Field(typeof(ZXLevelState), name);
+                if (f == null || f.IsStatic) continue;
+                if (f.FieldType == typeof(int) || f.FieldType == typeof(float) || f.FieldType == typeof(bool)) list.Add(f);
+            }
+            return _numberFields = list.ToArray();
+        }
+
+        private static int Bits(FieldInfo f, object o)
+        {
+            object v = f.GetValue(o);
+            if (v is int i) return i;
+            if (v is float fl) return BitConverter.ToInt32(BitConverter.GetBytes(fl), 0);
+            return v is bool b && b ? 1 : 0;
+        }
+
+        private static object FromBits(FieldInfo f, int bits)
+        {
+            if (f.FieldType == typeof(int)) return bits;
+            if (f.FieldType == typeof(float)) return BitConverter.ToSingle(BitConverter.GetBytes(bits), 0);
+            return bits != 0;
+        }
+
+        /// <summary>
+        /// Every settlement's plain economy numbers (resources, totals, production, reserved, market), or the one colony's when
+        /// there are no settlements: [settlements, fields, values...]. Logic thread at a tick's end, or between ticks.
+        /// </summary>
+        public static int[] LiveFixCapture()
+        {
+            FieldInfo[] fs = NumberFields();
+            var v = new List<int>();
+            if (Ready)
+            {
+                int n = _stores.Length - 1;
+                v.Add(n); v.Add(fs.Length);
+                for (int s = 1; s <= n; s++)
+                {
+                    ZXLevelState st = Current(s);
+                    foreach (FieldInfo f in fs) v.Add(Bits(f, st));
+                }
+            }
+            else
+            {
+                ZXLevelState live = ZXLevelState.get_Current();
+                if (live == null) return new[] { 0, fs.Length };
+                v.Add(1); v.Add(fs.Length);
+                foreach (FieldInfo f in fs) v.Add(Bits(f, live));
+            }
+            return v.ToArray();
+        }
+
+        /// <summary>
+        /// Sets the values of <see cref="LiveFixCapture"/> (main thread, between two ticks, not in a UI phase). Returns what
+        /// changed, or null when the layout differs (another number of settlements): that cannot be corrected.
+        /// </summary>
+        public static string LiveFixApply(int[] v, out int changed)
+        {
+            changed = 0;
+            FieldInfo[] fs = NumberFields();
+            if (v.Length < 2 || v[1] != fs.Length) return null;
+            int n = v[0];
+            var names = new List<string>();
+            if (Ready)
+            {
+                lock (Gate)
+                {
+                    if (_ui || n != _stores.Length - 1 || v.Length != 2 + n * fs.Length) return null;
+                    for (int s = 1; s <= n; s++)
+                    {
+                        ZXLevelState st = Current(s);
+                        for (int i = 0; i < fs.Length; i++)
+                        {
+                            int want = v[2 + (s - 1) * fs.Length + i];
+                            if (Bits(fs[i], st) == want) continue;
+                            object value = FromBits(fs[i], want);
+                            fs[i].SetValue(st, value);
+                            if (s == _loaded) fs[i].SetValue(_live, value);
+                            changed++;
+                            if (names.Count < 12) names.Add("s" + s + " " + fs[i].Name + "=" + value);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                ZXLevelState live = ZXLevelState.get_Current();
+                if (live == null || n != 1 || v.Length != 2 + fs.Length) return n == 0 ? "" : null;
+                for (int i = 0; i < fs.Length; i++)
+                {
+                    if (Bits(fs[i], live) == v[2 + i]) continue;
+                    object value = FromBits(fs[i], v[2 + i]);
+                    fs[i].SetValue(live, value);
+                    changed++;
+                    if (names.Count < 12) names.Add(fs[i].Name + "=" + value);
+                }
+            }
+            return string.Join(", ", names);
+        }
+
+        /// <summary>The economy state the live correction cannot copy (mayors, research and other "only once" commands), as one hash.</summary>
+        public static ulong LiveFixRestHash()
+        {
+            ulong h = 14695981039346656037UL;
+            if (!Ready) return h;
+            for (int s = 1; s < _stores.Length; s++)
+            {
+                ZXLevelState st = Current(s);
+                int[] vals = { MayorParams.ModsCount(s), st._MayorStates?.Count ?? 0, st._ChoosingMayor ? 1 : 0 };
+                foreach (int x in vals) { h ^= (uint)x; h *= 1099511628211UL; }
+                Dictionary<int, int> book = st._OnlyOneExecutedCommandsFinished;
+                int sum = 0, count = 0;
+                if (book != null) lock (typeof(ZXLevelState)) { count = book.Count; foreach (var kv in book) sum += kv.Key * 31 + kv.Value; }
+                h ^= (uint)count; h *= 1099511628211UL;
+                h ^= (uint)sum; h *= 1099511628211UL;
+            }
+            return h;
+        }
+
         /// <summary>Stored resources of every settlement, for the state hash (logic thread, end of a tick).</summary>
         public static IEnumerable<int> HashValues()
         {
