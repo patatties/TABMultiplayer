@@ -42,6 +42,7 @@ namespace TABMultiplayer.Determinism
             {
                 if (!p.Key.IntersectsWith(area)) continue;
                 Refused++;
+                BuildRefund.MarkRefused(); // the order paid already: refunded when its Execute ends
                 Log.Info("BuildOverlapGuard: refused a " + type.Name + " at " + area + ": a building placed in the same tick stands there ("
                          + p.Value.GetType().Name + " at " + p.Key + ")");
                 try { ZX.Systems.SysSoundSystem.Current.PlayInvalidSound(); } catch { }

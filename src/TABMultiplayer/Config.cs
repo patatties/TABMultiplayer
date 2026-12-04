@@ -246,6 +246,11 @@ namespace TABMultiplayer
         /// idle-zombie angle desync of new co-op maps, made on purpose: the live correction must fix it without a reload).
         /// </summary>
         public int TestDesyncAngles { get; private set; }
+        /// <summary>
+        /// Test only: instance 2 (a client) disturbs its state again after each of its first N live corrections (Net.LiveFix):
+        /// 1 = the verification fails once and the retry must hold, 2 = the retry fails too and the full reload follows.
+        /// </summary>
+        public int TestLiveFixDisturb { get; private set; }
         /// <summary>Test only: at this tick the simulation schedules a won game 2 s later, as the end of the final swarm does (EndGameDeferral).</summary>
         public int TestWinAtTick { get; private set; }
         /// <summary>Test only: a replay folder whose recorded orders every window sends as its own player (Determinism.ReplayFeed).</summary>
@@ -631,6 +636,7 @@ RestoreSaveOnStart =
                 config.TestDesyncAtTick = GetInt(values, "TestDesyncAtTick", 0);
                 config.TestDesyncZombies = GetBool(values, "TestDesyncZombies", false);
                 config.TestDesyncAngles = GetInt(values, "TestDesyncAngles", 0);
+                config.TestLiveFixDisturb = GetInt(values, "TestLiveFixDisturb", 0);
                 config.TestWinAtTick = GetInt(values, "TestWinAtTick", 0);
                 if (values.TryGetValue("TestFeedReplay", out var feed)) config.TestFeedReplay = feed.Trim();
                 if (values.TryGetValue("SteamLobby", out var sl)) config.SteamLobby = sl.Trim().ToLowerInvariant();

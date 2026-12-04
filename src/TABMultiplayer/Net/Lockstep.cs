@@ -973,6 +973,29 @@ namespace TABMultiplayer.Net
             Broadcast("HASH|" + tick.ToString(CultureInfo.InvariantCulture) + "|" + h.ToString("x16"));
         }
 
+        /// <summary>
+        /// The end of the DESYNC log line: what happens now. Only the host knows its LiveDesyncFix: a client sends its rows
+        /// and waits for the host's answer (a live correction or the reload).
+        /// </summary>
+        private static string DesyncWhatNext(LiveFix.Verdict live)
+        {
+            if (IsHost)
+                switch (live)
+                {
+                    case LiveFix.Verdict.NewEpisode: return "; live correction starts";
+                    case LiveFix.Verdict.Retry: return "; the live correction did not hold: LIVE FIX RETRY (once)";
+                    case LiveFix.Verdict.Ongoing: return "; live correction running (or given up: the reload follows)";
+                    default: return LiveFix.Enabled ? "; the full reload follows" : "; live correction off (LiveDesyncFix=false): the full reload follows";
+                }
+            switch (live)
+            {
+                case LiveFix.Verdict.NewEpisode: return "; our hash rows go to the host, waiting for the host (a live correction, or a reload)";
+                case LiveFix.Verdict.Retry: return "; the live correction did not hold here, waiting for the host (one more live correction, or a reload)";
+                case LiveFix.Verdict.Ongoing: return "; waiting for the host";
+                default: return "; waiting for the host (a reload)";
+            }
+        }
+
         private static void CompareHash(long tick, int player)
         {
             if (!LocalHashes.TryGetValue(tick, out ulong a) || !RemoteHashes.TryGetValue((tick, player), out ulong b)) return;
@@ -984,12 +1007,14 @@ namespace TABMultiplayer.Net
                 // Live desync correction (2026-12-04): the host corrects the differing state while the game runs; the full
                 // reload stays the fallback. The desync stays loud either way: the log line, the files, the message.
                 LiveFix.Verdict live = LiveFix.OnMismatch(tick, player);
-                if (Desyncs <= 3 || live == LiveFix.Verdict.NewEpisode) { long t = tick; ThreadPool.QueueUserWorkItem(_ => WriteDetail(t)); }
-                if (Desyncs <= 5 || live == LiveFix.Verdict.NewEpisode)
+                bool started = live == LiveFix.Verdict.NewEpisode || live == LiveFix.Verdict.Retry;
+                if (Desyncs <= 3 || started) { long t = tick; ThreadPool.QueueUserWorkItem(_ => WriteDetail(t)); }
+                if (Desyncs <= 5 || started)
                     Log.Error("Lockstep: DESYNC at tick " + tick + " with player " + player + " (local " + a.ToString("x16") + ", player " + player + " " + b.ToString("x16") + ")"
-                              + (live == LiveFix.Verdict.NewEpisode ? "; live correction starts" : live == LiveFix.Verdict.Ongoing ? "; live correction running" : ""));
+                              + DesyncWhatNext(live));
                 long t2 = tick; int who = player;
                 if (live == LiveFix.Verdict.NewEpisode) Session.Post(() => Session.ShowLiveFix(t2, who)); // loud: on screen too
+                else if (live == LiveFix.Verdict.Retry && IsHost) Session.Post(() => Session.LiveFixNote(who, false, "the live correction did not hold; trying once more"));
                 else if (live == LiveFix.Verdict.NotHandled && !_desyncShown)
                 {
                     _desyncShown = true;

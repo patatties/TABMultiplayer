@@ -415,7 +415,7 @@ for ($i = 1; $i -le $Runs; $i++) {
                 $logPos[$log.Name] = $fs.Position
                 $reader.Close()
                 foreach ($line in ($newText -split "`r?`n")) {
-                    if ($line -match "\[ERROR\]|DESYNC|LIVE FIX|RESYNC") { Write-Note ("{0}: {1}" -f $log.Name, $line.Substring(0, [Math]::Min(300, $line.Length))) }
+                    if ($line -match "\[ERROR\]|DESYNC|LIVE FIX|RESYNC|Build refund") { Write-Note ("{0}: {1}" -f $log.Name, $line.Substring(0, [Math]::Min(300, $line.Length))) }
                 }
             } catch { }
         }

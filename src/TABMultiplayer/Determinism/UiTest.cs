@@ -282,6 +282,8 @@ namespace TABMultiplayer.Determinism
         private static Type _energyPlainType, _energyPowerType;
         private static Point _energyA, _energyB, _energyC;
         private static bool _energyHaveA, _energyHaveB, _energyHaveC;
+        private static int _energyRecordsBefore;
+        private static int[] _energyStockBefore;
 
         private static void EnergyAreaFrame()
         {
@@ -306,6 +308,45 @@ namespace TABMultiplayer.Determinism
             }
             if (_energyHaveA)
                 Check("EnergyArea: the building in the own area (A " + _energyA + ") stands", BuildingsAt(_energyPlainType, _energyA) == 1, BuildingsAt(_energyPlainType, _energyA) + " building(s)");
+            EnergyRefundCheck();
+        }
+
+        private static int[] SettlementStock(int s) => new[]
+        {
+            Settlements.Economy.Value(s, "_Wood"), Settlements.Economy.Value(s, "_Stone"), Settlements.Economy.Value(s, "_Iron"),
+            Settlements.Economy.Value(s, "_Oil"), Settlements.Economy.Value(s, "_Gold"),
+        };
+
+        /// <summary>
+        /// A refused build order is refunded (Determinism.BuildRefund): of this window's orders (its settlement, the test's
+        /// building types) every refused one must be refunded and cost nothing net (the stock right before and right after
+        /// its Execute, so no income counts), every built one costs exactly its price, and the sum is the price of what stands.
+        /// </summary>
+        private static void EnergyRefundCheck()
+        {
+            int own = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            List<BuildRefund.Record> mine = BuildRefund.RecordsFrom(_energyRecordsBefore)
+                .Where(r => r.Settlement == own && (r.Type == _energyPlainType || r.Type == _energyPowerType)).ToList();
+            int[] Cost(Type t) { ZXResourcesCost c = ZXResourcesCost.FromEntityType(t); return new[] { c.Wood, c.Stone, c.Iron, c.Oil, c.Gold }; }
+            string Show(int[] v) => BuildRefund.Amounts(v[0], v[1], v[2], v[3], v[4]);
+            foreach (BuildRefund.Record r in mine)
+                Log.Info("UiTest: energy area test: order " + r.Type.Name + " tick " + r.Tick + (r.Built ? " built" : " refused") + (r.Refunded ? ", refunded" : "") + ", net charge " + Show(r.Net));
+            int expectRefused = (_energyHaveB ? 1 : 0) + (_energyHaveC ? 1 : 0), expectBuilt = _energyHaveA ? 1 : 0;
+            Check("EnergyArea: refund: " + (expectRefused + expectBuilt) + " build orders of settlement " + own + " applied", mine.Count == expectRefused + expectBuilt, mine.Count + " applied");
+            List<BuildRefund.Record> refused = mine.Where(r => !r.Built).ToList(), built = mine.Where(r => r.Built).ToList();
+            Check("EnergyArea: refund: every refused order (" + expectRefused + ") was refunded", refused.Count == expectRefused && refused.All(r => r.Refunded),
+                refused.Count + " refused, " + refused.Count(r => r.Refunded) + " refunded");
+            Check("EnergyArea: refund: a refused order costs nothing net", refused.All(r => r.Net.All(v => v == 0)),
+                string.Join("; ", refused.Select(r => r.Type.Name + " " + Show(r.Net))));
+            Check("EnergyArea: refund: a built order costs exactly its price", built.Count == expectBuilt && built.All(r => !r.Refunded && r.Net.SequenceEqual(Cost(r.Type))),
+                string.Join("; ", built.Select(r => r.Type.Name + " " + Show(r.Net) + " for price " + Show(Cost(r.Type)))));
+            int[] sum = new int[5], price = new int[5];
+            foreach (BuildRefund.Record r in mine) for (int i = 0; i < 5; i++) sum[i] += r.Net[i];
+            foreach (BuildRefund.Record r in built) { int[] c = Cost(r.Type); for (int i = 0; i < 5; i++) price[i] += c[i]; }
+            Check("EnergyArea: refund: the orders together cost only what stands (" + Show(price) + ")", sum.SequenceEqual(price), "charged " + Show(sum));
+            if (_energyStockBefore != null)
+                Log.Info("UiTest: energy area test: settlement " + own + " stock before the orders " + Show(_energyStockBefore) + ", now "
+                         + Show(SettlementStock(own)) + " (with ~4 s of income and upkeep in between)");
         }
 
         private static int BuildingsAt(Type type, Point cell) => type == null ? 0 : DXGame.Current.Entities.OfType<Building>()
@@ -436,6 +477,8 @@ namespace TABMultiplayer.Determinism
             }
             _energyInAreaBefore = Settlements.EnergyAreas.RefusedInArea;
             _energyOverlapBefore = Settlements.EnergyAreas.RefusedOverlap;
+            _energyRecordsBefore = BuildRefund.RecordCount;
+            _energyStockBefore = SettlementStock(own);
             // The game charges every build order when it executes, also one PerformBuild refuses, and drops an order it
             // cannot pay before PerformBuild (then the energy rule is never asked). C first (the energy building), then B, A last.
             if (c0.HasValue) { _energyC = c0.Value; _energyHaveC = true; Order(power, _energyC, areaC); }
