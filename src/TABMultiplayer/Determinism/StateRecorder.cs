@@ -35,7 +35,7 @@ namespace TABMultiplayer.Determinism
         private readonly bool _pauseWhenDone;
         private readonly StringBuilder _ticks = new StringBuilder(1 << 16);
         private readonly StringBuilder _dumps = new StringBuilder(1 << 20);
-        private readonly List<string> _dumpRows = new List<string>(4096);
+        private List<string> _dumpRows = new List<string>(4096);
         private readonly StringBuilder _velocities = new StringBuilder(1 << 16); // diagnostics: body velocities in the probe window
         private int _tick;
         private bool _finished;
@@ -71,48 +71,76 @@ namespace TABMultiplayer.Determinism
         private static readonly HarmonyLib.AccessTools.FieldRef<DXGame, List<DXEntity>> EntityList =
             HarmonyLib.AccessTools.FieldRefAccess<DXGame, List<DXEntity>>("_Entities");
 
-        // Per-entity hashes of the parallel pass (speed, 2026-12-01: ~15 ms per tick on a 512 map with 18,000 zombies).
+        // Per-entity terms of the parallel pass (speed, 2026-12-01: ~15 ms per tick on a 512 map with 18,000 zombies).
         private ulong[] _hashes = new ulong[0];
+        private ulong[] _ids = new ulong[0];
         private bool[] _counted = new bool[0];
+        private string[] _rows = new string[0];
 
-        /// <summary>The same two checksums as the one-by-one pass, with the per-entity part on all cores.</summary>
-        private bool TryParallelHashes(DXGame game, out ulong stateHash, out ulong orderedHash, out int count)
+        private static CLife LifeOf(DXEntity e) => e is ZX.Entities.ZXEntity z ? z.get_CLife() : e.GetComponent<CLife>(); // the entity's cached field (speed)
+
+        /// <summary>One entity's hash: template, position, angle and life.</summary>
+        private static ulong EntityHash(DXEntity e, CLife life)
         {
-            stateHash = 0; orderedHash = Fnv.Offset; count = 0;
+            PointF p = e.Position;
+            ulong h = Fnv.Offset;
+            h = Fnv.Add(h, TemplateHash(e, e.Template?.Name ?? e.GetType().Name));
+            h = Fnv.Add(h, (uint)Bits.Of(p.X));
+            h = Fnv.Add(h, (uint)Bits.Of(p.Y));
+            h = Fnv.Add(h, (uint)Bits.Of(e.Angle));
+            h = Fnv.Add(h, (uint)life.Life);
+            return h;
+        }
+
+        /// <summary>
+        /// The order-dependent hash's term for the counted entity number i (entities with a life value, in list order; 2026-12-04: a sum of per-index terms instead of
+        /// one FNV chain, so it is computed on all cores; the chain was ~19% of the logic task on 512 nightmare with debug
+        /// logs on). Another order, or other IDs, gives other terms; local-only entities without life do not shift the numbers. Only runs of the same build are compared.
+        /// </summary>
+        private static ulong OrderedTerm(ulong h, ulong id, int i) => Fnv.Mix(h ^ Fnv.Mix(id + 0x9e3779b97f4a7c15UL * (ulong)(i + 1)));
+
+        private bool TryParallelHashes(DXGame game, bool dump, out ulong stateHash, out ulong orderedHash, out int count)
+        {
+            stateHash = 0; orderedHash = 0; count = 0;
             List<DXEntity> list = EntityList(game);
             int n = list?.Count ?? 0;
             if (!ParallelZombies.Enabled || n < 4096) return false;
-            if (_hashes.Length < n) { _hashes = new ulong[n * 2]; _counted = new bool[n * 2]; }
-            ulong[] hashes = _hashes;
+            if (_hashes.Length < n) { _hashes = new ulong[n * 2]; _ids = new ulong[n * 2]; _counted = new bool[n * 2]; }
+            if (dump && _rows.Length < n) _rows = new string[n * 2];
+            ulong[] hashes = _hashes, ids = _ids;
             bool[] counted = _counted;
+            string[] rows = _rows;
             ParallelZombies.For(n, i =>
             {
                 counted[i] = false;
+                if (dump) rows[i] = null;
                 DXEntity e = list[i];
                 if (e == null || e.Disposed || IsFreeingToPool(e) || e.GetType() == typeof(DXEntity)) return;
-                CLife life = e.GetComponent<CLife>();
+                CLife life = LifeOf(e);
                 if (life == null) return;
-                string template = e.Template?.Name ?? e.GetType().Name;
-                PointF p = e.Position;
-                ulong h = Fnv.Offset;
-                h = Fnv.Add(h, TemplateHash(e, template));
-                h = Fnv.Add(h, (uint)Bits.Of(p.X));
-                h = Fnv.Add(h, (uint)Bits.Of(p.Y));
-                h = Fnv.Add(h, (uint)Bits.Of(e.Angle));
-                h = Fnv.Add(h, (uint)life.Life);
-                hashes[i] = h;
+                ulong h = EntityHash(e, life);
+                hashes[i] = Fnv.Mix(h);
+                ids[i] = e.ID;
                 counted[i] = true;
+                if (dump) rows[i] = DumpRow(e, life);
             });
             for (int i = 0; i < n; i++)
             {
                 if (!counted[i]) continue;
                 count++;
-                ulong h = hashes[i];
-                stateHash += Fnv.Mix(h);
-                orderedHash = Fnv.Add(orderedHash, h);
-                orderedHash = Fnv.Add(orderedHash, list[i].ID);
+                stateHash += hashes[i];
+                orderedHash += OrderedTerm(hashes[i], ids[i], count - 1);
+                if (dump) _dumpRows.Add(rows[i]);
             }
             return true;
+        }
+
+        private static string DumpRow(DXEntity e, CLife life)
+        {
+            PointF p = e.Position;
+            return string.Join(",", (e.Template?.Name ?? e.GetType().Name).Replace(',', ';'),
+                Bits.R(p.X), Bits.R(p.Y), Bits.R(e.Angle),
+                life.Life.ToString(CultureInfo.InvariantCulture), e.ID.ToString(CultureInfo.InvariantCulture));
         }
 
         /// <summary>Folder of this recording (ticks.csv, inputs.csv, dumps.csv ...).</summary>
@@ -128,48 +156,34 @@ namespace TABMultiplayer.Determinism
             // Dump every tick at the start (to pin down the first divergent tick), then every DumpEvery ticks.
             bool dump = _dumpEvery > 0 && (SimRandom.InProbeWindow(_tick, DenseDumpTicks) || _tick % _dumpEvery == 0);
             ulong stateHash = 0;
-            ulong orderedHash = Fnv.Offset;
+            ulong orderedHash = 0;
             int count = 0;
 
-            bool done = !dump && _tick > 1 && TryParallelHashes(game, out stateHash, out orderedHash, out count);
+            // All cores (dump rows too) from tick 2 on; the first tick one by one, and checked against the parallel pass.
+            bool done = _tick > 1 && TryParallelHashes(game, dump, out stateHash, out orderedHash, out count);
             if (!done)
-            foreach (DXEntity e in game.Entities)
             {
-                if (e == null || e.Disposed || IsFreeingToPool(e)) continue; // same filter as DXGame's logic tick
-                if (e.GetType() == typeof(DXEntity)) { if (_tick == 1 && e.GetComponent<CLife>() != null) _decorationWithLife++; continue; } // decoration (speed)
-
-                // Only entities with a life value (units, zombies, buildings). Decoration such as grass,
-                // trees and mineral markers is re-scattered randomly on every load and is not simulated.
-                CLife life = e.GetComponent<CLife>();
-                if (life == null) continue;
-                count++;
-
-                string template = e.Template?.Name ?? e.GetType().Name;
-                PointF p = e.Position;
-                float angle = e.Angle;
-                int lifeValue = life.Life;
-
-                ulong h = Fnv.Offset;
-                h = Fnv.Add(h, TemplateHash(e, template));
-                h = Fnv.Add(h, (uint)Bits.Of(p.X));
-                h = Fnv.Add(h, (uint)Bits.Of(p.Y));
-                h = Fnv.Add(h, (uint)Bits.Of(angle));
-                h = Fnv.Add(h, (uint)lifeValue);
-                stateHash += Fnv.Mix(h);
-
-                orderedHash = Fnv.Add(orderedHash, h);
-                orderedHash = Fnv.Add(orderedHash, e.ID);
-
-                if (dump)
+                List<DXEntity> list = EntityList(game);
+                for (int i = 0; i < list.Count; i++)
                 {
-                    _dumpRows.Add(string.Join(",", template.Replace(',', ';'),
-                        Bits.R(p.X), Bits.R(p.Y), Bits.R(angle),
-                        lifeValue.ToString(CultureInfo.InvariantCulture), e.ID.ToString(CultureInfo.InvariantCulture)));
-                }
-            }
+                    DXEntity e = list[i];
+                    if (e == null || e.Disposed || IsFreeingToPool(e)) continue; // same filter as DXGame's logic tick
+                    if (e.GetType() == typeof(DXEntity)) { if (_tick == 1 && e.GetComponent<CLife>() != null) _decorationWithLife++; continue; } // decoration (speed)
 
-            if (!done && _tick > 1 && TryParallelHashes(game, out ulong ps, out ulong po, out int pc) && (ps != stateHash || po != orderedHash || pc != count))
-                Log.Error("Recorder: the parallel checksum differs from the one-by-one checksum at tick " + _tick);
+                    // Only entities with a life value (units, zombies, buildings). Decoration such as grass,
+                    // trees and mineral markers is re-scattered randomly on every load and is not simulated.
+                    CLife life = LifeOf(e);
+                    if (life == null) continue;
+                    count++;
+                    ulong h = EntityHash(e, life);
+                    ulong mixed = Fnv.Mix(h);
+                    stateHash += mixed;
+                    orderedHash += OrderedTerm(mixed, e.ID, count - 1);
+                    if (dump) _dumpRows.Add(DumpRow(e, life));
+                }
+                if (_tick == 1 && TryParallelHashes(game, false, out ulong ps, out ulong po, out int pc) && (ps != stateHash || po != orderedHash || pc != count))
+                    Log.Error("Recorder: the parallel checksum differs from the one-by-one checksum at tick " + _tick);
+            }
             if (_tick == 1) Log.Info("Recorder: plain decoration entities with a life value: " + _decorationWithLife + " (they are left out of the state hash)");
             _ticks.Append(_tick).Append(',')
                   .Append(game.IAIteration).Append(',')
@@ -186,9 +200,15 @@ namespace TABMultiplayer.Determinism
 
             if (dump)
             {
-                _dumpRows.Sort(StringComparer.Ordinal);
-                foreach (string row in _dumpRows) _dumps.Append(_tick).Append(',').AppendLine(row);
-                _dumpRows.Clear();
+                // Sorted and appended by the writer (off the logic thread; it owns _dumps).
+                List<string> rows = _dumpRows;
+                _dumpRows = new List<string>(rows.Count);
+                int dumpTick = _tick;
+                Queue(() =>
+                {
+                    rows.Sort(StringComparer.Ordinal);
+                    foreach (string row in rows) _dumps.Append(dumpTick).Append(',').AppendLine(row);
+                });
             }
 
 
@@ -212,41 +232,71 @@ namespace TABMultiplayer.Determinism
             else if (_tick % 300 == 0) Write(); // every 10 s game time, so a crash or a lost game still leaves data
         }
 
-        private bool _filesStarted;
+        private bool _filesStarted; // writer only
+
+        // The writer (2026-12-04, sampled: string copies and file writes were ~7% of the logic task with debug logs on): one
+        // chain of jobs on the thread pool, in order. The logic thread only takes the texts; files are written next to it.
+        private readonly object _writerLock = new object();
+        private System.Threading.Tasks.Task _writer = System.Threading.Tasks.Task.CompletedTask;
+
+        private void Queue(Action job)
+        {
+            lock (_writerLock)
+                _writer = _writer.ContinueWith(_ =>
+                {
+                    try { job(); }
+                    catch (Exception ex) { Log.Error("Could not write recording to " + _dir, ex); }
+                }, System.Threading.Tasks.TaskScheduler.Default);
+        }
 
         private void Write()
         {
-            Directory.CreateDirectory(_dir);
             // ticks.csv and dumps.csv only grow: write the new part and drop it from memory, so a session of hours
-            // costs the same per write as the first minute (this runs on the logic thread, lockstep waits for it).
-            if (!_filesStarted)
-            {
-                File.WriteAllText(Path.Combine(_dir, "ticks.csv"), _ticks.ToString());
-                File.WriteAllText(Path.Combine(_dir, "dumps.csv"), _dumps.ToString());
-                _filesStarted = true;
-            }
-            else
-            {
-                File.AppendAllText(Path.Combine(_dir, "ticks.csv"), _ticks.ToString());
-                File.AppendAllText(Path.Combine(_dir, "dumps.csv"), _dumps.ToString());
-            }
+            // costs the same per write as the first minute.
+            string ticks = _ticks.ToString();
             _ticks.Clear();
-            _dumps.Clear();
+            var files = new List<KeyValuePair<string, string>>();
             if (SimRandom.Enabled)
             {
-                File.WriteAllText(Path.Combine(_dir, "random-calls.csv"), SimRandom.TakeTrace());
-                File.WriteAllText(Path.Combine(_dir, "rng-states.csv"), SimRandom.TakeStateLog());
-                File.WriteAllText(Path.Combine(_dir, "physics.csv"), PhysicsProbe.Take());
-                File.WriteAllText(Path.Combine(_dir, "bodies-first-step.csv"), PhysicsProbe.TakeFirstBodies());
-                File.WriteAllText(Path.Combine(_dir, "bodies-detail.csv"), PhysicsProbe.TakeDetail());
-                File.WriteAllText(Path.Combine(_dir, "inputs.csv"), InputCapture.TakeRecorded());
-                if (_velocities.Length > 0) File.WriteAllText(Path.Combine(_dir, "velocities.csv"), _velocities.ToString());
+                files.Add(new KeyValuePair<string, string>("random-calls.csv", SimRandom.TakeTrace()));
+                files.Add(new KeyValuePair<string, string>("rng-states.csv", SimRandom.TakeStateLog()));
+                files.Add(new KeyValuePair<string, string>("physics.csv", PhysicsProbe.Take()));
+                files.Add(new KeyValuePair<string, string>("bodies-first-step.csv", PhysicsProbe.TakeFirstBodies()));
+                files.Add(new KeyValuePair<string, string>("bodies-detail.csv", PhysicsProbe.TakeDetail()));
+                files.Add(new KeyValuePair<string, string>("inputs.csv", InputCapture.TakeRecorded()));
+                if (_velocities.Length > 0) files.Add(new KeyValuePair<string, string>("velocities.csv", _velocities.ToString()));
                 if (EntityProbe.EntityId != 0)
                 {
-                    File.WriteAllText(Path.Combine(_dir, "entity-trace.csv"), EntityProbe.Take());
-                    File.WriteAllText(Path.Combine(_dir, "entities-at-probe-start.csv"), EntityProbe.TakeAllEntities());
+                    files.Add(new KeyValuePair<string, string>("entity-trace.csv", EntityProbe.Take()));
+                    files.Add(new KeyValuePair<string, string>("entities-at-probe-start.csv", EntityProbe.TakeAllEntities()));
                 }
             }
+            Queue(() =>
+            {
+                Directory.CreateDirectory(_dir);
+                string dumps = _dumps.ToString();
+                _dumps.Clear();
+                if (!_filesStarted)
+                {
+                    File.WriteAllText(Path.Combine(_dir, "ticks.csv"), ticks);
+                    File.WriteAllText(Path.Combine(_dir, "dumps.csv"), dumps);
+                    _filesStarted = true;
+                }
+                else
+                {
+                    File.AppendAllText(Path.Combine(_dir, "ticks.csv"), ticks);
+                    File.AppendAllText(Path.Combine(_dir, "dumps.csv"), dumps);
+                }
+                foreach (var f in files) File.WriteAllText(Path.Combine(_dir, f.Key), f.Value);
+            });
+        }
+
+        /// <summary>Waits until everything queued is on disk (end of a recording; before its files are read).</summary>
+        public void Flush()
+        {
+            System.Threading.Tasks.Task w;
+            lock (_writerLock) w = _writer;
+            try { if (!w.Wait(30000)) Log.Error("Recorder: writing the recording took longer than 30 s"); } catch { }
         }
 
         public void Finish(string reason)
@@ -256,6 +306,7 @@ namespace TABMultiplayer.Determinism
             try
             {
                 Write();
+                Flush();
                 Log.Info("Recording finished after " + _tick + " ticks (" + reason + "): " + _dir
                          + (SimRandom.Enabled ? $" | seeded random calls={SimRandom.RandomCalls}, seeded IDs={SimRandom.IdCalls}, seeded scene random={SimRandom.SceneCalls}, behaviour random={SimRandom.BehaviourCalls} (+{SimRandom.BehaviourCallsOffTick} off tick)" : "")
                          + (DeterministicClock.Enabled ? $" | own clock ticks={DeterministicClock.Ticks}" : "")

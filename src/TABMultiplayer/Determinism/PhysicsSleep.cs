@@ -55,34 +55,72 @@ namespace TABMultiplayer.Determinism
         public static bool NoBodyWhenFar = true;
         private static long _bodilessSteps;
 
-        /// <summary>Logic thread, after the zombie phase: one step for every far zombie without a body that has a target, in sleep-list order.</summary>
+        /// <summary>A far zombie's step of this tick: 0 = none, 1 = applied in the parallel pass (stays in its cell), 2 = apply in list order.</summary>
+        private struct Step { public System.Drawing.PointF From, To; public float Angle; public byte Kind; }
+        private static Step[] _steps = new Step[0];
+        /// <summary>ini TestBodilessSerial (measurement switch): every step one by one on the logic thread, as before 2026-12-04.</summary>
+        public static bool BodilessSerial;
+
+        /// <summary>
+        /// Logic thread, after the zombie phase: one step for every far zombie without a body that has a target. Speed
+        /// (2026-12-04, sampled: ~29% of the logic task, ~51,000 far zombies one by one): each step is computed on all cores,
+        /// reading only the zombie's own state (path, speed, position). A step that stays in the zombie's grid cell writes
+        /// only its own fields (DXEntity.Position then leaves the grid alone), so it is applied right there. A step into
+        /// another cell changes the grid's cell lists, so those are applied afterwards on this thread in sleep-list order,
+        /// exactly as before. No step reads another zombie, so the result equals the one-by-one loop.
+        /// </summary>
         public static void StepBodiless()
         {
             if (!NoBodyWhenFar || !Active || Sleepers.Count == 0) return;
-            for (int i = 0; i < Sleepers.Count; i++)
+            int n = Sleepers.Count;
+            if (_steps.Length < n) _steps = new Step[n * 2];
+            Step[] steps = _steps;
+            List<DXEntity> sleepers = Sleepers;
+            bool applyInPlace = !BodilessSerial && !AngleWatch.PatchWanted; // the angle diagnostics write a shared log
+            if (BodilessSerial) for (int i = 0; i < n; i++) ComputeStep(sleepers[i], ref steps[i], false);
+            else ParallelZombies.For(n, i => ComputeStep(sleepers[i], ref steps[i], applyInPlace));
+            long moved = 0;
+            for (int i = 0; i < n; i++)
             {
-                if (!(Sleepers[i] is Zombie z) || z.Disposed || z.Body != null) continue;
-                CMovable m = z.get_CMovable();
-                if (m == null || !m.TargetPosition.HasValue || m.IsJumping) continue;
-                System.Drawing.Point? next = m.get_NextCell();
-                System.Drawing.PointF dest = next.HasValue ? m.GetPositionWithPathfindingMargin(next.Value) : m.TargetPosition.Value;
-                System.Drawing.PointF pos = z.Position;
-                float dx = dest.X - pos.X, dy = dest.Y - pos.Y;
-                float len = (float)Math.Sqrt(dx * dx + dy * dy);
-                float step = m._CurrentSpeed * 1.3f / 30f; // physics drives a walker at 1.3 x its speed (CMovable.MoveTo)
-                System.Drawing.PointF np;
-                if (len <= step)
-                {
-                    np = dest;
-                    if (next.HasValue) m._RemoveFirstPathCell = true; // as MoveTo does when it reaches a path cell
-                }
-                else np = new System.Drawing.PointF(pos.X + dx / len * step, pos.Y + dy / len * step);
-                if (np == pos) continue;
-                z.LastPosition = pos;
-                m.TargetAngle = z.AngleToLookAt(np);
-                z.Position = np; // may move it to another grid cell: one by one, in list order
-                _bodilessSteps++;
+                if (steps[i].Kind == 0) continue;
+                moved++;
+                if (steps[i].Kind == 2) Apply((Zombie)sleepers[i], ref steps[i]);
             }
+            _bodilessSteps += moved;
+        }
+
+        private static void ComputeStep(DXEntity e, ref Step s, bool applyInPlace)
+        {
+            s.Kind = 0;
+            if (!(e is Zombie z) || z.Disposed || z.Body != null) return;
+            CMovable m = z.get_CMovable();
+            if (m == null || !m.TargetPosition.HasValue || m.IsJumping) return;
+            System.Drawing.Point? next = m.get_NextCell();
+            System.Drawing.PointF dest = next.HasValue ? m.GetPositionWithPathfindingMargin(next.Value) : m.TargetPosition.Value;
+            System.Drawing.PointF pos = z.Position;
+            float dx = dest.X - pos.X, dy = dest.Y - pos.Y;
+            float len = (float)Math.Sqrt(dx * dx + dy * dy);
+            float step = m._CurrentSpeed * 1.3f / 30f; // physics drives a walker at 1.3 x its speed (CMovable.MoveTo)
+            System.Drawing.PointF np;
+            if (len <= step)
+            {
+                np = dest;
+                if (next.HasValue) m._RemoveFirstPathCell = true; // as MoveTo does when it reaches a path cell (own field)
+            }
+            else np = new System.Drawing.PointF(pos.X + dx / len * step, pos.Y + dy / len * step);
+            if (np == pos) return;
+            s.From = pos;
+            s.To = np;
+            s.Angle = z.AngleToLookAt(np);
+            if (applyInPlace && z.IsOneCellSize && DXWorldGrid.CellFromPoint(np) == z.Cell) { Apply(z, ref s); s.Kind = 1; }
+            else s.Kind = 2;
+        }
+
+        private static void Apply(Zombie z, ref Step s)
+        {
+            z.LastPosition = s.From;
+            z.get_CMovable().TargetAngle = s.Angle;
+            z.Position = s.To; // another cell: moves it in the grid's cell lists (one by one, in list order)
         }
 
         /// <summary>Start of the physics step, before its queued body work runs (so new bodies take part in this step).</summary>

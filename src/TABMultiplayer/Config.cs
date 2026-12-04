@@ -246,6 +246,8 @@ namespace TABMultiplayer
         public bool TestStatsOnTick { get; private set; } = true;
         /// <summary>Diagnostics: log who draws seeded IDs while a level loads (SimRandom.LoadIdCallers).</summary>
         public bool TestTraceLoadIds { get; private set; }
+        /// <summary>Test only: "Lucifer*2,Thanatos,Mutant,Titan@200" spawns these units next to player 1's Command Center at that tick (Settlements.TestSpawn).</summary>
+        public string TestSpawnUnits { get; private set; } = "";
         /// <summary>Test only (AutoSession host): Expert Veterancy on.</summary>
         public bool AutoSessionVeterancy { get; private set; }
 
@@ -262,6 +264,8 @@ namespace TABMultiplayer
         public int TestSleepRestSteps { get; private set; }
         /// <summary>Far zombies have no physics body, also while walking (PhysicsSleep.NoBodyWhenFar). Part of the host option "Far zombies" since 2026-12-03 (user); the ini key is a measurement switch only and must be equal on every PC.</summary>
         public bool TestFarZombiesNoBody { get; private set; } = true;
+        /// <summary>Measurement switch: far zombies without a body take their steps one by one on the logic thread (as before 2026-12-04). Same result either way.</summary>
+        public bool TestBodilessSerial { get; private set; }
         /// <summary>Test: compare the cached component fields IsActive reads with GetComponent.</summary>
         public bool TestCheckCachedComponents { get; private set; }
         /// <summary>Test: half of the bot's orders are given as if Shift were held.</summary>
@@ -606,6 +610,7 @@ RestoreSaveOnStart =
                 config.TestTraceGoldTo = GetInt(values, "TestTraceGoldTo", 0);
                 config.TestStatsOnTick = GetBool(values, "TestStatsOnTick", true);
                 config.TestTraceLoadIds = GetBool(values, "TestTraceLoadIds", false);
+                if (values.TryGetValue("TestSpawnUnits", out var spawn)) config.TestSpawnUnits = spawn.Trim();
                 config.AutoSessionVeterancy = GetBool(values, "AutoSessionVeterancy", false);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
                 config.TestPhysicsOnTickThread = GetBool(values, "TestPhysicsOnTickThread", false);
@@ -615,6 +620,7 @@ RestoreSaveOnStart =
                 config.TestParallelStartPhysics = GetBool(values, "TestParallelStartPhysics", true);
                 config.TestSleepRestSteps = GetInt(values, "TestSleepRestSteps", 0);
                 config.TestFarZombiesNoBody = GetBool(values, "TestFarZombiesNoBody", true);
+                config.TestBodilessSerial = GetBool(values, "TestBodilessSerial", false);
                 config.TestCheckCachedComponents = GetBool(values, "TestCheckCachedComponents", false);
                 config.TestBotShift = GetBool(values, "TestBotShift", false);
                 config.TestFarZombieEvery = GetInt(values, "TestFarZombieEvery", 4);
