@@ -50,12 +50,12 @@ try {
     Write-Host "Package: version $version, build $id, $((Get-Item (Join-Path $content 'ModPackage.zip')).Length) bytes"
     if ($DryRun) { Write-Host "Dry run: nothing uploaded ($content)"; return }
 
-    # Uploader: built once; needs the game's steam_api64.dll next to it.
+    # Uploader: built once; needs the game's steam_api64.dll and CSteamworks.dll next to it.
     $tool = Join-Path $root "tools\WorkshopUpload\bin\Release\net472"
     $exe = Join-Path $tool "WorkshopUpload.exe"
     if (-not (Test-Path $exe)) { dotnet build (Join-Path $root "tools\WorkshopUpload") -c Release | Out-Host; if ($LASTEXITCODE) { throw "Building WorkshopUpload failed" } }
     $gameDir = if ($env:TAB_GAMEDIR) { $env:TAB_GAMEDIR } else { throw "Set TAB_GAMEDIR to the game folder." }
-    Copy-Item (Join-Path $gameDir "steam_api64.dll") $tool -Force
+    foreach ($dll in "steam_api64.dll", "CSteamworks.dll") { Copy-Item (Join-Path $gameDir $dll) $tool -Force } # Steamworks.NET 10 calls CSteamworks
 
     $itemFile = Join-Path $root "tools\workshop-item.txt"
     $item = if (Test-Path $itemFile) { (Get-Content $itemFile -Raw).Trim() } else { "" }
@@ -68,12 +68,17 @@ try {
     if ($Visibility) { $upArgs += @("--visibility", $Visibility) }
     elseif (-not $item) { $upArgs += @("--visibility", "private") } # a new item starts hidden
 
-    $out = & $exe @args 2>&1 | ForEach-Object { Write-Host $_; $_ }
-    if ($LASTEXITCODE) { throw "WorkshopUpload failed (exit $LASTEXITCODE)" }
+    # Steam writes notes ("breakpad minidump") to stderr: with "Stop" PowerShell 5.1 would abort on them mid-upload.
+    $ErrorActionPreference = "Continue"
+    $out = & $exe @upArgs 2>&1 | ForEach-Object { "$_" } | ForEach-Object { Write-Host $_; $_ }
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+    # Save a new item's id first, even if a later step failed, so a retry updates it instead of creating another.
     $created = $out | Select-String '^ITEM (\d+)' | Select-Object -First 1
     if ($created) {
         Set-Content $itemFile $created.Matches[0].Groups[1].Value -Encoding ascii
         Write-Host "New Workshop item; its id is in tools\workshop-item.txt (commit it)."
     }
+    if ($code) { throw "WorkshopUpload failed (exit $code)" }
 }
 finally { Pop-Location }

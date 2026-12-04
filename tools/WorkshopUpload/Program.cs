@@ -18,6 +18,8 @@ internal static class Program
     private static int Main(string[] args)
     {
         var a = ParseArgs(args);
+        bool list = a.ContainsKey("list");
+        if (list) return WithSteam(ListOwnItems);
         if (!a.TryGetValue("content", out string content) || !Directory.Exists(content))
         {
             Console.Error.WriteLine("--content <folder> is required and must exist.");
@@ -87,6 +89,32 @@ internal static class Program
         {
             SteamAPI.Shutdown();
         }
+    }
+
+    // --list: the logged-in account and its own Workshop items for the game (to check before creating one).
+    private static int WithSteam(Func<int> body)
+    {
+        string exeDir = AppDomain.CurrentDomain.BaseDirectory;
+        File.WriteAllText(Path.Combine(exeDir, "steam_appid.txt"), AppId.ToString());
+        if (!SteamAPI.Init()) { Console.WriteLine("SteamAPI.Init failed: is Steam running and logged in?"); return 3; }
+        try { return body(); }
+        finally { SteamAPI.Shutdown(); }
+    }
+
+    private static int ListOwnItems()
+    {
+        CSteamID me = SteamUser.GetSteamID();
+        Console.WriteLine("ACCOUNT " + SteamFriends.GetPersonaName());
+        UGCQueryHandle_t q = SteamUGC.CreateQueryUserUGCRequest(me.GetAccountID(), EUserUGCList.k_EUserUGCList_Published,
+            EUGCMatchingUGCType.k_EUGCMatchingUGCType_Items, EUserUGCListSortOrder.k_EUserUGCListSortOrder_CreationOrderDesc,
+            new AppId_t(AppId), new AppId_t(AppId), 1);
+        SteamUGCQueryCompleted_t r = Wait<SteamUGCQueryCompleted_t>(SteamUGC.SendQueryUGCRequest(q));
+        Console.WriteLine("ITEMS " + r.m_unNumResultsReturned + " (" + r.m_eResult + ")");
+        for (uint i = 0; i < r.m_unNumResultsReturned; i++)
+            if (SteamUGC.GetQueryUGCResult(q, i, out SteamUGCDetails_t d))
+                Console.WriteLine("ITEM " + d.m_nPublishedFileId.m_PublishedFileId + " | " + d.m_rgchTitle + " | visibility " + d.m_eVisibility);
+        SteamUGC.ReleaseQueryUGCRequest(q);
+        return 0;
     }
 
     private static ERemoteStoragePublishedFileVisibility Visibility(string v)
