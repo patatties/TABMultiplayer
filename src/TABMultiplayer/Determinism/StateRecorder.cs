@@ -37,6 +37,7 @@ namespace TABMultiplayer.Determinism
         private readonly StringBuilder _dumps = new StringBuilder(1 << 20);
         private List<string> _dumpRows = new List<string>(4096);
         private readonly StringBuilder _velocities = new StringBuilder(1 << 16); // diagnostics: body velocities in the probe window
+        private readonly StringBuilder _hidden = new StringBuilder(1 << 16); // diagnostics (RecordHiddenState): zombies' turn/walk state in the probe window
         private int _tick;
         private bool _finished;
 
@@ -226,6 +227,11 @@ namespace TABMultiplayer.Determinism
                 }
                 rows.Sort(StringComparer.Ordinal);
                 foreach (string r in rows) _velocities.Append(_tick).Append(',').AppendLine(r);
+                if (HiddenStateProbe.Wanted)
+                {
+                    if (_hidden.Length == 0) _hidden.AppendLine(HiddenStateProbe.Header);
+                    HiddenStateProbe.AppendRows(EntityList(game), _tick, _hidden);
+                }
             }
             EntityProbe.OnTickEnd(_tick);
             if (_tick >= _recordTicks) Finish("completed " + _tick + " ticks");
@@ -265,6 +271,7 @@ namespace TABMultiplayer.Determinism
                 files.Add(new KeyValuePair<string, string>("bodies-detail.csv", PhysicsProbe.TakeDetail()));
                 files.Add(new KeyValuePair<string, string>("inputs.csv", InputCapture.TakeRecorded()));
                 if (_velocities.Length > 0) files.Add(new KeyValuePair<string, string>("velocities.csv", _velocities.ToString()));
+                if (_hidden.Length > 0) files.Add(new KeyValuePair<string, string>("hidden.csv", _hidden.ToString()));
                 if (EntityProbe.EntityId != 0)
                 {
                     files.Add(new KeyValuePair<string, string>("entity-trace.csv", EntityProbe.Take()));

@@ -96,6 +96,12 @@ namespace TABMultiplayer.Determinism
             _seed = seed;
             _workers = workers > 0 ? workers : Math.Max(1, Math.Min(15, Environment.ProcessorCount - 1));
             Collected.Clear();
+            // The far-zombie map is a static that survives a level load: a game started (or reloaded) within 30 ticks of the
+            // last map's tick number kept the old level's map for up to 30 ticks (determinism rule: reset at every game start).
+            _occupiedTick = long.MinValue;
+            _occupied = new bool[0];
+            _blocksW = _blocksH = 0;
+            HiddenStateProbe.Reset();
             _quiet = _activeCount = _deferred = _ids = _phaseATicks = _phaseBTicks = _ticks = _faults = 0;
             lock (DeferredKinds) DeferredKinds.Clear();
             if (enabled) Log.Info("ParallelZombies: on, " + _workers + " worker(s)");
@@ -216,6 +222,7 @@ namespace TABMultiplayer.Determinism
             // Performance mode: a zombie far from every colony thinks on every 2nd tick only (see UpdateOccupied). Checked
             // first: the cheap test spares the resting ones the active check too (2026-12-02: that check was most of the cost).
             if (PerformanceMode && ((DXGame.Current.IAIterationInt + e.HashCode) & FarEveryMask) != 0 && IsFar(e)) { Interlocked.Increment(ref _skipped); return; }
+            if (HiddenStateProbe.Wanted) HiddenStateProbe.MarkRun(e, tick);
             if (IsActive(e)) { _active[i] = true; return; }
             Interlocked.Increment(ref _quiet);
             List<Action> buffer = _buffers[i] ?? (_buffers[i] = new List<Action>(2));

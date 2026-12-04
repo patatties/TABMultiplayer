@@ -100,6 +100,7 @@ namespace TABMultiplayer
                 UI.MapPing.Init();
                 Determinism.SettingsVariation.Configure(config);
                 Determinism.AngleWatch.PatchWanted = !string.IsNullOrWhiteSpace(config.WatchEntities);
+                Determinism.HiddenStateProbe.Wanted = config.RecordHiddenState;
                 // One patch class at a time, so a single failing patch doesn't disable all the others.
                 foreach (Type type in AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly()))
                 {
