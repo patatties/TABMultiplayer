@@ -102,6 +102,7 @@ namespace TABMultiplayer.Determinism
                 Net.Lockstep.TestLatencyMs = _config.TestLatencyMs;
                 Net.Lockstep.TestLatencyUntilTick = _config.TestLatencyUntilTick;
                 Net.Lockstep.AdaptiveDelay = _config.AdaptiveDelay;
+                Net.LiveFix.Enabled = _config.LiveDesyncFix;
                 DeterministicClock.CatchUp = _config.CatchUp;
                 TestBot.Reset(_config.TestBotEveryMs);
                 Profiler.Reset(_config.Profile, _config.ProfileZombieParts);

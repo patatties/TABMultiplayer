@@ -70,8 +70,26 @@ namespace TABMultiplayer.Settlements
             if (desyncAt > 0 && tick == desyncAt && Instance.Id == 2 && !_testDesynced)
             {
                 _testDesynced = true;
-                ZXLevelState.get_Current().Gold += 1;
-                Log.Info("Test: instance 2 makes a deliberate desync at tick " + tick + " (1 gold more)");
+                int angles = Determinism.DeterminismTest.CurrentConfig?.TestDesyncAngles ?? 0;
+                if (angles > 0)
+                {
+                    // The idle-zombie angle desync of new co-op maps, on purpose (live correction test): the same zombies
+                    // (ID order), the same turn, on instance 2 only. Its look-around target angle turns too, so it stays.
+                    int turned = 0;
+                    foreach (var z in DXGame.Current.Entities.OfType<ZX.Entities.Zombie>().Where(z => !z.Disposed).OrderBy(z => z.ID).Take(angles))
+                    {
+                        z.Angle = (z.Angle + 18f) % 360f;
+                        ZX.Components.CMovable m = z.get_CMovable();
+                        if (m != null) m._TargetAngle = (m._TargetAngle + 18f) % 360f;
+                        turned++;
+                    }
+                    Log.Info("Test: instance 2 makes a deliberate desync at tick " + tick + " (" + turned + " zombies turned 18 degrees)");
+                }
+                else
+                {
+                    ZXLevelState.get_Current().Gold += 1;
+                    Log.Info("Test: instance 2 makes a deliberate desync at tick " + tick + " (1 gold more)");
+                }
                 if (Determinism.DeterminismTest.CurrentConfig?.TestDesyncZombies == true)
                 {
                     // A desync that reaches the simulation's depths (physics, paths, caches), not only a saved number: does an

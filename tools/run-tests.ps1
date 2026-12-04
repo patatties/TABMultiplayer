@@ -415,7 +415,7 @@ for ($i = 1; $i -le $Runs; $i++) {
                 $logPos[$log.Name] = $fs.Position
                 $reader.Close()
                 foreach ($line in ($newText -split "`r?`n")) {
-                    if ($line -match "\[ERROR\]|DESYNC") { Write-Note ("{0}: {1}" -f $log.Name, $line.Substring(0, [Math]::Min(300, $line.Length))) }
+                    if ($line -match "\[ERROR\]|DESYNC|LIVE FIX|RESYNC") { Write-Note ("{0}: {1}" -f $log.Name, $line.Substring(0, [Math]::Min(300, $line.Length))) }
                 }
             } catch { }
         }
@@ -483,7 +483,7 @@ for ($i = 1; $i -le $Runs; $i++) {
     Write-Note "batch $i took $elapsed s ($($script:nudges) watchdog nudges so far)"
     Get-ChildItem $mod -Filter "TABMultiplayer*.log" | ForEach-Object {
         $name = $_.Name
-        Get-Content $_.FullName | Select-String 'instance|AutoRun|finished|ERROR' | ForEach-Object { "   [$name] " + $_.Line }
+        Get-Content $_.FullName | Select-String 'instance|AutoRun|finished|ERROR|LIVE FIX|RESYNC' | ForEach-Object { "   [$name] " + $_.Line }
     }
     Start-Sleep -Seconds 5 # let Steam register the exit before the next launch
 }

@@ -121,6 +121,12 @@ namespace TABMultiplayer
 
         /// <summary>Raise the input delay when the ping needs it (default on). Off = always InputDelay.</summary>
         public bool AdaptiveDelay { get; private set; } = true;
+        /// <summary>
+        /// Live desync correction (Net.LiveFix, default on; the host's value decides): after a state-hash mismatch the host
+        /// sends its state of the differing entities, economy and random generators and the clients apply it between two
+        /// ticks; the full reload only when that cannot work. Off: the full reload right away (as before 2026-12-04).
+        /// </summary>
+        public bool LiveDesyncFix { get; private set; } = true;
 
         /// <summary>Run extra ticks in a frame when this PC falls behind (default on).</summary>
         public bool CatchUp { get; private set; } = true;
@@ -235,6 +241,11 @@ namespace TABMultiplayer
         public int TestDesyncAtTick { get; private set; }
         /// <summary>Test only: with TestDesyncAtTick, instance 2 also moves 200 zombies a little (a deep desync).</summary>
         public bool TestDesyncZombies { get; private set; }
+        /// <summary>
+        /// Test only: with TestDesyncAtTick, instance 2 turns this many zombies by 18 degrees instead of taking 1 gold more (the
+        /// idle-zombie angle desync of new co-op maps, made on purpose: the live correction must fix it without a reload).
+        /// </summary>
+        public int TestDesyncAngles { get; private set; }
         /// <summary>Test only: at this tick the simulation schedules a won game 2 s later, as the end of the final swarm does (EndGameDeferral).</summary>
         public int TestWinAtTick { get; private set; }
         /// <summary>Test only: a replay folder whose recorded orders every window sends as its own player (Determinism.ReplayFeed).</summary>
@@ -571,6 +582,7 @@ RestoreSaveOnStart =
                 config.TestLatencyMs = GetInt(values, "TestLatencyMs", 0);
                 config.TestLatencyUntilTick = GetInt(values, "TestLatencyUntilTick", 0);
                 config.AdaptiveDelay = GetBool(values, "AdaptiveDelay", true);
+                config.LiveDesyncFix = GetBool(values, "LiveDesyncFix", true);
                 config.CatchUp = GetBool(values, "CatchUp", true);
                 config.TestSlowFramesInstance2Ms = GetInt(values, "TestSlowFramesInstance2Ms", 0);
                 config.TestBotEveryMs = GetInt(values, "TestBotEveryMs", 0);
@@ -618,6 +630,7 @@ RestoreSaveOnStart =
                 config.VerifyDeterminism = GetBool(values, "VerifyDeterminism", true);
                 config.TestDesyncAtTick = GetInt(values, "TestDesyncAtTick", 0);
                 config.TestDesyncZombies = GetBool(values, "TestDesyncZombies", false);
+                config.TestDesyncAngles = GetInt(values, "TestDesyncAngles", 0);
                 config.TestWinAtTick = GetInt(values, "TestWinAtTick", 0);
                 if (values.TryGetValue("TestFeedReplay", out var feed)) config.TestFeedReplay = feed.Trim();
                 if (values.TryGetValue("SteamLobby", out var sl)) config.SteamLobby = sl.Trim().ToLowerInvariant();

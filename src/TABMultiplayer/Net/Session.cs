@@ -629,6 +629,44 @@ namespace TABMultiplayer.Net
             try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, Color.OrangeRed, 20000); } catch { }
         }
 
+        private static string PlayerName(int player) =>
+            player == 1 ? "the host" : (player >= 1 && player <= MaxPlayers && Slots[player - 1].Name.Length > 0 ? Slots[player - 1].Name : "player " + player);
+
+        /// <summary>Lockstep found a desync and LiveFix corrects it while the game runs (main thread): loud, as a desync is.</summary>
+        public static void ShowLiveFix(long tick, int player)
+        {
+            string text = "OUT OF SYNC with " + PlayerName(player) + " at tick " + tick + " (a bug; the logs are kept). "
+                          + (IsHost ? "Correcting it while the game runs..." : "The host corrects it: live if it can, else by reloading the game.");
+            AddChat(text);
+            Notify();
+            try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, Color.OrangeRed, 8000); } catch { }
+        }
+
+        /// <summary>LiveFix: a correction held (host, main thread).</summary>
+        public static void LiveFixNote(int player, bool good, string what)
+        {
+            string text = (good ? "Back in sync with " : "") + PlayerName(player) + ": " + what + ".";
+            AddChat(text);
+            Notify();
+            try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, good ? Color.LightGreen : Color.Gold, 6000); } catch { }
+        }
+
+        /// <summary>
+        /// LiveFix gave up (host, main thread): the old way, the automatic reload (AutoResyncFrame, at most
+        /// <see cref="MaxAutoResyncs"/> per 10 minutes), or /resync by hand.
+        /// </summary>
+        public static void LiveFixFailed(int player, long tick, string why)
+        {
+            if (!IsHost) return;
+            bool auto = AutoResyncAllowed();
+            string text = "The live correction of the desync with " + PlayerName(player) + " (tick " + tick + ") did not work: " + why + ". "
+                          + (auto ? "The game reloads from the host's game in a few seconds." : "Type /resync in the chat to reload everyone from your game.");
+            if (auto) AutoResync.Restart();
+            AddChat(text);
+            Notify();
+            try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, Color.OrangeRed, 20000); } catch { }
+        }
+
         // ---------------- automatic resync ----------------
 
         /// <summary>
