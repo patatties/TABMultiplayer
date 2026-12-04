@@ -233,8 +233,17 @@ namespace TABMultiplayer
         public int TestWinAtTick { get; private set; }
         /// <summary>Test only: a replay folder whose recorded orders every window sends as its own player (Determinism.ReplayFeed).</summary>
         public string TestFeedReplay { get; private set; } = "";
+        /// <summary>The host page's last Steam lobby choice: friends, public or off (remembered by the UI).</summary>
+        public string SteamLobby { get; private set; } = "friends";
         /// <summary>Test only: at this tick every army unit gets experience for rank 1..5 in turn (Expert Veterancy).</summary>
         public int TestExperienceAtTick { get; private set; }
+        /// <summary>Test only: with TestExperienceAtTick, every army unit gets this rank (0: ranks 1..5 in turn).</summary>
+        public int TestExperienceRank { get; private set; }
+        /// <summary>Diagnostics: log every gold change between these ticks (Determinism.GoldTrace).</summary>
+        public long TestTraceGoldFrom { get; private set; }
+        public long TestTraceGoldTo { get; private set; }
+        /// <summary>Test switch (default on): compute the economy totals at the end of every logic tick.</summary>
+        public bool TestStatsOnTick { get; private set; } = true;
         /// <summary>Test only (AutoSession host): Expert Veterancy on.</summary>
         public bool AutoSessionVeterancy { get; private set; }
 
@@ -588,7 +597,12 @@ RestoreSaveOnStart =
                 config.TestDesyncZombies = GetBool(values, "TestDesyncZombies", false);
                 config.TestWinAtTick = GetInt(values, "TestWinAtTick", 0);
                 if (values.TryGetValue("TestFeedReplay", out var feed)) config.TestFeedReplay = feed.Trim();
+                if (values.TryGetValue("SteamLobby", out var sl)) config.SteamLobby = sl.Trim().ToLowerInvariant();
                 config.TestExperienceAtTick = GetInt(values, "TestExperienceAtTick", 0);
+                config.TestExperienceRank = GetInt(values, "TestExperienceRank", 0);
+                config.TestTraceGoldFrom = GetInt(values, "TestTraceGoldFrom", 0);
+                config.TestTraceGoldTo = GetInt(values, "TestTraceGoldTo", 0);
+                config.TestStatsOnTick = GetBool(values, "TestStatsOnTick", true);
                 config.AutoSessionVeterancy = GetBool(values, "AutoSessionVeterancy", false);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
                 config.TestPhysicsOnTickThread = GetBool(values, "TestPhysicsOnTickThread", false);

@@ -100,7 +100,9 @@ namespace TABMultiplayer.Settlements
                 foreach (var u in DXGame.Current.Entities.OfType<ZX.Entities.HumanArmyUnit>().Where(u => !u.Disposed).OrderBy(u => u.ID))
                 {
                     int v = u.get_Params()?.ExperienceNeededToVeteran ?? 0;
-                    u.AddExperience((v > 0 ? v : 600) * factor[n++ % factor.Length] - u.Experience);
+                    int fixedRank = Determinism.DeterminismTest.CurrentConfig?.TestExperienceRank ?? 0;
+                    u.AddExperience((v > 0 ? v : 600) * factor[fixedRank > 0 ? Math.Min(fixedRank, 5) - 1 : n % factor.Length] - u.Experience);
+                    n++;
                 }
                 Log.Info("Test: " + n + " army unit(s) got experience for ranks 1-5 at tick " + tick);
             }

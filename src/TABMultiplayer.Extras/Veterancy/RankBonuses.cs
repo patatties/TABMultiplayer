@@ -94,11 +94,23 @@ namespace TABMultiplayer.Extras.Veterancy
         }
 
         /// <summary>Every hit of a ranked unit (direct, area, projectile) does more damage.</summary>
-        private static void DamagePrefix(ZXEntity actor, ref int damage)
+        private static void DamagePrefix(ZXEntity actor, ZXEntity zxEntity, ref int damage)
         {
-            if (damage <= 0 || !(actor is HumanArmyUnit)) return;
+            if (damage <= 0 || !(actor is HumanArmyUnit unit) || Abilities.Dealing) return; // an ability's damage is fixed
             int extra = Of(actor).Damage;
             if (extra > 0) damage = damage * (100 + extra) / 100;
+            int rank = ExpertVeterancy.Rank(unit);
+            // Ranger rank 5, Deadeye: 15% of its shots kill a small zombie (Power 5 or less) outright. No random number: a
+            // hash of the shooter, the target and the shooter's own experience (never the target's life: other shooters
+            // change that on other entity threads at the same time), the same on every PC.
+            if (unit is Ranger && rank >= 5 && zxEntity is Zombie && (zxEntity.get_Params()?.Power ?? 99) <= 5)
+            {
+                ulong h = (actor.ID * 2654435761UL) ^ (zxEntity.ID * 40503UL) ^ ((ulong)unit.Experience * 97UL);
+                h ^= h >> 29;
+                if (h % 100 < 15) damage = Math.Max(damage, 100000); // through any armour
+            }
+            // Mutant rank 2+, life steal: a quarter of the damage dealt comes back as its own life.
+            if (unit is Mutant && rank >= 2) unit.get_CLife()?.AddLife(Math.Max(1, damage / 4));
         }
 
         /// <summary>After a ranked unit's attack, its recovery wait is shorter.</summary>

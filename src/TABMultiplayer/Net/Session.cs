@@ -129,7 +129,9 @@ namespace TABMultiplayer.Net
         /// <summary>LAN discovery answer for this lobby (called on the responder thread; reads simple fields only).</summary>
         public static string LanAnswer() =>
             "TABMP!|1|" + Clean(Slots[0].Name) + "|" + TcpPort + "|" + Slots.Count(s => s.Taken) + "|" + Slots.Count(s => s.Taken || s.Open)
-            + "|" + BuildInfo.Id + "|" + Current + "|" + Clean(SaveName) + "|" + (HasPassword ? 1 : 0);
+            + "|" + BuildInfo.Id + "|" + Current + "|" + Clean(SaveName) + "|" + (HasPassword ? 1 : 0)
+            // Lobby browser (2026-12-04): mode, what is played, rules. Older versions read only the fields before.
+            + "|" + GameModeNames[(int)Kind] + "|" + (Mode == "save" ? SaveName ?? "" : "New map: " + MapSettings.Describe()).Replace("|", "/") + "|" + SteamNet.RulesText();
 
         private static string Clean(string s) => (s ?? "").Replace("|", "/").Replace(",", " ").Replace(";", " ").Trim();
 

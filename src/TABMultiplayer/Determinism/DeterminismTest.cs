@@ -62,6 +62,8 @@ namespace TABMultiplayer.Determinism
                 ChaseGroupsFix.Enabled = _config.TestChaseGroupsFix;
                 LogicThreadPriority.Level = _config.TestLogicThreadPriority;
                 FastEntityUpdate.ParallelPass = _config.TestParallelEntityPass;
+                GoldTrace.From = _config.TestTraceGoldFrom; GoldTrace.To = _config.TestTraceGoldTo;
+                StatsOnTick = _config.TestStatsOnTick;
                 if (ParallelZombies.PerformanceMode) Log.Info("ParallelZombies: performance mode on (idle zombies far from every colony think every 2nd tick)");
                 if (sessionGame)
                 {
@@ -243,6 +245,9 @@ namespace TABMultiplayer.Determinism
             }
         }
 
+        /// <summary>ini TestStatsOnTick (default on): the economy totals at the end of every tick (see OnLogicTick).</summary>
+        public static bool StatsOnTick = true;
+
         private static void OnLogicTick()
         {
             try
@@ -250,6 +255,14 @@ namespace TABMultiplayer.Determinism
                 SimScheduler.RunDue();
                 TABMultiplayer.Settlements.Defeat.OnTickEnd(DeterministicClock.Ticks);
                 TABMultiplayer.Settlements.Mayors.OnTickEnd(DeterministicClock.Ticks);
+                GoldTrace.OnTickEnd(DeterministicClock.Ticks);
+                Extras.ExtrasLoader.OnTickEnd(DeterministicClock.Ticks); // optional rules (Expert Veterancy abilities); nothing when not loaded
+                // The economy totals (gold income, storage, army upkeep) for the next tick: the game computes them at every drawn
+                // frame start, and the tick that pays out gold uses them. How many frames fall between two ticks differs per
+                // PC (frame rate, catching up), so a payout could use older totals on one PC (found 2026-12-04: a replay's
+                // gold went another way at a payout, 4 runs in 5). Computed here at the end of every tick as well, the same
+                // on every PC. The computation reads the buildings and units only (no state of its own).
+                if (StatsOnTick && ZX.ZXLevelState.get_EnableUpdateResourceStats()) ZX.ZXLevelState.get_Current()?.UpdateResourcesStats();
                 long hashStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (Net.Lockstep.Active) Net.Lockstep.OnTickEnd(DeterministicClock.Ticks);
                 if (Profiler.Enabled) Profiler.Add("mod:lockstep state hash", System.Diagnostics.Stopwatch.GetTimestamp() - hashStart);

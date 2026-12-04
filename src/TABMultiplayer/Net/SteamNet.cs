@@ -259,6 +259,15 @@ namespace TABMultiplayer.Net
             Session.Post(() => Session.RaiseChanged("Steam lobby ready (" + (HostedKind == LobbyKind.Public ? "public" : "friends only") + "). Invite friends with the Steam button."));
         }
 
+        /// <summary>The game rules that differ from the game's own, short (lobby browser).</summary>
+        public static string RulesText()
+        {
+            var rules = new List<string>();
+            if (Session.ExpertVeterancy) rules.Add("Expert veterancy");
+            if (Math.Abs(Session.ResourceFactor - 1f) > 0.001f) rules.Add("resources x" + Session.ResourceFactor.ToString("0.#", CultureInfo.InvariantCulture));
+            return string.Join(", ", rules);
+        }
+
         /// <summary>Host: describe the game in the lobby data (for the lists).</summary>
         public static void UpdateLobbyData()
         {
@@ -273,6 +282,10 @@ namespace TABMultiplayer.Net
                 SteamMatchmaking.SetLobbyData(Lobby, "save", Session.SaveName ?? "");
                 SteamMatchmaking.SetLobbyData(Lobby, "locked", Session.HasPassword ? "1" : "0");
                 SteamMatchmaking.SetLobbyData(Lobby, "phase", Session.Current.ToString());
+                // For the lobby browser (user, 2026-12-04: strangers find and join each other's games): mode, what is played, rules.
+                SteamMatchmaking.SetLobbyData(Lobby, "mode", Session.GameModeNames[(int)Session.Kind]);
+                SteamMatchmaking.SetLobbyData(Lobby, "start", Session.Mode == "save" ? Session.SaveName ?? "" : "New map: " + Session.MapSettings.Describe());
+                SteamMatchmaking.SetLobbyData(Lobby, "rules", RulesText());
             }
             catch (Exception ex)
             {
@@ -538,7 +551,7 @@ namespace TABMultiplayer.Net
         public sealed class Found
         {
             public CSteamID Lobby;
-            public string Name = "", Save = "", Build = "", Phase = "";
+            public string Name = "", Save = "", Build = "", Phase = "", Mode = "", Start = "", Rules = "";
             public int Players, MaxPlayers;
             public bool Locked, Friend;
 
@@ -607,6 +620,9 @@ namespace TABMultiplayer.Net
                 Save = SteamMatchmaking.GetLobbyData(lobby, "save"),
                 Build = SteamMatchmaking.GetLobbyData(lobby, "build"),
                 Phase = SteamMatchmaking.GetLobbyData(lobby, "phase"),
+                Mode = SteamMatchmaking.GetLobbyData(lobby, "mode"),
+                Start = SteamMatchmaking.GetLobbyData(lobby, "start"),
+                Rules = SteamMatchmaking.GetLobbyData(lobby, "rules"),
                 Locked = SteamMatchmaking.GetLobbyData(lobby, "locked") == "1",
                 Friend = friend || (existing?.Friend ?? false),
             };

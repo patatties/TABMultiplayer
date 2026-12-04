@@ -55,9 +55,15 @@ namespace TABMultiplayer.Extras
 
         public static bool IsOn(string rule) => Active.ContainsKey(rule);
 
+        /// <summary>End of every logic tick (logic thread, called by the core while this assembly is loaded).</summary>
+        public static void OnTickEnd(long tick)
+        {
+            if (Active.ContainsKey("veterancy")) Veterancy.Abilities.OnTickEnd(tick);
+        }
+
         private static void Reset(string rule)
         {
-            if (rule == "veterancy") Veterancy.ExpertVeterancy.Reset();
+            if (rule == "veterancy") { Veterancy.ExpertVeterancy.Reset(); Veterancy.Abilities.Reset(); }
         }
 
         /// <summary>For the core's chevrons: a unit's rank 0..5 (0 when the rule is off or the unit has none).</summary>

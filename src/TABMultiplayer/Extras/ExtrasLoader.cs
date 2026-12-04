@@ -19,6 +19,7 @@ namespace TABMultiplayer.Extras
         private static Type _entry;
         private static bool _failed;
         private static Func<object, int> _rankOf;
+        private static Action<long> _tickEnd;
 
         /// <summary>Before every level load (main thread, no tick): the rules of this game.</summary>
         public static void BeforeLevelLoad(bool sessionGame)
@@ -28,6 +29,13 @@ namespace TABMultiplayer.Extras
             if (!Load()) return;
             try { _entry.GetMethod("Set").Invoke(null, new object[] { "veterancy", veterancy }); }
             catch (Exception ex) { Log.Error("Extras: could not switch Expert Veterancy " + (veterancy ? "on" : "off"), ex); }
+        }
+
+        /// <summary>End of every logic tick (logic thread): the rules' own per-tick work (abilities). Nothing before the first load.</summary>
+        public static void OnTickEnd(long tick)
+        {
+            if (_tickEnd == null) return;
+            try { _tickEnd(tick); } catch (Exception ex) { Log.Error("Extras: tick end failed", ex); }
         }
 
         /// <summary>A unit's Expert Veterancy rank, 0 when the rule is off (UI: chevrons).</summary>
@@ -61,6 +69,7 @@ namespace TABMultiplayer.Extras
                 };
                 _entry.GetMethod("Init").Invoke(null, new object[] { services });
                 _rankOf = (Func<object, int>)Delegate.CreateDelegate(typeof(Func<object, int>), _entry.GetMethod("RankOf"));
+                _tickEnd = (Action<long>)Delegate.CreateDelegate(typeof(Action<long>), _entry.GetMethod("OnTickEnd"));
                 Log.Info("Extras: loaded " + asm.GetName().Name + " (" + bytes.Length + " bytes)");
                 return true;
             }

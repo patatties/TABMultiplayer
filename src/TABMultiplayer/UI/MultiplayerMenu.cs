@@ -45,7 +45,20 @@ namespace TABMultiplayer.UI
             public string Build => Lan?.Build ?? Steam.Build;
             public string Players => Lan != null ? Lan.Players + "/" + Lan.MaxPlayers : Steam.Players + "/" + Steam.MaxPlayers;
             public string Save => Lan?.Save ?? Steam.Save;
-            public string Where => Lan != null ? "LAN " + Lan.Address : Steam.Friend ? "Steam (friend)" : "Steam";
+            public string Where => Lan != null ? "LAN " + Lan.Address : Steam.Friend ? "Steam friend" : "Steam (public)";
+            public string Mode => Lan?.Mode ?? Steam.Mode;
+            /// <summary>What is played: the save, or "New map: ..." (Steam), plus rules that differ from the game's own.</summary>
+            public string Game
+            {
+                get
+                {
+                    string start = Lan != null ? (Lan.Start.Length > 0 ? Lan.Start : Save) : Steam.Start.Length > 0 ? Steam.Start : Save;
+                    string rules = Lan?.Rules ?? Steam.Rules;
+                    return rules.Length > 0 ? start + " (" + rules + ")" : start;
+                }
+            }
+            public string Phase => Lan?.Phase ?? Steam.Phase;
+            public string Status => !SameBuild ? "other version" : Phase == "InGame" || Phase == "Starting" ? "playing" : Joinable ? "open" : "full";
         }
 
         private static List<Entry> _found = new List<Entry>();
@@ -285,13 +298,19 @@ namespace TABMultiplayer.UI
 
         private static void CreateFindPage(DXScrollablePanel panel)
         {
+            try
+            {
+                string kind = Config.Load(ModEntry.Mod.ModPath).SteamLobby;
+                _steamKind = kind == "public" ? SteamNet.LobbyKind.Public : kind == "off" ? SteamNet.LobbyKind.Off : SteamNet.LobbyKind.FriendsOnly;
+            }
+            catch { }
             DXObject c = panel.Content;
             float w = panel.ContentWidth, y = U * 5f;
-            Label(c, 0, y, w, "Games on your network", title: true);
+            Label(c, 0, y, w, "Open games", title: true);
             Label(c, 0, y + U * 4f, w, "Your mod: " + BuildInfo.Display(), align: ContentAlignment.MiddleRight).ColorHue = Color.LightGray;
             y += U * 30f;
             float listH = panel.Height - U * 175f;
-            _games = List(c, 0, y, w, listH, ("Name", 34f), ("Players", 12f), ("Save / map", 26f), ("Where", 14f), ("Version", 14f));
+            _games = List(c, 0, y, w, listH, ("Host", 19f), ("Slots", 10f), ("Mode", 12f), ("Game", 33f), ("Status", 11f), ("Where", 15f));
             _games.RowActivated += _ => JoinSelected();
             y += listH + U * 8f;
             Button(c, 0, y, U * 120f, "Refresh", Search);
@@ -332,19 +351,49 @@ namespace TABMultiplayer.UI
         {
             if (_lanResult == null || _steamResult == null) return;
             _searching = false;
-            _found = _steamResult.Select(s => new Entry { Steam = s }).Concat(_lanResult.Select(g => new Entry { Lan = g })).ToList();
+            // Joinable games first (same version, open), then those being played, then other versions; friends before strangers.
+            // One row per game: a game answers on every network card (and on 127.0.0.1 on the same PC), and a hosted Steam
+            // lobby is the same game again. Keep the first LAN answer per host and port; drop a LAN row whose Steam lobby
+            // (same host name and version) is in the list (Steam shows more and joins without an address).
+            var lan = _lanResult.GroupBy(g => g.Name + "|" + g.TcpPort + "|" + g.Build).Select(g => g.First())
+                .Where(g => !_steamResult.Any(s => s.Name == g.Name && s.Build == g.Build)).ToList();
+            _found = _steamResult.Select(s => new Entry { Steam = s }).Concat(lan.Select(g => new Entry { Lan = g }))
+                .OrderBy(e => e.Joinable ? 0 : e.SameBuild ? 1 : 2).ThenBy(e => e.Steam != null && !e.Steam.Friend ? 1 : 0).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            _lastSearch.Restart();
             if (_window == null) return;
             _games.DeleteAllRows();
             foreach (Entry e in _found)
             {
                 Color color = e.Joinable ? Color.White : Color.Gray;
-                _games.AddRow(Cell(e.Name + (e.Locked ? " [password]" : ""), color), Cell(e.Players, color), Cell(e.Save, color),
-                    Cell(e.Where, color), Cell(e.SameBuild ? "OK" : "other build", e.SameBuild ? Color.LightGreen : Color.Salmon));
+                Color status = e.Status == "open" ? Color.LightGreen : e.Status == "other version" ? Color.Salmon : Color.Khaki;
+                _games.AddRow(Cell(e.Name + (e.Locked ? " [password]" : ""), color), Cell(e.Players, color), Cell(e.Mode, color), Cell(e.Game, color),
+                    Cell(e.Status, status), Cell(e.Where, color));
             }
             _games.Update();
-            if (_found.Count > 0) _games.SelectedIndex = 0;
-            _findStatus.Text = _statusBeforeSearch + (_found.Count == 0 ? "No games found. Host one, or connect by IP address." : _found.Count + " game(s) found.");
+            // Keep the player's choice when the list refreshes itself.
+            int keep = _selectedKey == null ? -1 : _found.FindIndex(e => Key(e) == _selectedKey);
+            if (keep >= 0) _games.SelectedIndex = keep; else if (_found.Count > 0) _games.SelectedIndex = 0;
+            int open = _found.Count(e => e.Joinable), publicSteam = _found.Count(e => e.Steam != null && !e.Steam.Friend), friends = _found.Count(e => e.Steam != null && e.Steam.Friend), onLan = _found.Count(e => e.Lan != null);
+            _findStatus.Text = _statusBeforeSearch + (_found.Count == 0 ? "No games found yet. Host one (Steam lobby: Public, so anyone can find it), or connect by IP address."
+                : open + " open - Steam " + publicSteam + ", friends " + friends + ", network " + onLan + " (refreshes itself)");
             _statusBeforeSearch = "";
+        }
+
+        private const int AutoRefreshSec = 15;
+        private static readonly System.Diagnostics.Stopwatch _lastSearch = new System.Diagnostics.Stopwatch();
+        private static string _selectedKey;
+        private static string Key(Entry e) => e.Steam != null ? "steam:" + e.Steam.Lobby.m_SteamID : "lan:" + e.Lan.Address + ":" + e.Lan.TcpPort;
+
+        /// <summary>The Find page refreshes itself while it is open (main thread, every frame through the test poll).</summary>
+        private static void AutoRefresh()
+        {
+            if (_window == null || _searching || Session.Current != Session.Phase.Idle) return;
+            try { if (_window.TabControl.SelectedIndex != PageFind) return; } catch { return; }
+            int sel = _games?.SelectedIndex ?? -1;
+            if (sel >= 0 && sel < _found.Count) _selectedKey = Key(_found[sel]);
+            if (_lastSearch.IsRunning && _lastSearch.Elapsed.TotalSeconds < AutoRefreshSec) return;
+            _lastSearch.Restart();
+            Search();
         }
 
         private static void JoinSelected()
@@ -400,6 +449,8 @@ namespace TABMultiplayer.UI
             _steamBox = new OptionBox(c, 0, y, U * 410f, U * 160f, U * 22f, "Steam lobby", i =>
             {
                 _steamKind = i == 0 ? SteamNet.LobbyKind.FriendsOnly : i == 1 ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.Off;
+                // Remembered for the next time (user, 2026-12-04: a lobby browser where strangers find each other's games).
+                try { Config.SetValue(ModEntry.Mod.ModPath, "SteamLobby", _steamKind == SteamNet.LobbyKind.Public ? "public" : _steamKind == SteamNet.LobbyKind.Off ? "off" : "friends"); } catch { }
                 Refresh();
             });
             y += U * 32f;
@@ -665,6 +716,7 @@ namespace TABMultiplayer.UI
                 TestPoll.Restart();
                 try
                 {
+                    AutoRefresh();
                     string path = Path.Combine(ModEntry.Mod.ModPath, "uicmd" + Instance.FileSuffix + ".trigger");
                     if (!File.Exists(path)) return;
                     string[] lines = File.ReadAllLines(path);
