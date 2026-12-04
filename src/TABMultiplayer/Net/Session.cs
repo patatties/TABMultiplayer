@@ -923,8 +923,11 @@ namespace TABMultiplayer.Net
             else Send(1, "S.SEL|" + list);
         }
 
-        /// <summary>A teammate placed a building (player, command ID, mouse world position). Display only; the receiver queues it.</summary>
-        public static event Action<int, int, System.Drawing.PointF> RemoteGhost;
+        /// <summary>
+        /// A teammate placed a building (player, command ID, mouse world position, the order's target cell area or empty).
+        /// Display only; the receiver queues it.
+        /// </summary>
+        public static event Action<int, int, System.Drawing.PointF, System.Drawing.Rectangle> RemoteGhost;
 
         /// <summary>
         /// Our placement, for the teammates' ghosts (user, 2026-12-03/04: see what the others place, also while paused). A
@@ -932,10 +935,13 @@ namespace TABMultiplayer.Net
         /// leaves at its boundary (the host's only when that boundary closes, which never happens while paused); this message
         /// leaves at the click. Never in versus (it would show the enemy's building plans).
         /// </summary>
-        public static void SendGhost(int commandId, System.Drawing.PointF mouse)
+        public static void SendGhost(int commandId, System.Drawing.PointF mouse, System.Drawing.Rectangle area)
         {
             if (Current != Phase.InGame) return;
-            string body = commandId.ToString(CultureInfo.InvariantCulture) + "|" + mouse.X.ToString("R", CultureInfo.InvariantCulture) + "|" + mouse.Y.ToString("R", CultureInfo.InvariantCulture);
+            // The target cell area is where the building will stand (the game's cursor centres it on the clicked cell, and the
+            // player may have turned it): the teammates draw exactly that, not a guess from the mouse.
+            string body = commandId.ToString(CultureInfo.InvariantCulture) + "|" + mouse.X.ToString("R", CultureInfo.InvariantCulture) + "|" + mouse.Y.ToString("R", CultureInfo.InvariantCulture)
+                + "|" + area.X.ToString(CultureInfo.InvariantCulture) + "|" + area.Y.ToString(CultureInfo.InvariantCulture) + "|" + area.Width.ToString(CultureInfo.InvariantCulture) + "|" + area.Height.ToString(CultureInfo.InvariantCulture);
             if (IsHost) RelayGhost(1, body);
             else Send(1, "S.GHOST|" + body);
         }
@@ -953,11 +959,15 @@ namespace TABMultiplayer.Net
                 if (p != placer && SeesGhostsOf(p, placer)) Send(p, "S.GHOST|" + placer + "|" + body);
         }
 
-        private static void RaiseGhost(int player, string id, string x, string y)
+        /// <summary>f = the fields after the player: command|x|y[|areaX|areaY|areaW|areaH].</summary>
+        private static void RaiseGhost(int player, string[] f)
         {
-            if (!int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cmd)) return;
-            if (!float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out float fx) || !float.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out float fy)) return;
-            try { RemoteGhost?.Invoke(player, cmd, new System.Drawing.PointF(fx, fy)); }
+            if (f.Length < 3) return;
+            if (!int.TryParse(f[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int cmd)) return;
+            if (!float.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float fx) || !float.TryParse(f[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float fy)) return;
+            var area = System.Drawing.Rectangle.Empty;
+            if (f.Length >= 7) area = new System.Drawing.Rectangle(ParseInt(f[3], 0), ParseInt(f[4], 0), ParseInt(f[5], 0), ParseInt(f[6], 0));
+            try { RemoteGhost?.Invoke(player, cmd, new System.Drawing.PointF(fx, fy), area); }
             catch (Exception ex) { Log.Error("Session: a teammate's ghost failed", ex); }
         }
 
@@ -1143,16 +1153,17 @@ namespace TABMultiplayer.Net
                     else if (!IsHost && p.Length > 3) RaisePing(ParseInt(p[3], 0), x, y);
                     break;
                 }
-                case "S.GHOST": // client -> host: S.GHOST|command|x|y; host -> all: S.GHOST|player|command|x|y (display only)
+                case "S.GHOST": // client -> host: S.GHOST|command|x|y|ax|ay|aw|ah; host -> teammates: S.GHOST|player|command|... (display only)
                     if (IsHost && from > 1 && p.Length > 3)
                     {
-                        RelayGhost(from, p[1] + "|" + p[2] + "|" + p[3]);
-                        if (SeesGhostsOf(1, from)) RaiseGhost(from, p[1], p[2], p[3]);
+                        string[] fields = p.Skip(1).ToArray();
+                        RelayGhost(from, string.Join("|", fields));
+                        if (SeesGhostsOf(1, from)) RaiseGhost(from, fields);
                     }
                     else if (!IsHost && p.Length > 4)
                     {
                         int who = ParseInt(p[1], 0);
-                        if (who >= 1 && who <= MaxPlayers && who != Lockstep.LocalPlayer) RaiseGhost(who, p[2], p[3], p[4]);
+                        if (who >= 1 && who <= MaxPlayers && who != Lockstep.LocalPlayer) RaiseGhost(who, p.Skip(2).ToArray());
                     }
                     break;
                 case "S.SEL": // client -> host: S.SEL|ids; host -> all: S.SEL|player|ids

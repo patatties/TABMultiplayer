@@ -16,17 +16,19 @@ namespace TABMultiplayer.UI
     /// <summary>
     /// A placed building shows at once (user, 2026-12-02: "in pauze plaats je een gebouw, maar er komt geen ghost"). In a
     /// multiplayer game a placement is an order that the lockstep applies on a later tick, and during the pause no tick
-    /// comes, so nothing showed until unpausing. Now the local player's pending placements are drawn with the game's own
-    /// placement cursor (OCellAreaCursor) at their cell, a little transparent, until that order is applied (then the real
-    /// building takes over), or the level ends. Display only: no entity is created, nothing of the simulation changes.
+    /// comes, so nothing showed until unpausing. Now the local player's pending placements are drawn on the order's target
+    /// cells, until that order is applied (then the real building takes over), or the level ends. Display only: no entity
+    /// is created, nothing of the simulation changes.
     ///
     /// Teammates' placements too (user, 2026-12-03/04: "in co-op, also while paused"). A placement sends a side message at
     /// the click (Session S.GHOST, like a ping; never through the lockstep), and the teammates draw it in the placer's
     /// colour until the order is applied on its tick, or 10 s of running game passed (a refused placement). Strictly display
     /// only, built on 2026-12-04 to avoid every hazard of the first try (2c9aeaf, reverted):
-    /// - no OCellAreaCursor for a teammate's ghost: that cursor writes the shared command template's position and cell,
-    ///   reads the simulation grid (CanBeBuiltAtCell) and adds an energy preview. A teammate's ghost is a plain container
-    ///   of the cursor's own cell tiles plus a copy of the building's picture;
+    /// - no OCellAreaCursor for any ghost (ours too since the second test round): that cursor writes the shared command
+    ///   template's position and cell, reads the simulation grid (CanBeBuiltAtCell) and adds an energy preview. A ghost is
+    ///   a plain container of the cursor's cell tiles with a pulsing outline in the player's colour, in the layer above
+    ///   buildings, plus the building's picture made from the template's gallery image (the template never had a scene
+    ///   object: the game draws no building under its own cursor);
     /// - the building type comes from the game's fixed command list (ZXGame.Commands, made once at start), never from the
     ///   entity list;
     /// - the network only queues; everything is created and removed on the main thread in Frame() and Applied() (frame start);
@@ -37,9 +39,8 @@ namespace TABMultiplayer.UI
     {
         private sealed class Ghost
         {
-            public OCellAreaCursor Cursor;  // own ghosts: the game's placement cursor (cells, red where blocked)
-            public DXObject Cells;          // teammates' ghosts: a container of plain cell tiles
-            public DXObject Image;
+            public DXObject Cells;          // a container of cell tiles plus a coloured outline, above buildings
+            public List<DXObject> Pictures = new List<DXObject>(); // the building's picture(s), in the object layer
             public int Player;
             public int CommandId;
             public PointF Mouse;
@@ -56,7 +57,7 @@ namespace TABMultiplayer.UI
         private static int _seenGeneration;
 
         private static readonly List<Ghost> Ghosts = new List<Ghost>();
-        private static readonly ConcurrentQueue<(int Player, int CommandId, PointF Mouse)> Incoming = new ConcurrentQueue<(int, int, PointF)>();
+        private static readonly ConcurrentQueue<(int Player, int CommandId, PointF Mouse, Rectangle Area)> Incoming = new ConcurrentQueue<(int, int, PointF, Rectangle)>();
 
         /// <summary>Orders applied in the last seconds (player, command, mouse): a teammate's hint that arrives after its order is not shown.</summary>
         private static readonly List<(int Player, int CommandId, PointF Mouse, long At)> RecentlyApplied = new List<(int, int, PointF, long)>();
@@ -64,42 +65,36 @@ namespace TABMultiplayer.UI
 
         private static bool _hooked;
 
-        /// <summary>Test counters (RemoteGhostTest): teammates' ghosts shown, taken over by their applied order, expired.</summary>
-        public static long RemoteShown, RemoteApplied, RemoteExpired;
+        /// <summary>Test counters (RemoteGhostTest): teammates' ghosts shown, taken over by their applied order, expired, cleared by a level load.</summary>
+        public static long RemoteShown, RemoteApplied, RemoteExpired, RemoteCleared;
 
         /// <summary>A placement was just deferred to the lockstep (main thread, input time).</summary>
         public static void Placed(ZXSystem_GameLevel level, int commandId, PointF mouse)
         {
             try
             {
-                // (No LogicOverlapping check any more: the placement cursor only moves the command's preview entity, a template
-                // outside the simulation, which the game's own cursor moves every frame too. The check dropped ghosts.)
                 if (level == null) return;
                 if (!(level._CurrentCommand is EntityCommand ec) || ec.Entity == null || !(ec is Build || ec is EntityBonusCreation)) return;
-                var cursor = new OCellAreaCursor();
-                cursor.Show(ec.Entity, level._MouseCell); // the building's cells, as the game's own placement cursor shows them
-                cursor.Opacity = 0.6f;
-                // The building itself (user, 2026-12-03: "the ghosts of the buildings must show while paused"): the cells alone
-                // were all that showed, because the game draws the building at its cursor with the command's one preview
-                // entity, which follows the mouse. A copy of that picture stays on this ghost's cells.
-                DXObject image = CopyPicture(ec.Entity, cursor.Center, 1f);
-                var ghost = new Ghost { Cursor = cursor, Image = image, Player = Lockstep.LocalPlayer, CommandId = commandId, Mouse = mouse, Area = level._CurrentTarget.get_CellArea(), What = ec.Entity.GetType().Name };
+                // Where the building will stand: the order's own target cell area (the game's cursor centred it on the clicked
+                // cell, turned or not). 2026-12-04: our ghost used a fresh OCellAreaCursor shown once, which keeps the left edge
+                // of its first 1x1 size, so a 3x1 gate showed one cell off; and that cursor wrote the shared template's cell.
+                Rectangle area = level._CurrentTarget.get_CellArea();
+                if (area.Width <= 0 || area.Height <= 0) area = AreaAround(ec.Entity, level._MouseCell);
+                Ghost ghost = Draw(Lockstep.LocalPlayer, ec.Entity, area, commandId, mouse, level._MouseCell);
                 Ghosts.Add(ghost);
-                // Diagnostics (2026-12-04): our own ghost is the visible reference for a teammate's ghost.
-                Log.Info("PendingBuildGhosts: own " + ghost.What + " ghost at " + level._MouseCell + ": cells " + Describe(cursor) + "; picture " + (image == null ? "none (template has no scene object)" : Describe(image)));
-                ghost.DescribeNextFrame = true;
-                if (ec is Build) Session.SendGhost(commandId, mouse); // the teammates see it at once, also while paused
+                Log.Info("PendingBuildGhosts: own " + ghost.What + " ghost on " + area + ": cells " + Describe(ghost.Cells) + "; picture " + PictureText(ghost));
+                if (ec is Build) Session.SendGhost(commandId, mouse, area); // the teammates see it at once, also while paused
             }
             catch (Exception ex) { Log.Error("PendingBuildGhosts: could not show a ghost", ex); }
         }
 
         /// <summary>Network: a teammate placed a building (Session S.GHOST, sent at their click). Only queued here.</summary>
-        private static void OnRemoteGhost(int player, int commandId, PointF mouse)
+        private static void OnRemoteGhost(int player, int commandId, PointF mouse, Rectangle area)
         {
             if (player == Lockstep.LocalPlayer || commandId == -1) return;
             // During a (re)load the hint belongs to the game being replaced: dropped (a resync reloads the host's save).
             if (!Determinism.DeterminismTest.LevelReady) { Log.Info("PendingBuildGhosts: player " + player + "'s placement hint dropped (level loading)"); return; }
-            Incoming.Enqueue((player, commandId, mouse));
+            Incoming.Enqueue((player, commandId, mouse, area));
         }
 
         /// <summary>Main thread (Frame): the queued teammates' placements become ghosts.</summary>
@@ -116,39 +111,59 @@ namespace TABMultiplayer.UI
                     Build build = ZXGame.get_Current()?.Commands?.OfType<Build>().FirstOrDefault(c => c.ID == item.CommandId);
                     ZXEntity template = build?.Entity; // the command's preview entity (made in presentation scope: no simulation IDs)
                     if (template == null) continue;
-                    Point cell = DXWorldGrid.CellFromPoint(item.Mouse); // as the game turns the mouse into its cursor cell
-                    Size size = template.CellSize;
-                    int w = Math.Max(1, size.Width), h = Math.Max(1, size.Height);
-                    // The same centre as the game's placement cursor (OCellAreaCursor.SetCell), without touching the template.
-                    PointF center = DXWorldGrid.PointFromCell_Center(cell);
-                    if (!template.IsOneCellSize)
-                    {
-                        if (w % 2 == 0) center.X += 0.5f;
-                        if (h % 2 == 0) center.Y += 0.5f;
-                    }
-                    var area = new Rectangle((int)Math.Floor(center.X - w / 2f + 0.001f), (int)Math.Floor(center.Y - h / 2f + 0.001f), w, h);
-                    DXObject cells = CellTiles(w, h, center, Settlements.Colors.PlayerColor(player));
-                    DXObject image = CopyPicture(template, center, 0.9f);
-                    var ghost = new Ghost { Cells = cells, Image = image, Player = player, CommandId = item.CommandId, Mouse = item.Mouse, Area = area, What = template.GetType().Name, Cell = cell, DescribeNextFrame = true };
+                    Point cell = DXWorldGrid.CellFromPoint(item.Mouse);
+                    Rectangle area = item.Area.Width > 0 && item.Area.Height > 0 ? item.Area : AreaAround(template, cell); // older builds send no area
+                    Ghost ghost = Draw(player, template, area, item.CommandId, item.Mouse, cell);
                     Ghosts.Add(ghost);
                     RemoteShown++;
-                    Log.Info("PendingBuildGhosts: player " + player + "'s " + template.GetType().Name + " shows as a ghost at " + cell + " (" + w + "x" + h + ", not applied yet" + (DXGame.Current?.Paused == true ? ", paused" : "") + ")");
-                    Log.Info("PendingBuildGhosts: teammate ghost objects: cells " + Describe(cells) + ", first tile " + (cells.HasChildren ? Describe(cells.Children.First()) : "none")
-                        + "; picture " + (image == null ? "none (template.SceneObject is " + (template.SceneObject == null ? "null" : "set, no isometric grid") + ")" : Describe(image)));
+                    Log.Info("PendingBuildGhosts: player " + player + "'s " + ghost.What + " shows as a ghost on " + area + " (clicked " + cell + ", not applied yet" + (DXGame.Current?.Paused == true ? ", paused" : "") + ")");
+                    Log.Info("PendingBuildGhosts: teammate ghost objects: cells " + Describe(ghost.Cells) + "; picture " + PictureText(ghost));
                     if (Determinism.DeterminismTest.CurrentConfig?.TestCenterOnRemoteGhost == true) ZXSystem_GameLevel.get_Current()?.CenterCameraAtCell(cell, 14);
                 }
                 catch (Exception ex) { Log.Error("PendingBuildGhosts: could not show a teammate's ghost", ex); }
             }
         }
 
-        /// <summary>The cursor's own cell tiles, w x h, turned from green to the player's colour. A plain picture in the scene.</summary>
-        private static DXObject CellTiles(int w, int h, PointF center, Color color)
+        /// <summary>
+        /// The cells a building of this size covers when the game's placement cursor stands on <paramref name="cell"/>
+        /// (OCellAreaCursor.SetCell with the cursor already at the building's size): centred, half a cell further for even sizes.
+        /// </summary>
+        private static Rectangle AreaAround(ZXEntity template, Point cell)
         {
+            int w = Math.Max(1, (int)Math.Round(template.Width)), h = Math.Max(1, (int)Math.Round(template.Height));
+            PointF c = DXWorldGrid.PointFromCell_Center(cell);
+            if (!template.IsOneCellSize)
+            {
+                if (w % 2 == 0) c.X += 0.5f;
+                if (h % 2 == 0) c.Y += 0.5f;
+            }
+            return new Rectangle((int)Math.Round(c.X - w / 2f), (int)Math.Round(c.Y - h / 2f), w, h);
+        }
+
+        /// <summary>
+        /// One ghost, display only: cell tiles in the player's colour with a pulsing outline, in the layer above buildings
+        /// (so it shows on top of a Command Center and never looks like the game's own green cursor), plus the building's
+        /// picture standing where it will stand. Nothing of the template is changed; no entity is made.
+        /// </summary>
+        private static Ghost Draw(int player, ZXEntity template, Rectangle area, int commandId, PointF mouse, Point cell)
+        {
+            Color color = Settlements.Colors.PlayerColor(player);
+            var ghost = new Ghost { Player = player, CommandId = commandId, Mouse = mouse, Area = area, What = template.GetType().Name, Cell = cell, DescribeNextFrame = true };
+            ghost.Cells = CellTiles(area, color);
+            try { ghost.Pictures = Pictures(template, area); }
+            catch (Exception ex) { Log.Error("PendingBuildGhosts: the building's picture failed (cells only)", ex); }
+            return ghost;
+        }
+
+        private static DXObject CellTiles(Rectangle area, Color color)
+        {
+            int w = area.Width, h = area.Height;
             var box = new DXObject();
             box.InheritImageAttributes = false;
+            box.X = area.X;
+            box.Y = area.Y;
             box.Width = w;
             box.Height = h;
-            box.Center = center;
             float turn = color.GetHue() - 120f; // the tile is green (hue 120)
             for (int i = 0; i < Math.Min(w, 10); i++)
                 for (int j = 0; j < Math.Min(h, 10); j++)
@@ -159,26 +174,79 @@ namespace TABMultiplayer.UI
                     tile.Y = j;
                     tile.Size = new Size(1, 1);
                     tile.InheritImageAttributes = false;
-                    tile.Opacity = 0.55f;
+                    tile.Opacity = 0.45f;
                     tile.Saturation = 2f;
                     tile.HueRotation = turn;
                     box.AddObject(tile);
                 }
-            DXIsometricGridObject.Current.IsometricMiddle.AddObject(box);
+            // A coloured outline around the whole building, pulsing: tells a ghost from the game's own placement cursor.
+            var outline = new DXObject("TABMP-ghost-outline", DXImage.FromColor(Color.FromArgb(70, color)));
+            outline.InheritImageAttributes = false;
+            outline.X = 0;
+            outline.Y = 0;
+            outline.Width = w;
+            outline.Height = h;
+            outline.Border = new DXShaderEffect_Border(color, 4, DXShaderEffect_Border.TBorderUnit.InPixels, DXShaderEffect_Border.TBorderType.Frame);
+            DXClip pulse = outline.Animation.NewClip(loop: true);
+            pulse.NewTransition(700).RangeOpacity = new DXRange<float?>(1f, 0.35f);
+            pulse.NewTransition(700).RangeOpacity = new DXRange<float?>(0.35f, 1f);
+            box.AddObject(outline);
+            DXIsometricGridObject.Current.IsometricTop.AddObject(box); // above buildings (the layer the game's birds fly in)
             return box;
         }
 
-        /// <summary>A copy of the building's picture (its preview entity's scene object) standing at a world point.</summary>
-        private static DXObject CopyPicture(ZXEntity template, PointF worldCenter, float alpha)
+        /// <summary>
+        /// The building's picture without an entity: the template's visual components (an image or a clip) hold the picture
+        /// in the project's gallery; a plain scene object gets that picture, sized and anchored the way
+        /// DXComponentVisual.UpdateArea does for a real building on these cells. Read only: nothing of the template changes.
+        /// </summary>
+        private static List<DXObject> Pictures(ZXEntity template, Rectangle area)
         {
-            DXObject preview = template.SceneObject;
-            if (preview == null || DXIsometricGridObject.Current == null) return null;
-            var image = (DXObject)preview.Clone();
-            image.Opacity = 0.55f * alpha;
-            DXIsometricGridObject.Current.AddObject(image);
-            image.Center = DXWorldGrid.ScenePointFromWorldPoint(worldCenter);
-            return image;
+            var list = new List<DXObject>();
+            DXEntityTemplate t = template.Template;
+            if (t == null || template.Components == null || DXIsometricGridObject.Current == null) return list;
+            if (t.PerspectiveType != DXEntityTemplate.TypeOfPerspective.Isometric) return list;
+            foreach (DXComponent c in template.Components.ToList())
+            {
+                if (list.Count >= 4) break;
+                if (!(c is DXComponentVisual visual)) continue;
+                DXComponentVisual.SceneResourceTemplateConfiguration config = visual.TemplateConfiguration;
+                if (config == null) continue;
+                DXImage image;
+                SizeF aspect;
+                try
+                {
+                    image = visual.GetGalleryImage();
+                    aspect = visual.GetAspectRatio() ?? new SizeF(1f, 1f);
+                }
+                catch { continue; } // a clip component without its clip
+                if (image == null || image == DXImage.Empty) continue;
+                if (aspect.Width <= 0 || aspect.Height <= 0) aspect = new SizeF(1f, 1f);
+                var o = new DXObject("TABMP-ghost-picture", image);
+                o.InheritImageAttributes = false;
+                if (t.DrawingLayer == DXEntityTemplate.TypeOfDrawingLayer.Object && config.SceneArrange == DXComponentVisual.TypeOfCellArrange.BottomCenterToCellCorner)
+                {
+                    float width = area.Width * 1.4142135f * config.SceneScalingFactor;
+                    float height = aspect.Height / aspect.Width * width;
+                    o.Width = width;
+                    o.Height = height;
+                    PointF bottom = DXWorldGrid.ScenePointFromWorldPoint(new PointF(area.Right, area.Bottom));
+                    bottom.X += config.SceneOffsetFactorX * width;
+                    bottom.Y += config.SceneOffsetFactorY * height;
+                    o.BottomCenter = bottom;
+                }
+                else continue; // other arrangements (ground decals) are not a building's picture
+                PointF centre = new PointF(area.X + area.Width / 2f, area.Y + area.Height / 2f);
+                o.Z = DXWorldGrid.GetZ(t.LevelZ, centre, 0f, t.LevelZ_Offset, t.Z_Offset); // sorted among the buildings like a real one
+                o.Opacity = 0.6f;
+                DXIsometricGridObject.Current.AddObject(o);
+                list.Add(o);
+            }
+            return list;
         }
+
+        private static string PictureText(Ghost g) =>
+            g.Pictures.Count == 0 ? "none (no image or clip component with a gallery picture)" : g.Pictures.Count + ": " + string.Join(", ", g.Pictures.Select(Describe));
 
         /// <summary>
         /// An order was applied on its tick (main thread, frame start; ours or a teammate's): its ghost goes, the building is
@@ -242,8 +310,7 @@ namespace TABMultiplayer.UI
                 {
                     // Half a second later, after the scene laid them out: on screen or not (pixel area), drawn or not.
                     g.DescribeNextFrame = false;
-                    DXObject cells = (DXObject)g.Cells ?? g.Cursor;
-                    Log.Info("PendingBuildGhosts: player " + g.Player + "'s " + g.What + " ghost 0.5 s later: cells " + Describe(cells) + "; picture " + (g.Image == null ? "none" : Describe(g.Image))
+                    Log.Info("PendingBuildGhosts: player " + g.Player + "'s " + g.What + " ghost 0.5 s later: cells " + Describe(g.Cells) + "; picture " + PictureText(g)
                         + "; camera centre " + DXScene.Current?.CameraCenter + " (scene) = cell " + (DXScene.Current == null ? "?" : DXWorldGrid.CellFromPoint(DXWorldGrid.WorldPointFromScenePoint(DXScene.Current.CameraCenter)).ToString()));
                 }
                 if (paused) g.Unpaused.Stop(); else g.Unpaused.Start();
@@ -280,6 +347,7 @@ namespace TABMultiplayer.UI
 
         public static void Clear()
         {
+            RemoteCleared += RemoteCount;
             for (int i = Ghosts.Count - 1; i >= 0; i--) Remove(i);
             while (Incoming.TryDequeue(out _)) { }
             RecentlyApplied.Clear();
@@ -287,9 +355,8 @@ namespace TABMultiplayer.UI
 
         private static void Remove(int i)
         {
-            try { Ghosts[i].Cursor?.Hide(); } catch { }
             try { Ghosts[i].Cells?.RemoveFromScene(); } catch { }
-            try { Ghosts[i].Image?.RemoveFromScene(); } catch { }
+            foreach (DXObject p in Ghosts[i].Pictures) { try { p.RemoveFromScene(); } catch { } }
             Ghosts.RemoveAt(i);
         }
 

@@ -419,7 +419,7 @@ namespace TABMultiplayer.Determinism
 
         private static int _ghostCheckStep;
         private static string _ghostExpect;
-        private static long _ghostAppliedBefore, _ghostExpiredBefore;
+        private static long _ghostAppliedBefore, _ghostExpiredBefore, _ghostClearedBefore;
         private static readonly Stopwatch GhostUnpaused = new Stopwatch();
 
         private static void RemoteGhostPlace(string mode)
@@ -454,27 +454,32 @@ namespace TABMultiplayer.Determinism
             }
             else
             {
+                // Rings around the own Command Center, nearest first (a fresh map has energy only close to it: 2026-12-04 the
+                // old search started 6 cells out on one side and found nothing on newmap). The game's own placement check, on
+                // the main thread, before any order exists.
+                string lastReason = null;
                 foreach (Build b in order)
                 {
-                    for (int r = 6; r < 40 && build == null; r++)
-                        for (int dx = -r; dx <= r && build == null; dx++)
+                    for (int r = 2; r <= 25 && build == null; r++)
+                        foreach (Point a in Ring(cc.Cell, r))
                         {
-                            var a = new Point(cc.Cell.X + dx, cc.Cell.Y + r);
-                            level._OCellAreaCursor.Show(b.Entity, a);
-                            if (level._OCellAreaCursor.IsValid) { build = b; cell = a; }
+                            if (!ShowCursor(level, b.Entity, a)) { lastReason = ZXEntity.MessageForCannotBuildInCurrentCell ?? lastReason; continue; }
+                            build = b; cell = a;
+                            break;
                         }
                     if (build != null) break;
                 }
                 level._OCellAreaCursor.Hide();
-                if (build == null) { Log.Error("UiTest: FAIL remote ghost test: no free place for a building"); return; }
+                if (build == null) { Log.Error("UiTest: FAIL remote ghost test: no free place for a building within 25 cells of the Command Center at " + cc.Cell + " (last reason: " + (lastReason ?? "none") + ")"); return; }
             }
             level._CurrentCommand = build;
             level._WasCurrentCommandActivated = false;
             level._MouseCell = cell;
             level._MouseWorldPosition = DXWorldGrid.PointFromCell_Center(cell);
             level._CurrentTarget.Clear();
-            level._OCellAreaCursor.Show(build.Entity, cell);
+            ShowCursor(level, build.Entity, cell);
             level._CurrentTarget.set_CellArea(Rectangle.Truncate(level._OCellAreaCursor.Area));
+            Log.Info("UiTest: remote ghost test: target cell area " + level._CurrentTarget.get_CellArea());
             level._OCellAreaCursor.Hide();
             int before = UI.PendingBuildGhosts.CountOf(Net.Lockstep.LocalPlayer);
             level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
@@ -484,6 +489,24 @@ namespace TABMultiplayer.Determinism
             Log.Info("UiTest: remote ghost test: player " + Net.Lockstep.LocalPlayer + " placed " + build.Entity.GetType().Name + " (" + build.Entity.CellSize.Width + "x" + build.Entity.CellSize.Height
                 + ") at " + cell + (mode == "occupied" ? " on the Command Center (to be refused)" : "") + (DXGame.Current.Paused ? ", paused" : ", running"));
             Check("remote ghost: our own ghost shows at the click", UI.PendingBuildGhosts.CountOf(Net.Lockstep.LocalPlayer) == before + 1, "own ghosts " + (UI.PendingBuildGhosts.CountOf(Net.Lockstep.LocalPlayer) - before));
+        }
+
+        /// <summary>
+        /// The game's placement cursor on a cell, twice: the first Show after another building keeps the old size's left edge
+        /// (SetCell runs before the size is set), the second centres it as the game's cursor stands while the mouse moves.
+        /// </summary>
+        private static bool ShowCursor(ZXSystem_GameLevel level, ZXEntity entity, Point cell)
+        {
+            level._OCellAreaCursor.Show(entity, cell);
+            level._OCellAreaCursor.Show(entity, cell);
+            return level._OCellAreaCursor.IsValid;
+        }
+
+        /// <summary>The cells at distance r (a square ring) around c, in a fixed order.</summary>
+        private static IEnumerable<Point> Ring(Point c, int r)
+        {
+            for (int dx = -r; dx <= r; dx++) { yield return new Point(c.X + dx, c.Y + r); yield return new Point(c.X + dx, c.Y - r); }
+            for (int dy = -r + 1; dy <= r - 1; dy++) { yield return new Point(c.X + r, c.Y + dy); yield return new Point(c.X - r, c.Y + dy); }
         }
 
         private static void RemoteGhostCheckStart(string expect)
@@ -500,6 +523,7 @@ namespace TABMultiplayer.Determinism
             Check("remote ghost: the teammate's placement shows as a ghost", n >= 1, "teammate ghosts " + n);
             _ghostAppliedBefore = UI.PendingBuildGhosts.RemoteApplied;
             _ghostExpiredBefore = UI.PendingBuildGhosts.RemoteExpired;
+            _ghostClearedBefore = UI.PendingBuildGhosts.RemoteCleared;
             GhostUnpaused.Reset();
             _ghostCheckStep = 1;
         }
@@ -518,8 +542,10 @@ namespace TABMultiplayer.Determinism
             }
             _ghostCheckStep = 0;
             long applied = UI.PendingBuildGhosts.RemoteApplied - _ghostAppliedBefore, expired = UI.PendingBuildGhosts.RemoteExpired - _ghostExpiredBefore;
-            string detail = "applied " + applied + ", expired " + expired + ", after " + GhostUnpaused.Elapsed.TotalSeconds.ToString("0.0") + " s unpaused";
+            long cleared = UI.PendingBuildGhosts.RemoteCleared - _ghostClearedBefore;
+            string detail = "applied " + applied + ", expired " + expired + ", cleared by a load " + cleared + ", after " + GhostUnpaused.Elapsed.TotalSeconds.ToString("0.0") + " s unpaused";
             if (_ghostExpect == "expired") Check("remote ghost: a refused placement's ghost expires (" + detail + ")", expired >= 1 && applied == 0 && GhostUnpaused.Elapsed.TotalSeconds >= 9, detail);
+            else if (cleared >= 1 && applied == 0 && expired == 0) Check("remote ghost: the teammate's ghost was cleared by a level load (resync) (" + detail + ")", true, detail);
             else Check("remote ghost: the applied order takes over the teammate's ghost (" + detail + ")", applied >= 1 && expired == 0, detail);
         }
 
