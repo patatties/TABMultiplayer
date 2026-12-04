@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- TABMultiplayer-Setup.exe: the one-click installer for players (2026-12-04). Installs TABModLoader (downloaded
+       from Codeberg, checked by SHA256) and, unless the player subscribed on the Steam Workshop, the latest mod
+       release from GitHub. Same steps as install.ps1. .NET Framework 4.7.2 ships with Windows 10 and 11, so the exe
+       needs nothing else. Attached to every GitHub release by tools\release.ps1. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>TABMultiplayer-Setup</AssemblyName>
+    <RootNamespace>TABMultiplayer.Setup</RootNamespace>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>TAB Multiplayer Setup</Product>
+    <Description>Installs the TAB Multiplayer mod for They Are Billions</Description>
+    <Company>patatties</Company>
+    <Copyright>Copyright (c) 2026 patatties (MIT)</Copyright>
+    <Version>1.0.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+  </ItemGroup>
+</Project>
