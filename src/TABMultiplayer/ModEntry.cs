@@ -93,6 +93,11 @@ namespace TABMultiplayer
                 Determinism.SaveRestorer.UseTestFolder = config.TestSaveFolder; // fixed for the whole process
                 if (config.TestSaveFolder) Log.Info("TestSaveFolder: saves go to " + Determinism.SaveRestorer.InstanceSavesFolder);
                 Determinism.BehaviourModel.Prepare(); // the behaviour trees and their checksum, the same in every process (before any save is read)
+                // Desync fix (2026-12-04, the tick-6/9 idle-zombie angle desync of new co-op maps): DXMath.Atan2 fills its lookup table
+                // lazily and not thread-safely (it publishes the array first, then fills it). The first angles of a game are computed
+                // by many zombie-phase workers at once, and a worker that sees the half-filled table reads 0 and gets 180 or 0
+                // degrees instead of the real angle. One call here, before any game thread runs, fills it completely.
+                DXVision.DXMath.Atan2(1f, 1f);
                 Determinism.SaveRestorer.RestoreIfConfigured(DataPath, config);
                 Determinism.AutoRunner.Init(config);
                 Net.AutoSession.Configure(config);
