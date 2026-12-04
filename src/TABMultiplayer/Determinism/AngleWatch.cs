@@ -39,7 +39,7 @@ namespace TABMultiplayer.Determinism
                     if (ulong.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong id)) set.Add(id);
                 _ids = set;
                 if (set.Count == 0) return;
-                string path = Path.Combine(ModEntry.Mod.ModPath, "angle-watch" + Instance.FileSuffix + ".csv");
+                string path = Path.Combine(ModEntry.DataPath, "angle-watch" + Instance.FileSuffix + ".csv");
                 _out = new StreamWriter(path, false, new UTF8Encoding(false)) { AutoFlush = true };
                 _out.WriteLine("tick,thread,entity,field,old,new,callers,context");
                 Log.Info("AngleWatch: watching " + string.Join(",", set) + " -> " + path);

@@ -1,0 +1,52 @@
+[h1]They Are Billions, together: 2 to 4 players[/h1]
+
+They Are Billions never had multiplayer. This mod adds it: invite your Steam friends with one click, play on your LAN, or connect by IP address. Every PC runs the full game in perfect step with the others, so a horde that breaks through your wall breaks through it for everyone at exactly the same moment.
+
+[b]A free, unofficial fan mod.[/b] Not made or supported by Numantian Games.
+
+[h2]Three ways to play[/h2]
+The host picks the mode in the lobby.
+[list]
+[*][b]One settlement:[/b] everyone commands the same colony. One builds the economy, another holds the walls, a third scouts with rangers. Every order from every player counts.
+[*][b]Co-op:[/b] everyone gets their own Command Center, resources, research and army on a bigger map, side by side. The swarms come for all of you: help a neighbour or watch them fall.
+[*][b]Versus:[/b] like co-op, but you start in the corners and may attack each other too. Last colony standing wins.
+[/list]
+
+[h2]Start any game you like[/h2]
+[list]
+[*]A [b]new map[/b]: theme, size, duration and number of infected, up to giant 512 x 512 on nightmare.
+[*]One of your [b]own saves[/b], or continue an earlier [b]multiplayer game[/b]: everyone who joins under the same name gets their own settlement back.
+[*][b]Resources x1 / x1.5 / x2 / x3[/b].
+[/list]
+
+[h2]Made for playing together[/h2]
+[list]
+[*][b]Chat[/b] (Enter); in versus, [i]/t[/i] talks to your own team only.
+[*][b]Ping the map[/b] with Alt + click.
+[*]See your teammates' [b]building placements[/b] and [b]selections[/b] in their colour, also while paused.
+[*][b]Tab[/b] shows every player: settlement, ping, colonists and army.
+[*][b]Pause together[/b], [b]save and play on later[/b], and [b]join again[/b] after a dropped connection.
+[*][b]Replays[/b] of every game, with the whole map visible.
+[/list]
+
+[h2]Installing[/h2]
+[olist]
+[*]This mod needs [b]TABModLoader[/b] (by JKstring), which loads mods into the game. It is not part of this item: install it first from codeberg.org/JKstring/TABModLoader (see its page for how). It replaces the game's program; Steam's "Verify integrity of game files" puts the original back.
+[*][b]Subscribe[/b] to this item.
+[*]Start the game. The mod loader installs the mod by itself. The first time, open [b]Mods[/b] in the main menu, switch [b]TAB Multiplayer[/b] on and press [b]Apply[/b].
+[*]The main menu now has a [b]Multiplayer[/b] button.
+[/olist]
+Steam keeps the mod up to date. Everyone in a game needs the same version of the game and of the mod; the lobby tells you when they differ.
+
+Already installed the mod from GitHub (folder Mods\TABMultiplayer)? Then that copy keeps updating itself and is the one that loads. To switch to this Workshop item, delete the folder Mods\TABMultiplayer.
+
+[h2]Hosting and joining[/h2]
+[b]Host:[/b] Multiplayer > Host game > Create lobby. Pick a new map or a save, choose the mode, and invite your friends from the Steam friends list. Press start when everyone is in.
+[b]Join:[/b] accept the Steam invite, or right-click the host in your friends list and choose Join game.
+The slowest PC sets the speed for everyone; giant maps with many infected ask the most of a PC.
+
+[h2]Something went wrong?[/h2]
+After every game the mod writes one zip with the replay and the logs to Documents\My Games\They Are Billions\TABMultiplayer\game-zips. Send it with a short description in the discussions here, or open an issue on GitHub: github.com/patatties/TABMultiplayer
+
+[h2]Open source[/h2]
+MIT licensed, source on GitHub: github.com/patatties/TABMultiplayer. Thanks to JKstring (TABModLoader), Andreas Pardeike (Harmony), Chipmunk2D and musl, and to Tanaille, whose own multiplayer mod (TABMP) taught us a few things.

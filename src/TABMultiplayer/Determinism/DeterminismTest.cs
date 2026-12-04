@@ -44,7 +44,7 @@ namespace TABMultiplayer.Determinism
                 _recorder?.Finish("aborted: new level loaded");
                 _recorder = null;
 
-                _config = Config.Load(ModEntry.Mod.ModPath);
+                _config = Config.Load(ModEntry.DataPath);
                 Settlements.ResourceBoost.Off(); // single player: the game's own economy
                 bool sessionGame = Net.Session.TakePendingGame();
                 Extras.ExtrasLoader.BeforeLevelLoad(sessionGame); // optional game rules (Expert Veterancy): set or removed before the level loads
@@ -74,7 +74,7 @@ namespace TABMultiplayer.Determinism
                 }
                 else if (ZXGame.get_Current()?.LoadingSaveGame == true)
                 {
-                    _config.AdvanceSequence(ModEntry.Mod.ModPath); // only savegame loads count as test runs
+                    _config.AdvanceSequence(ModEntry.DataPath); // only savegame loads count as test runs
                 }
                 // Fixed seed for a new level. A savegame gets a seed from its own content (the same for every player):
                 // with 12345 again, the ID generator repeated the IDs of the session that made the save, the new
@@ -222,7 +222,7 @@ namespace TABMultiplayer.Determinism
 
                 string mode = _config.DeterministicMode ? "MP" : "SP";
                 string name = new string((level?.Name ?? "level").Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
-                string dir = Path.Combine(ModEntry.Mod.ModPath, "runs", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + mode + "-" + name + Instance.FileSuffix.Replace(".", "-"));
+                string dir = Path.Combine(ModEntry.DataPath, "runs", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + mode + "-" + name + Instance.FileSuffix.Replace(".", "-"));
                 _recorder = new StateRecorder(dir, _config.RecordTicks, _config.DumpEvery, _config.PauseWhenDone);
                 Log.Info("Recording " + _config.RecordTicks + " ticks into " + dir + " (starts at the first logic tick; don't give any commands)");
             }

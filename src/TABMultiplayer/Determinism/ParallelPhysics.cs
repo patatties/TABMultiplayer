@@ -249,7 +249,7 @@ namespace TABMultiplayer.Determinism
         {
             try
             {
-                int wanted = Config.Load(ModEntry.Mod.ModPath).TestPhysicsIterations;
+                int wanted = Config.Load(ModEntry.DataPath).TestPhysicsIterations;
                 if (wanted > 0 && wanted != iterations)
                 {
                     Log.Info("Physics: solver iterations " + iterations + " -> " + wanted + " (TestPhysicsIterations)");
@@ -288,7 +288,7 @@ namespace TABMultiplayer.Determinism
                     return;
                 }
                 int iterations = 10;
-                try { int wanted = Config.Load(ModEntry.Mod.ModPath).TestPhysicsIterations; if (wanted > 0) iterations = wanted; } catch { }
+                try { int wanted = Config.Load(ModEntry.DataPath).TestPhysicsIterations; if (wanted > 0) iterations = wanted; } catch { }
                 object collision = HarmonyLib.AccessTools.Field(typeof(DXVision.DXPhysicWorld), "CollisionCallback").GetValue(null);
                 object separation = HarmonyLib.AccessTools.Field(typeof(DXVision.DXPhysicWorld), "SeparationCallback").GetValue(null);
                 // The library has no Space_Dispose (the import exists, the export not): the old space, empty now, stays (a few KB).

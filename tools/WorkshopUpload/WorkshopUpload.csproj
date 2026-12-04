@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Uploads the mod to the They Are Billions Steam Workshop through the running Steam client (no password needed).
+       Used by tools\workshop.ps1. Needs C:\Mods\TAB-refs (Steamworks.NET) and the game's steam_api64.dll. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <TabRefs Condition="'$(TabRefs)' == ''">C:\Mods\TAB-refs</TabRefs>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Steamworks.NET">
+      <HintPath>$(TabRefs)\steamworks.net.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

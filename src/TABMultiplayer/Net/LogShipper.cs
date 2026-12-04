@@ -179,7 +179,7 @@ namespace TABMultiplayer.Net
         public static string FolderFor(int player, string name, int gameId, DateTime gameStart)
         {
             string safe = string.Join("_", (name ?? "player").Split(Path.GetInvalidFileNameChars()));
-            string dir = Path.Combine(ModEntry.Mod.ModPath, "client-logs", gameStart.ToString("yyyyMMdd-HHmmss") + "-game" + gameId, "player" + player + "-" + safe);
+            string dir = Path.Combine(ModEntry.DataPath, "client-logs", gameStart.ToString("yyyyMMdd-HHmmss") + "-game" + gameId, "player" + player + "-" + safe);
             Directory.CreateDirectory(dir);
             return dir;
         }

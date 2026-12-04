@@ -179,7 +179,7 @@ namespace TABMultiplayer.UI
                         if (open != null) DXModalScreen.RemoveModal(open);
                         return;
                     }
-                    string esc = Path.Combine(ModEntry.Mod.ModPath, "esctest" + Instance.FileSuffix + ".trigger");
+                    string esc = Path.Combine(ModEntry.DataPath, "esctest" + Instance.FileSuffix + ".trigger");
                     if (File.Exists(esc) && Determinism.DeterminismTest.LevelReady)
                     {
                         File.Delete(esc);
@@ -189,7 +189,7 @@ namespace TABMultiplayer.UI
                         _escStep = 1;
                         return;
                     }
-                    string path = Path.Combine(ModEntry.Mod.ModPath, "savetest" + Instance.FileSuffix + ".trigger");
+                    string path = Path.Combine(ModEntry.DataPath, "savetest" + Instance.FileSuffix + ".trigger");
                     if (!File.Exists(path) || !Determinism.DeterminismTest.LevelReady) return;
                     File.Delete(path);
                     Log.Info("SaveTest: opening the game menu");

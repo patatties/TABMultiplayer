@@ -96,7 +96,7 @@ namespace TABMultiplayer.UI
             var boxes = new List<(OptionBox Box, Row Row)>();
             void Refresh()
             {
-                Config now = Config.Load(ModEntry.Mod.ModPath);
+                Config now = Config.Load(ModEntry.DataPath);
                 foreach ((OptionBox box, Row row) in boxes)
                 {
                     int i = Math.Max(0, Math.Min(row.Choices.Length - 1, row.Current(now)));
@@ -110,7 +110,7 @@ namespace TABMultiplayer.UI
                     Row r = row;
                     var box = new OptionBox(c, x, y, colW, labelW, rowH, r.Label, i =>
                     {
-                        Config.SetValue(ModEntry.Mod.ModPath, r.Key, r.Choices[i].Value);
+                        Config.SetValue(ModEntry.DataPath, r.Key, r.Choices[i].Value);
                         Refresh();
                         if (rows == Simulation && Net.Session.IsHost && Net.Session.Current == Net.Session.Phase.Lobby)
                             MultiplayerMenu.PushGameOptions(); // the open lobby gets the host's new choice at once
@@ -164,14 +164,14 @@ namespace TABMultiplayer.UI
             zipLabel.Height = u * 22f;
             zipLabel.Location = new PointF(x2, yz);
             c.AddObject(zipLabel);
-            var zipField = new TextField(colW - labelW, u * 22f, Config.Load(ModEntry.Mod.ModPath).GameZipFolder ?? "", "folder, e.g. W:\\ (empty: none)") { MaxLength = 120 };
+            var zipField = new TextField(colW - labelW, u * 22f, Config.Load(ModEntry.DataPath).GameZipFolder ?? "", "folder, e.g. W:\\ (empty: none)") { MaxLength = 120 };
             zipField.Object.Location = new PointF(x2 + labelW, yz);
             c.AddObject(zipField.Object);
-            zipField.ChangedText += f => Config.SetValue(ModEntry.Mod.ModPath, "GameZipFolder", f.Value);
+            zipField.ChangedText += f => Config.SetValue(ModEntry.DataPath, "GameZipFolder", f.Value);
             var zipNote = new DXTextObject
             {
                 TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.TopLeft),
-                Text = "Every game zip is kept in Mods\\TABMultiplayer\\game-zips and also copied here (for example a network drive).",
+                Text = "Every game zip is kept in " + (ModEntry.IsWorkshopCopy ? "Documents\\My Games\\They Are Billions\\TABMultiplayer" : "Mods\\TABMultiplayer") + "\\game-zips and also copied here (for example a network drive).",
                 MouseClickInteractionEnabled = false,
                 ColorHue = Color.LightGray,
             };

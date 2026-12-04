@@ -300,7 +300,7 @@ namespace TABMultiplayer.UI
         {
             try
             {
-                string kind = Config.Load(ModEntry.Mod.ModPath).SteamLobby;
+                string kind = Config.Load(ModEntry.DataPath).SteamLobby;
                 _steamKind = kind == "public" ? SteamNet.LobbyKind.Public : kind == "off" ? SteamNet.LobbyKind.Off : SteamNet.LobbyKind.FriendsOnly;
             }
             catch { }
@@ -450,7 +450,7 @@ namespace TABMultiplayer.UI
             {
                 _steamKind = i == 0 ? SteamNet.LobbyKind.FriendsOnly : i == 1 ? SteamNet.LobbyKind.Public : SteamNet.LobbyKind.Off;
                 // Remembered for the next time (user, 2026-12-04: a lobby browser where strangers find each other's games).
-                try { Config.SetValue(ModEntry.Mod.ModPath, "SteamLobby", _steamKind == SteamNet.LobbyKind.Public ? "public" : _steamKind == SteamNet.LobbyKind.Off ? "off" : "friends"); } catch { }
+                try { Config.SetValue(ModEntry.DataPath, "SteamLobby", _steamKind == SteamNet.LobbyKind.Public ? "public" : _steamKind == SteamNet.LobbyKind.Off ? "off" : "friends"); } catch { }
                 Refresh();
             });
             y += U * 32f;
@@ -562,7 +562,7 @@ namespace TABMultiplayer.UI
         internal static void PushGameOptions(bool force = false)
         {
             if (!force && !Session.IsHost) return;
-            Config c = Config.Load(ModEntry.Mod.ModPath);
+            Config c = Config.Load(ModEntry.DataPath);
             Session.SetGameOptions(Settlements.ResourceBoost.Choices[_resourceChoice], c.DebugLogs, c.PerfFarZombies);
             Refresh();
         }
@@ -717,7 +717,7 @@ namespace TABMultiplayer.UI
                 try
                 {
                     AutoRefresh();
-                    string path = Path.Combine(ModEntry.Mod.ModPath, "uicmd" + Instance.FileSuffix + ".trigger");
+                    string path = Path.Combine(ModEntry.DataPath, "uicmd" + Instance.FileSuffix + ".trigger");
                     if (!File.Exists(path)) return;
                     string[] lines = File.ReadAllLines(path);
                     File.Delete(path);

@@ -53,19 +53,19 @@ namespace TABMultiplayer.Determinism
             RemoteGhostFrame();
             if (Poll.ElapsedMilliseconds < 250 || !Net.Lockstep.Active || DeterministicClock.Ticks <= 0) return;
             Poll.Restart();
-            string ghostPath = Path.Combine(ModEntry.Mod.ModPath, "remoteghosttest" + Instance.FileSuffix + ".trigger");
+            string ghostPath = Path.Combine(ModEntry.DataPath, "remoteghosttest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(ghostPath)) { string mode = File.ReadAllText(ghostPath).Trim(); File.Delete(ghostPath); RemoteGhostPlace(mode); }
-            string ghostCheckPath = Path.Combine(ModEntry.Mod.ModPath, "remoteghostcheck" + Instance.FileSuffix + ".trigger");
+            string ghostCheckPath = Path.Combine(ModEntry.DataPath, "remoteghostcheck" + Instance.FileSuffix + ".trigger");
             if (File.Exists(ghostCheckPath)) { string expect = File.ReadAllText(ghostCheckPath).Trim(); File.Delete(ghostCheckPath); RemoteGhostCheckStart(expect); }
-            string giftPath = Path.Combine(ModEntry.Mod.ModPath, "gifttest" + Instance.FileSuffix + ".trigger");
+            string giftPath = Path.Combine(ModEntry.DataPath, "gifttest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(giftPath)) { File.Delete(giftPath); GiftStart(); }
-            string wallPath = Path.Combine(ModEntry.Mod.ModPath, "walltest" + Instance.FileSuffix + ".trigger");
+            string wallPath = Path.Combine(ModEntry.DataPath, "walltest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(wallPath)) { File.Delete(wallPath); WallStart(); }
-            string mercPath = Path.Combine(ModEntry.Mod.ModPath, "merctest" + Instance.FileSuffix + ".trigger");
+            string mercPath = Path.Combine(ModEntry.DataPath, "merctest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(mercPath)) { File.Delete(mercPath); MercStart(); }
-            string groupPath = Path.Combine(ModEntry.Mod.ModPath, "groupchasetest" + Instance.FileSuffix + ".trigger");
+            string groupPath = Path.Combine(ModEntry.DataPath, "groupchasetest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(groupPath)) { File.Delete(groupPath); GroupChaseStart(); }
-            string queuePath = Path.Combine(ModEntry.Mod.ModPath, "queuetest" + Instance.FileSuffix + ".trigger");
+            string queuePath = Path.Combine(ModEntry.DataPath, "queuetest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(queuePath))
             {
                 File.Delete(queuePath);
@@ -73,7 +73,7 @@ namespace TABMultiplayer.Determinism
             }
             // run-tests.ps1 -Actions "N:2:Freeze": this window's main thread hangs 75 s while its network threads keep
             // answering, like a frozen game. The host must drop it (Lockstep: StuckDropSec) instead of waiting forever.
-            string freezePath = Path.Combine(ModEntry.Mod.ModPath, "freeze" + Instance.FileSuffix + ".trigger");
+            string freezePath = Path.Combine(ModEntry.DataPath, "freeze" + Instance.FileSuffix + ".trigger");
             if (File.Exists(freezePath))
             {
                 File.Delete(freezePath);
@@ -81,7 +81,7 @@ namespace TABMultiplayer.Determinism
                 System.Threading.Thread.Sleep(75000);
                 Log.Info("UiTest: freeze over");
             }
-            string path = Path.Combine(ModEntry.Mod.ModPath, "uitest" + Instance.FileSuffix + ".trigger");
+            string path = Path.Combine(ModEntry.DataPath, "uitest" + Instance.FileSuffix + ".trigger");
             if (!File.Exists(path)) return;
             File.Delete(path);
             Run();
@@ -429,7 +429,7 @@ namespace TABMultiplayer.Determinism
         private static readonly Stopwatch GhostWait = new Stopwatch();
         private static string _ghostPlacePending;
 
-        private static string PlacedMarker => Path.Combine(ModEntry.Mod.ModPath, "remoteghost-placed.txt");
+        private static string PlacedMarker => Path.Combine(ModEntry.DataPath, "remoteghost-placed.txt");
 
         /// <summary>
         /// Place as the local player clicks: with our own settlement loaded (its power and influence area; 2026-12-04 versus:

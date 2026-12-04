@@ -103,7 +103,7 @@ namespace TABMultiplayer.Settlements
             try { minDistance = ZXMapTheme.get_AllThemes()[_theme].MinDistanceForWeakInfected; } catch { }
             // Co-op: neighbours this far apart; versus: corners.
             float distance = P >= 512 ? 72f : P >= 384 ? 60f : 44f;
-            try { int test = Config.Load(ModEntry.Mod.ModPath).TestStartDistance; if (test > 0) distance = test; } catch { }
+            try { int test = Config.Load(ModEntry.DataPath).TestStartDistance; if (test > 0) distance = test; } catch { }
             int[] want = Profile(first.Cell); // the game keeps its own start rich in trees and resources
             Log.Info("Settlements: the game's start " + first.Cell + ": " + Describe(want));
 
@@ -152,7 +152,7 @@ namespace TABMultiplayer.Settlements
                 else StartArmy(free, cc);
                 int[] before = Profile(cc.Cell);
                 int boost = 100; // test: TestStartResourcesPercent asks the top-up for more than the game's start has
-                try { boost = Math.Max(100, Config.Load(ModEntry.Mod.ModPath).TestStartResourcesPercent); } catch { }
+                try { boost = Math.Max(100, Config.Load(ModEntry.DataPath).TestStartResourcesPercent); } catch { }
                 TopUp(free, cc.Cell, before, want.Select(v => v * boost / 100).ToArray());
                 // Settlement 1: the game clears its own (moved) Command Center's surroundings itself, and places its army
                 // after this hook on the nearest free cell: a cleared circle here sent that army ~28 cells away.

@@ -1149,7 +1149,7 @@ namespace TABMultiplayer.Net
             {
                 HashDetail d;
                 lock (Details) { if (!Details.TryGetValue(tick, out d) || _detailFiles >= 3) return; _detailFiles++; }
-                string dir = System.IO.Path.Combine(ModEntry.Mod.ModPath, "runs");
+                string dir = System.IO.Path.Combine(ModEntry.DataPath, "runs");
                 System.IO.Directory.CreateDirectory(dir);
                 string file = System.IO.Path.Combine(dir, "desync-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-tick" + tick + "-p" + LocalPlayer + ".txt");
                 System.IO.File.WriteAllLines(file, new[] { d.Header }.Concat(d.Lines().OrderBy(r => r, StringComparer.Ordinal)));

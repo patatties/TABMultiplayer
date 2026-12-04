@@ -52,6 +52,7 @@ dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + depl
 .\tools\run-tests.ps1 -Runs 1 -Parallel 2 -Extra "AutoSession=auto;AutoSessionPlayers=2;AutoSessionSave=newmap:1,0,2;NetMode=off;ReplayInputs=;RecordTicks=900"
 .\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also UiTest, SaveTest, ChatTest, PingTest, Close, Shot, Freeze, Kill, PauseKey
 .\tools\release.ps1
+.\tools\workshop.ps1 [-DryRun] [-Visibility private|friends|public]  # the latest release to the Steam Workshop (ask the user first)
 ```
 
 - **Replay verification (fast regression test on one PC).** Every session game records `replays\<date>-<name>\replay.txt` with its orders and, every 30 ticks, its state hash (also with debug logs off). Play it back with the ini keys `PlayReplay=<folder name>`, `FastForwardSpeed=10` (up to 10 ticks per drawn frame) and `VerifyDeterminism=true` (the default). The log then ends with `REPLAY VERIFIED: 0 DESYNCS`, or stops at `REPLAY DESYNC AT TICK …` with the differing entity types, draw counters and stocks, and writes that tick's rows to `runs\desync-…`.

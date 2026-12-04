@@ -1,6 +1,6 @@
 # TAB Multiplayer
 
-**They Are Billions, together.** Build one colony with up to 4 friends, or each defend your own settlement on a
+**They Are Billions, together.** Build one colony with up to 3 friends, or each defend your own settlement on a
 shared map, or race each other to be the last one standing, while tens of thousands of zombies close in on all of you.
 
 *They Are Billions* never had multiplayer. This mod adds it: invite your Steam friends with one click, play on your

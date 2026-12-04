@@ -80,7 +80,7 @@ namespace TABMultiplayer.Determinism
                 foreach (StackFrame f in frames.Take(80)) text.AppendLine("  " + Name(f));
                 text.AppendLine("== bottom 40 frames (how it started):");
                 foreach (StackFrame f in frames.Skip(Math.Max(0, frames.Length - 40))) text.AppendLine("  " + Name(f));
-                File.WriteAllText(Path.Combine(ModEntry.Mod.ModPath, "stackguard" + Instance.FileSuffix + ".log"), text.ToString());
+                File.WriteAllText(Path.Combine(ModEntry.DataPath, "stackguard" + Instance.FileSuffix + ".log"), text.ToString());
                 Log.Error("StackGuard: endless recursion detected, stack written to stackguard" + Instance.FileSuffix + ".log");
             }
             catch

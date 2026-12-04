@@ -23,7 +23,7 @@ namespace TABMultiplayer.Net
         private static long _logOffset;
         private static readonly object Gate = new object();
 
-        public static string Folder => Path.Combine(ModEntry.Mod.ModPath, "game-zips");
+        public static string Folder => Path.Combine(ModEntry.DataPath, "game-zips");
 
         /// <summary>A session game starts on this PC.</summary>
         public static void Begin(int gameId, DateTime start, string name)
@@ -64,7 +64,7 @@ namespace TABMultiplayer.Net
                 _open = false;
                 try
                 {
-                    Config config = Config.Load(ModEntry.Mod.ModPath);
+                    Config config = Config.Load(ModEntry.DataPath);
                     if (!config.GameZips || ((!string.IsNullOrEmpty(config.AutoRun) || Instance.Id > 1) && !config.TestGameZips)) return;
                     job = new Job
                     {
@@ -119,13 +119,13 @@ namespace TABMultiplayer.Net
 
                 files += AddFolder(zip, job.ReplayDir, "replay");
                 // Host: what the other players sent during this game.
-                string clientLogs = Path.Combine(ModEntry.Mod.ModPath, "client-logs");
+                string clientLogs = Path.Combine(ModEntry.DataPath, "client-logs");
                 if (Directory.Exists(clientLogs))
                     foreach (string dir in Directory.GetDirectories(clientLogs, "*-game" + job.GameId))
                         if (Directory.GetLastWriteTime(dir) >= job.Start.AddMinutes(-1))
                             files += AddFolder(zip, dir, "players/" + Path.GetFileName(dir));
                 // Desync files of this game.
-                string runs = Path.Combine(ModEntry.Mod.ModPath, "runs");
+                string runs = Path.Combine(ModEntry.DataPath, "runs");
                 if (Directory.Exists(runs))
                     foreach (string f in Directory.GetFiles(runs, "desync-*.txt").Where(f => File.GetLastWriteTime(f) >= job.Start))
                     {

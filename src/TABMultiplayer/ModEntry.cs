@@ -17,6 +17,35 @@ namespace TABMultiplayer
         internal static Mod Mod { get; private set; }
         internal static Harmony Harmony { get; private set; }
 
+        /// <summary>
+        /// True when this copy was installed from the Steam Workshop: TABModLoader unpacks a subscribed item into
+        /// Mods\&lt;item id&gt; (a number) and deletes that whole folder on every update. Steam updates it, not our Updater.
+        /// </summary>
+        internal static bool IsWorkshopCopy { get; private set; }
+
+        /// <summary>
+        /// Where the mod keeps its own files (ini, logs, replays, game zips, runs, triggers). The mod folder itself,
+        /// except for a Workshop copy: TABModLoader wipes that folder on every update, so its data lives in
+        /// Documents\My Games\They Are Billions\TABMultiplayer instead. The DLL and release.txt stay in Mod.ModPath.
+        /// </summary>
+        internal static string DataPath { get; private set; }
+
+        private static void ResolvePaths(string modPath)
+        {
+            DataPath = modPath;
+            try
+            {
+                string folder = System.IO.Path.GetFileName(modPath.TrimEnd('\\', '/'));
+                IsWorkshopCopy = folder.Length > 0 && folder.All(char.IsDigit);
+                if (!IsWorkshopCopy) return;
+                string data = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                    "My Games", "They Are Billions", "TABMultiplayer");
+                System.IO.Directory.CreateDirectory(data);
+                DataPath = data;
+            }
+            catch { DataPath = modPath; } // keep working from the mod folder rather than not at all
+        }
+
         [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         private static extern System.IntPtr GetModuleHandle(string name);
 
@@ -33,17 +62,18 @@ namespace TABMultiplayer
         public override void OnLoad(Mod mod)
         {
             Mod = mod;
+            ResolvePaths(mod.ModPath);
             Instance.Claim();
-            Log.Init(mod.ModPath);
+            Log.Init(DataPath);
             ExitWatchdog.Install();
-            Determinism.OwnPhysics.Load(mod.ModPath); // before the game loads its own physics library
+            Determinism.OwnPhysics.Load(DataPath); // before the game loads its own physics library
             AppDomain.CurrentDomain.FirstChanceException += (s, e) => { if (e.Exception is AccessViolationException) Log.Error("Access violation (first chance): " + e.Exception.Message + " at " + Environment.StackTrace); };
             // Test scripts map "instance N" to its process through this file (the Steam-started process is not the first one).
-            try { System.IO.File.WriteAllText(System.IO.Path.Combine(mod.ModPath, "instance" + Instance.FileSuffix + ".pid"), System.Diagnostics.Process.GetCurrentProcess().Id.ToString()); } catch { }
+            try { System.IO.File.WriteAllText(System.IO.Path.Combine(DataPath, "instance" + Instance.FileSuffix + ".pid"), System.Diagnostics.Process.GetCurrentProcess().Id.ToString()); } catch { }
             try
             {
                 Log.Info("TABMultiplayer " + BuildInfo.Describe() + " loaded (instance " + Instance.Id + ").");
-                Log.Info("Mod path: " + mod.ModPath);
+                Log.Info("Mod path: " + mod.ModPath + (IsWorkshopCopy ? " (Steam Workshop copy; data in " + DataPath + ")" : ""));
                 // Research (own physics build): is the game's physics library already loaded when the mod starts?
                 Log.Info("Physics library loaded before the mod: " + (GetModuleHandle("DXPhysicsNative.dll") != System.IntPtr.Zero));
                 Log.Info("Game: " + typeof(ZX.ZXGame).Assembly.GetName().Version
@@ -54,14 +84,16 @@ namespace TABMultiplayer
                 Log.Info("Harmony: " + typeof(Harmony).Assembly.GetName().Version);
 
                 Harmony = new Harmony(HarmonyId);
-                Config config = Config.Load(mod.ModPath); // also writes the default ini on first run
+                Config config = Config.Load(DataPath); // also writes the default ini on first run
                 Log.Info("Config: " + config);
-                if (Updater.CheckAndUpdate(mod.ModPath, config.AutoUpdate)) return; // a newer build was installed; the game restarts
+                // A Workshop copy is updated by Steam (TABModLoader reinstalls it when the item's version is higher).
+                if (IsWorkshopCopy) Log.Info("Updater: off for a Steam Workshop copy (Steam updates it)");
+                else if (Updater.CheckAndUpdate(mod.ModPath, config.AutoUpdate)) return; // a newer build was installed; the game restarts
                 Log.Info("Mod version: " + BuildInfo.Display());
                 Determinism.SaveRestorer.UseTestFolder = config.TestSaveFolder; // fixed for the whole process
                 if (config.TestSaveFolder) Log.Info("TestSaveFolder: saves go to " + Determinism.SaveRestorer.InstanceSavesFolder);
                 Determinism.BehaviourModel.Prepare(); // the behaviour trees and their checksum, the same in every process (before any save is read)
-                Determinism.SaveRestorer.RestoreIfConfigured(mod.ModPath, config);
+                Determinism.SaveRestorer.RestoreIfConfigured(DataPath, config);
                 Determinism.AutoRunner.Init(config);
                 Net.AutoSession.Configure(config);
                 Net.RepaintPump.Start();

@@ -131,7 +131,7 @@ namespace TABMultiplayer.UI
 
         private static void CheckTrigger(DXGame game)
         {
-            string path = Path.Combine(ModEntry.Mod.ModPath, "hovertest" + Instance.FileSuffix + ".trigger");
+            string path = Path.Combine(ModEntry.DataPath, "hovertest" + Instance.FileSuffix + ".trigger");
             if (!File.Exists(path) || !Determinism.DeterminismTest.LevelReady) return;
             string[] f = File.ReadAllText(path).Trim().Split(',');
             File.Delete(path);

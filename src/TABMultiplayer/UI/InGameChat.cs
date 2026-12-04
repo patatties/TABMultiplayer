@@ -244,7 +244,7 @@ namespace TABMultiplayer.UI
         {
             if (TriggerPoll.ElapsedMilliseconds < 500) return;
             TriggerPoll.Restart();
-            string path = Path.Combine(ModEntry.Mod.ModPath, "chattest" + Instance.FileSuffix + ".trigger");
+            string path = Path.Combine(ModEntry.DataPath, "chattest" + Instance.FileSuffix + ".trigger");
             if (!File.Exists(path)) return;
             string content = File.ReadAllText(path).Trim();
             File.Delete(path);

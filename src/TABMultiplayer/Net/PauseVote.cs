@@ -218,7 +218,7 @@ namespace TABMultiplayer.Net
         {
             if (!Enforced || TriggerPoll.ElapsedMilliseconds < 250) return;
             TriggerPoll.Restart();
-            string path = System.IO.Path.Combine(ModEntry.Mod.ModPath, "pausekey" + Instance.FileSuffix + ".trigger");
+            string path = System.IO.Path.Combine(ModEntry.DataPath, "pausekey" + Instance.FileSuffix + ".trigger");
             if (!System.IO.File.Exists(path)) return;
             System.IO.File.Delete(path);
             Log.Info("PauseVote: test trigger = pause key");

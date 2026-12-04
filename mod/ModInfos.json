@@ -1,8 +1,8 @@
 {
   "Id": "nl.tabmultiplayer",
-  "Name": "TAB Multiplayer (co-op)",
+  "Name": "TAB Multiplayer",
   "Version": "0.1.0",
-  "Description": "Experimental co-op multiplayer for They Are Billions: play one colony together over Steam (invite a friend). Pause by vote.",
+  "Description": "Multiplayer for 2-4 players: one settlement together, co-op with a colony each, or versus. Steam invites, LAN or IP. Opens with the Multiplayer button in the main menu.",
   "RequiredModLoaderVersion": "1.1.9",
   "ShowInCustomLevels": false
 }

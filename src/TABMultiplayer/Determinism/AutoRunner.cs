@@ -69,7 +69,7 @@ namespace TABMultiplayer.Determinism
             {
                 int tick = DeterminismTest.CurrentRecorder?.Tick ?? -1;
                 System.IO.File.WriteAllText(
-                    System.IO.Path.Combine(ModEntry.Mod.ModPath, "heartbeat" + Instance.FileSuffix + ".txt"),
+                    System.IO.Path.Combine(ModEntry.DataPath, "heartbeat" + Instance.FileSuffix + ".txt"),
                     _state + "," + tick + (_error.Length > 0 ? "," + _error : ""));
             }
             catch

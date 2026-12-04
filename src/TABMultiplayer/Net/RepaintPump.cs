@@ -42,7 +42,7 @@ namespace TABMultiplayer.Net
                     try
                     {
                         // Also while a test command waits (ui-check.ps1): an idle background window on the menu draws no frames.
-                        if (!Needed && !System.IO.File.Exists(System.IO.Path.Combine(ModEntry.Mod.ModPath, "uicmd" + Instance.FileSuffix + ".trigger"))) { Thread.Sleep(200); continue; }
+                        if (!Needed && !System.IO.File.Exists(System.IO.Path.Combine(ModEntry.DataPath, "uicmd" + Instance.FileSuffix + ".trigger"))) { Thread.Sleep(200); continue; }
                         Thread.Sleep(10);
                         if (hwnd == IntPtr.Zero) hwnd = Process.GetCurrentProcess().MainWindowHandle;
                         if (form == null && hwnd != IntPtr.Zero) form = System.Windows.Forms.Control.FromHandle(hwnd);

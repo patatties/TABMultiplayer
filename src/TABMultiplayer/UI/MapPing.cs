@@ -144,7 +144,7 @@ namespace TABMultiplayer.UI
                 Poll.Restart();
                 try
                 {
-                    string path = Path.Combine(ModEntry.Mod.ModPath, "pingtest" + Instance.FileSuffix + ".trigger");
+                    string path = Path.Combine(ModEntry.DataPath, "pingtest" + Instance.FileSuffix + ".trigger");
                     if (!File.Exists(path)) return;
                     File.Delete(path);
                     DXEntity e = DXGame.Current.EntitiesOfType(typeof(ZX.Entities.CommandCenter)).FirstOrDefault() ?? ZX.Components.CSelectable.get_CurrentEntitySelected();

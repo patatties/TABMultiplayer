@@ -170,7 +170,7 @@ namespace TABMultiplayer.Net
         public static int MapCells(Settings s)
         {
             int test = 0; // before LoadLevel: read the ini itself (every test window shares it)
-            try { test = Config.Load(ModEntry.Mod.ModPath).TestMapCells; } catch { }
+            try { test = Config.Load(ModEntry.DataPath).TestMapCells; } catch { }
             if (test > 0) return test;
             if (s != null && s.Size >= 0 && s.Size < Sizes.Length) return Sizes[s.Size].Cells; // the host's choice (user, 2026-12-01)
             return Settlements.Settlements.Count >= 2 ? 512 : 256; // no choice (tests): a bigger map from 2 settlements on
@@ -180,7 +180,7 @@ namespace TABMultiplayer.Net
         private static float ZombieFactor()
         {
             int percent = 0;
-            try { percent = Config.Load(ModEntry.Mod.ModPath).TestZombieFactor; } catch { }
+            try { percent = Config.Load(ModEntry.DataPath).TestZombieFactor; } catch { }
             if (percent > 0) return percent / 100f;
             // The density the host chose, on every map size (user, 2026-12-01: too few zombies on 512). It was halved on 512
             // while the zombies ran on one core; with parallel zombies and flow fields a full 512 map keeps up.

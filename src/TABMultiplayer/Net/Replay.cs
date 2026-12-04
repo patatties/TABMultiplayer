@@ -31,7 +31,7 @@ namespace TABMultiplayer.Net
         public static string LastDir { get; private set; }
         private static int _orders;
 
-        public static string RootFolder => Path.Combine(ModEntry.Mod.ModPath, "replays");
+        public static string RootFolder => Path.Combine(ModEntry.DataPath, "replays");
 
         // ================= recording =================
 
@@ -125,7 +125,7 @@ namespace TABMultiplayer.Net
         /// <summary>The ini asks for a replay (tests: AutoRun waits for it instead of loading its own save).</summary>
         public static bool Wanted
         {
-            get { try { return !string.IsNullOrWhiteSpace(Config.Load(ModEntry.Mod.ModPath).PlayReplay); } catch { return false; } }
+            get { try { return !string.IsNullOrWhiteSpace(Config.Load(ModEntry.DataPath).PlayReplay); } catch { return false; } }
         }
         private static bool _tried;
         private static readonly Stopwatch OnMenu = new Stopwatch();
@@ -136,7 +136,7 @@ namespace TABMultiplayer.Net
         {
             if (_tried) return;
             string want = "";
-            try { want = Config.Load(ModEntry.Mod.ModPath).PlayReplay; } catch { }
+            try { want = Config.Load(ModEntry.DataPath).PlayReplay; } catch { }
             if (string.IsNullOrWhiteSpace(want)) { _tried = true; return; }
             ZXGame zx = ZXGame.get_Current();
             bool menu = zx?.CurrentGameSystem is ZXSystem_StartScreen && !zx.ChangingScene && !zx.IsLoading;
@@ -240,7 +240,7 @@ namespace TABMultiplayer.Net
                      + ", up to tick " + (orders.Count > 0 ? orders.Max(o => o.Item1) : 0));
             Session.BeginReplay(start, players, settlements, slots); // leaves any lobby first (that ends a playback)
             _toPlay = orders;
-            Config cfg = Config.Load(ModEntry.Mod.ModPath);
+            Config cfg = Config.Load(ModEntry.DataPath);
             _hashes = hashes;
             _lastHashTick = hashes.Count > 0 ? hashes.Keys.Max() : 0;
             _checked = _desyncs = 0;

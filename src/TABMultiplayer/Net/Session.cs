@@ -684,7 +684,7 @@ namespace TABMultiplayer.Net
             if (AutoSession.Enabled)
             {
                 string ini = "";
-                try { ini = Config.Load(ModEntry.Mod.ModPath).AutoSessionSettlements; } catch { }
+                try { ini = Config.Load(ModEntry.DataPath).AutoSessionSettlements; } catch { }
                 if (ini.Length > 0) fromIni = ini.Split(',').Select(x => ParseInt(x.Trim(), 1)).ToArray();
             }
             string spec = Settlements.Settlements.SpecFromLobby(players,
@@ -772,7 +772,7 @@ namespace TABMultiplayer.Net
         {
             try
             {
-                Config c = Config.Load(ModEntry.Mod.ModPath);
+                Config c = Config.Load(ModEntry.DataPath);
                 string m = (c.AutoSessionMode ?? "").Trim().ToLowerInvariant();
                 if (m == "coop" || m == "co-op") return GameMode.Coop;
                 if (m == "versus") return GameMode.Versus;
