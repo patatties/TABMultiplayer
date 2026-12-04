@@ -45,8 +45,15 @@ namespace TABMultiplayer.UI
             public PointF Mouse;
             public Rectangle Area;
             public string What;
+            public Point Cell;
+            public bool DescribeNextFrame;
             public System.Diagnostics.Stopwatch Unpaused = new System.Diagnostics.Stopwatch();
+            public System.Diagnostics.Stopwatch Age = System.Diagnostics.Stopwatch.StartNew();
         }
+
+        /// <summary>Bumped by every level load (also a resync's reload, which never calls UnLoadLevel); Frame() clears on a change.</summary>
+        private static volatile int _loadGeneration;
+        private static int _seenGeneration;
 
         private static readonly List<Ghost> Ghosts = new List<Ghost>();
         private static readonly ConcurrentQueue<(int Player, int CommandId, PointF Mouse)> Incoming = new ConcurrentQueue<(int, int, PointF)>();
@@ -76,7 +83,11 @@ namespace TABMultiplayer.UI
                 // were all that showed, because the game draws the building at its cursor with the command's one preview
                 // entity, which follows the mouse. A copy of that picture stays on this ghost's cells.
                 DXObject image = CopyPicture(ec.Entity, cursor.Center, 1f);
-                Ghosts.Add(new Ghost { Cursor = cursor, Image = image, Player = Lockstep.LocalPlayer, CommandId = commandId, Mouse = mouse, Area = level._CurrentTarget.get_CellArea(), What = ec.Entity.GetType().Name });
+                var ghost = new Ghost { Cursor = cursor, Image = image, Player = Lockstep.LocalPlayer, CommandId = commandId, Mouse = mouse, Area = level._CurrentTarget.get_CellArea(), What = ec.Entity.GetType().Name };
+                Ghosts.Add(ghost);
+                // Diagnostics (2026-12-04): our own ghost is the visible reference for a teammate's ghost.
+                Log.Info("PendingBuildGhosts: own " + ghost.What + " ghost at " + level._MouseCell + ": cells " + Describe(cursor) + "; picture " + (image == null ? "none (template has no scene object)" : Describe(image)));
+                ghost.DescribeNextFrame = true;
                 if (ec is Build) Session.SendGhost(commandId, mouse); // the teammates see it at once, also while paused
             }
             catch (Exception ex) { Log.Error("PendingBuildGhosts: could not show a ghost", ex); }
@@ -85,7 +96,10 @@ namespace TABMultiplayer.UI
         /// <summary>Network: a teammate placed a building (Session S.GHOST, sent at their click). Only queued here.</summary>
         private static void OnRemoteGhost(int player, int commandId, PointF mouse)
         {
-            if (player != Lockstep.LocalPlayer && commandId != -1) Incoming.Enqueue((player, commandId, mouse));
+            if (player == Lockstep.LocalPlayer || commandId == -1) return;
+            // During a (re)load the hint belongs to the game being replaced: dropped (a resync reloads the host's save).
+            if (!Determinism.DeterminismTest.LevelReady) { Log.Info("PendingBuildGhosts: player " + player + "'s placement hint dropped (level loading)"); return; }
+            Incoming.Enqueue((player, commandId, mouse));
         }
 
         /// <summary>Main thread (Frame): the queued teammates' placements become ghosts.</summary>
@@ -115,9 +129,12 @@ namespace TABMultiplayer.UI
                     var area = new Rectangle((int)Math.Floor(center.X - w / 2f + 0.001f), (int)Math.Floor(center.Y - h / 2f + 0.001f), w, h);
                     DXObject cells = CellTiles(w, h, center, Settlements.Colors.PlayerColor(player));
                     DXObject image = CopyPicture(template, center, 0.9f);
-                    Ghosts.Add(new Ghost { Cells = cells, Image = image, Player = player, CommandId = item.CommandId, Mouse = item.Mouse, Area = area, What = template.GetType().Name });
+                    var ghost = new Ghost { Cells = cells, Image = image, Player = player, CommandId = item.CommandId, Mouse = item.Mouse, Area = area, What = template.GetType().Name, Cell = cell, DescribeNextFrame = true };
+                    Ghosts.Add(ghost);
                     RemoteShown++;
                     Log.Info("PendingBuildGhosts: player " + player + "'s " + template.GetType().Name + " shows as a ghost at " + cell + " (" + w + "x" + h + ", not applied yet" + (DXGame.Current?.Paused == true ? ", paused" : "") + ")");
+                    Log.Info("PendingBuildGhosts: teammate ghost objects: cells " + Describe(cells) + ", first tile " + (cells.HasChildren ? Describe(cells.Children.First()) : "none")
+                        + "; picture " + (image == null ? "none (template.SceneObject is " + (template.SceneObject == null ? "null" : "set, no isometric grid") + ")" : Describe(image)));
                     if (Determinism.DeterminismTest.CurrentConfig?.TestCenterOnRemoteGhost == true) ZXSystem_GameLevel.get_Current()?.CenterCameraAtCell(cell, 14);
                 }
                 catch (Exception ex) { Log.Error("PendingBuildGhosts: could not show a teammate's ghost", ex); }
@@ -201,12 +218,34 @@ namespace TABMultiplayer.UI
         public static void Frame()
         {
             if (!_hooked) { _hooked = true; Session.RemoteGhost += OnRemoteGhost; }
-            if (!Incoming.IsEmpty && Determinism.DeterminismTest.LevelReady && DXIsometricGridObject.Current != null) ShowIncoming();
+            if (!Determinism.DeterminismTest.LevelReady) return; // a load runs: nothing is drawn, added or removed until it is done
+            int generation = _loadGeneration;
+            if (generation != _seenGeneration)
+            {
+                _seenGeneration = generation;
+                if (Ghosts.Count > 0) Log.Info("PendingBuildGhosts: a level was loaded (resync or new game): " + Ghosts.Count + " ghost(s) cleared");
+                Clear();
+            }
+            if (!Incoming.IsEmpty && DXIsometricGridObject.Current != null) ShowIncoming();
             if (Ghosts.Count == 0) return;
             bool paused = DXGame.Current?.Paused == true;
+            // Test (screenshots): the camera stays on the newest teammate's ghost for 20 s, also while paused.
+            if (Determinism.DeterminismTest.CurrentConfig?.TestCenterOnRemoteGhost == true)
+            {
+                Ghost follow = Ghosts.LastOrDefault(x => x.Player != Lockstep.LocalPlayer && x.Age.Elapsed.TotalSeconds < 20);
+                if (follow != null) ZXSystem_GameLevel.get_Current()?.CenterCameraAtCell(follow.Cell, 14);
+            }
             for (int i = Ghosts.Count - 1; i >= 0; i--)
             {
                 Ghost g = Ghosts[i];
+                if (g.DescribeNextFrame && g.Age.ElapsedMilliseconds > 500)
+                {
+                    // Half a second later, after the scene laid them out: on screen or not (pixel area), drawn or not.
+                    g.DescribeNextFrame = false;
+                    DXObject cells = (DXObject)g.Cells ?? g.Cursor;
+                    Log.Info("PendingBuildGhosts: player " + g.Player + "'s " + g.What + " ghost 0.5 s later: cells " + Describe(cells) + "; picture " + (g.Image == null ? "none" : Describe(g.Image))
+                        + "; camera centre " + DXScene.Current?.CameraCenter + " (scene) = cell " + (DXScene.Current == null ? "?" : DXWorldGrid.CellFromPoint(DXWorldGrid.WorldPointFromScenePoint(DXScene.Current.CameraCenter)).ToString()));
+                }
                 if (paused) g.Unpaused.Stop(); else g.Unpaused.Start();
                 if (g.Unpaused.Elapsed.TotalSeconds > 10)
                 {
@@ -254,11 +293,39 @@ namespace TABMultiplayer.UI
             Ghosts.RemoveAt(i);
         }
 
+        /// <summary>Diagnostics: where a ghost object is and whether the scene draws it.</summary>
+        private static string Describe(DXObject o)
+        {
+            if (o == null) return "null";
+            try
+            {
+                return "[center " + o.Center + ", size " + o.Size + ", in scene " + (o.Scene != null) + ", parent " + (o.Parent == null ? "none" : o.Parent.GetType().Name + (o.Parent == DXIsometricGridObject.Current?.IsometricMiddle ? " (IsometricMiddle)" : o.Parent == DXIsometricGridObject.Current ? " (isometric grid)" : ""))
+                    + ", visible " + o.Visible + ", clipped " + o.IsCliped + ", opacity " + o.Opacity + ", z " + o.Z + ", pixel area " + o._PixelArea + "]";
+            }
+            catch (Exception ex) { return "[describe failed: " + ex.Message + "]"; }
+        }
+
         [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.UnLoadLevel))]
         private static class UnloadPatch
         {
             [HarmonyPrefix]
             private static void Prefix() => Clear();
+        }
+
+        /// <summary>
+        /// Every level load, also a resync's reload of the host's save (which never calls UnLoadLevel; 2026-12-04 test: a ghost
+        /// survived a /resync and expired 10 s after unpausing). Only a counter and the thread-safe queue here, as the load may
+        /// not run on the main thread; Frame() removes the ghosts.
+        /// </summary>
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.LoadLevel))]
+        private static class LoadPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix()
+            {
+                _loadGeneration++;
+                while (Incoming.TryDequeue(out _)) { }
+            }
         }
     }
 }

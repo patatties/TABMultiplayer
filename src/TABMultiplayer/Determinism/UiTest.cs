@@ -429,7 +429,14 @@ namespace TABMultiplayer.Determinism
             var cc = DXGame.Current.Entities.OfType<CommandCenter>()
                 .Where(e => !e.Disposed && e.Team == ZXTeamType.Player && (!Settlements.Settlements.Active || Settlements.Settlements.OwnerOf(e) == own))
                 .OrderBy(e => e.ID).FirstOrDefault();
-            if (level == null || cc == null) { Log.Error("UiTest: FAIL remote ghost test: no own Command Center"); return; }
+            if (level == null || cc == null)
+            {
+                // A save made for one settlement (alphabeta12) has one Command Center; co-op and versus tests need a new map,
+                // where the generator gives every settlement its own (AutoSessionSave=newmap:..., AutoSessionMode=coop/versus).
+                Log.Error("UiTest: FAIL remote ghost test: no own Command Center (settlement " + own + ", start cells " + string.Join(" ", Settlements.Settlements.StartCells)
+                    + "): for co-op or versus use a new map (AutoSessionSave=newmap:1,0,2;AutoSessionMode=coop;AutoSessionSettlements=1,2)");
+                return;
+            }
             CSelectable.UnSelectAll();
             cc.get_CSelectable().Selected = true;
             level.UpdateCommands();

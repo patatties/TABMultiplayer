@@ -256,7 +256,10 @@ function Send-Nudge {
     foreach ($p in Get-GameProcesses) {
         $h = $p.MainWindowHandle
         if ($h -ne [IntPtr]::Zero) {
-            $xy = [IntPtr](((20 + ($script:nudges % 2)) -shl 16) -bor 20)
+            # (20,20) lies in the game's edge-scroll zone and moves the camera; screenshot tests of a fixed spot
+            # (TestCenterOnRemoteGhost) nudge inside the window instead.
+            $nx, $ny = if ($testSettings -and $testSettings["TestCenterOnRemoteGhost"] -eq "true") { 300, 200 } else { 20, 20 }
+            $xy = [IntPtr]((($ny + ($script:nudges % 2)) -shl 16) -bor $nx)
             [TabMp.Native]::PostMessage($h, 0x0200, [IntPtr]::Zero, $xy) | Out-Null # WM_MOUSEMOVE
             $script:nudges++
         }
@@ -360,6 +363,11 @@ for ($i = 1; $i -le $Runs; $i++) {
     # After a crash the mod loader asks "The game did not shut down normally... disable all mods?" and waits.
     # Answering "No" just keeps the mods enabled; skip the question by marking the last exit as normal.
     $batchStart = Get-Date
+    # Settlement sidecars (*.zxsettle) left in the test save folders by an earlier co-op/versus run made the next co-op
+    # run desync from tick 30 (2026-12-04): every batch starts without them.
+    $docs = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "My Games\They Are Billions"
+    $staleSettle = @(Get-ChildItem $docs -Directory -Filter "Saves.tests*" -ErrorAction SilentlyContinue | ForEach-Object { Get-ChildItem $_.FullName -Recurse -File -Filter "*.zxsettle" -ErrorAction SilentlyContinue })
+    if ($staleSettle.Count -gt 0) { $staleSettle | Remove-Item -Force -ErrorAction SilentlyContinue; Write-Note "removed $($staleSettle.Count) stale .zxsettle file(s) from Saves.tests*" }
     Write-Note "== Batch $i/${Runs}: starting $Parallel instance(s)"
     for ($k = 1; $k -le $Parallel; $k++) {
         Start-GameInstance $k
