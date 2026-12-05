@@ -52,9 +52,12 @@ Every PC must compute exactly the same simulation. Code that runs in the simulat
 dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + deploy without the check
 .\tools\run-tests.ps1 -Runs 1 -Parallel 2 -Extra "AutoSession=auto;AutoSessionPlayers=2;AutoSessionSave=newmap:1,0,2;NetMode=off;ReplayInputs=;RecordTicks=900"
 .\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also UiTest, BuildMenuTest, EnergyAreaTest, SaveTest, ChatTest, PingTest, Close, Shot, Freeze, Kill, PauseKey
+.\tools\test-programme.ps1 -Quick                                 # release gate: every feature over LAN (2 windows) + canary saves; full: no -Quick; -Only <steps>; -List
 .\tools\release.ps1
 .\tools\workshop.ps1 [-DryRun] [-Visibility private|friends|public]  # the latest release to the Steam Workshop (ask the user first)
 ```
+
+- **Test programme (release gate).** `tools\test-programme.ps1` runs one batch at a time through run-tests.ps1 (two windows, a real LAN lobby: `AutoSessionAddress=lan`), each step PASS/FAIL from log lines, summary in `<game>\Mods\TABMultiplayer\runs\_programme\<time>\summary.txt`. Canary single-player saves go into every test save folder first and must stay unchanged and listed after every step; the real `Saves` and Saved Games folders must stay byte-identical. `-CheckLogs <folder> -Only <step>` judges existing logs without starting the game. Steps and checks: [docs/test-programme.md](docs/test-programme.md).
 
 - **Replay verification (fast regression test on one PC).** Every session game records `replays\<date>-<name>\replay.txt` with its orders and, every 30 ticks, its state hash (also with debug logs off). Play it back with the ini keys `PlayReplay=<folder name>`, `FastForwardSpeed=10` (up to 10 ticks per drawn frame) and `VerifyDeterminism=true` (the default). The log then ends with `REPLAY VERIFIED: 0 DESYNCS`, or stops at `REPLAY DESYNC AT TICK …` with the differing entity types, draw counters and stocks, and writes that tick's rows to `runs\desync-…`.
 

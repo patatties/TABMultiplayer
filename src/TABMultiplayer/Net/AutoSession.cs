@@ -27,7 +27,21 @@ namespace TABMultiplayer.Net
         public static bool Enabled => _role.Length > 0;
 
         /// <summary>Test (TestRejoinAtTick): join the host again, as a player who lost the connection would.</summary>
-        public static void RejoinForTest() => Session.Join("Instance " + Instance.Id, _address, _port);
+        public static void RejoinForTest()
+        {
+            // AutoSessionAddress=lan: a lobby in game no longer answers the LAN search as joinable; join the address it found.
+            if (_address.ToLowerInvariant() == "lan")
+            {
+                if (_lanAddress == null) { Log.Info("AutoSession: rejoin test: no LAN lobby address known"); return; }
+                Log.Info("AutoSession: rejoin test joins the LAN lobby at " + _lanAddress + ":" + _lanPort + " again");
+                Session.Join("Instance " + Instance.Id, _lanAddress, _lanPort);
+                return;
+            }
+            Session.Join("Instance " + Instance.Id, _address, _port);
+        }
+
+        private static string _lanAddress;
+        private static int _lanPort;
 
         public static void Configure(Config config)
         {
@@ -132,7 +146,7 @@ namespace TABMultiplayer.Net
                     {
                         _searching = false;
                         LanDiscovery.Game g = games.FirstOrDefault(x => x.Joinable);
-                        if (g != null) Session.Join("Instance " + Instance.Id, g.Address, g.TcpPort);
+                        if (g != null) { _lanAddress = g.Address; _lanPort = g.TcpPort; Session.Join("Instance " + Instance.Id, g.Address, g.TcpPort); }
                     });
                     return;
                 }
