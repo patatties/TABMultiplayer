@@ -33,7 +33,8 @@ namespace TABMultiplayer.Determinism
         {
             _save = config.AutoRun?.Trim();
             _play = config.AutoRunPlay;
-            _games = config.AutoSessionGames;
+            config.AutoSessionRange(out int firstGame, out int lastGame);
+            _games = lastGame - firstGame + 1;
             _stagger = config.AutoSessionGamesStagger;
             if (string.IsNullOrEmpty(_save)) return;
             if (!config.HasSequenceStepsLeft && !_play)

@@ -39,8 +39,36 @@ namespace TABMultiplayer.Net
             _save = config.AutoSessionSave;
             _address = config.AutoSessionAddress;
             _port = config.AutoSessionPort;
-            _games = config.AutoSessionGames;
+            config.AutoSessionRange(out _first, out int last);
+            _games = last - _first + 1;
+            if (_role == "host") { try { System.IO.File.Delete(GameFile); } catch { } }
+            if (_first > 1 || last < config.AutoSessionGames) Log.Info("AutoSession: this instance plays the host's games " + _first + " to " + last);
             Log.Info("AutoSession: " + _role + (_role == "host" ? " for " + _players + " player(s), save '" + _save + "'" : " " + _address) + ", port " + _port);
+        }
+
+        private static int _first = 1;
+        private static string GameFile => System.IO.Path.Combine(ModEntry.DataPath, "autosession-game.txt");
+        private static int _waitLogged;
+
+        /// <summary>
+        /// AutoSessionInstanceGames (client): join only the host's games in this instance's range, e.g. a fresh process
+        /// (game 1 here) with a host in its game 2. The host writes its lobby's game number when it opens it; a file
+        /// older than this process is from an earlier batch.
+        /// </summary>
+        private static bool HostGameIsOurs()
+        {
+            int wanted = _first + _gamesStarted;
+            if (wanted == 1 && _first == 1) return true; // the normal case: no plan, or this instance starts with game 1
+            int n = 0;
+            try
+            {
+                if (System.IO.File.GetLastWriteTime(GameFile) > Process.GetCurrentProcess().StartTime)
+                    int.TryParse(System.IO.File.ReadAllText(GameFile).Trim(), out n);
+            }
+            catch { }
+            if (n == wanted) return true;
+            if (_waitLogged != wanted) { _waitLogged = wanted; Log.Info("AutoSession: waiting for the host's game " + wanted + " (its lobby is game " + n + ")"); }
+            return false;
         }
 
         /// <summary>Main thread, every frame (from Session's frame hook).</summary>
@@ -74,6 +102,8 @@ namespace TABMultiplayer.Net
                     if (_opened && _save.StartsWith("newmap")) Session.SetNewMap(NewMapGame.Settings.Parse(_save.Length > 7 ? _save.Substring(7) : ""));
                     else if (_opened) Session.SetSave(_save);
                     if (_opened) { try { if (Config.Load(ModEntry.DataPath).AutoSessionVeterancy) Session.SetExpertVeterancy(true); } catch { } }
+                    // AutoSessionInstanceGames: tell the clients which of the host's games this lobby is.
+                    if (_opened) { try { System.IO.File.WriteAllText(GameFile, (_gamesStarted + 1).ToString()); } catch { } }
                     return;
                 }
                 if (Session.Slots.Count(s => s.Taken) >= _players && Session.CannotStartReason() == null)
@@ -90,6 +120,7 @@ namespace TABMultiplayer.Net
             if (Session.Current == Session.Phase.Idle && !_searching && (!Retry.IsRunning || Retry.Elapsed.TotalSeconds > 2))
             {
                 Retry.Restart();
+                if (!HostGameIsOurs()) return;
                 if (_address.ToLowerInvariant() == "lan")
                 {
                     // Find the lobby like a player would: LAN search, first joinable lobby with our build.

@@ -373,6 +373,20 @@ namespace TABMultiplayer
         /// <summary>Test only (AutoSessionGames): &gt; 0 the clients leave each game that many seconds after the host; &lt; 0 the host leaves later.</summary>
         public int AutoSessionGamesStagger { get; private set; }
 
+        /// <summary>Test only (AutoSessionGames): per instance the host's games it plays, e.g. "1-2,1-1,2-2" (instance 3, a fresh
+        /// process, joins the host's game 2: a PC in its 2nd game with a PC in its 1st). Empty: every instance plays 1-AutoSessionGames.</summary>
+        public string AutoSessionInstanceGames { get; private set; } = "";
+
+        /// <summary>The host's games this instance plays (AutoSessionInstanceGames, else 1 to AutoSessionGames).</summary>
+        public void AutoSessionRange(out int first, out int last)
+        {
+            first = 1; last = AutoSessionGames;
+            string[] parts = (AutoSessionInstanceGames ?? "").Split(',');
+            if (Instance.Id < 1 || Instance.Id > parts.Length) return;
+            string[] r = parts[Instance.Id - 1].Split('-');
+            if (r.Length == 2 && int.TryParse(r[0].Trim(), out int f) && int.TryParse(r[1].Trim(), out int l) && f >= 1 && l >= f) { first = f; last = l; }
+        }
+
         /// <summary>Test: the host's resource multiplier (1 = the game's own).</summary>
         public float AutoSessionResources { get; private set; } = 1f;
         public bool AutoSessionPerformance { get; private set; }
@@ -621,6 +635,7 @@ RestoreSaveOnStart =
                 if (values.TryGetValue("AutoSessionMode", out var asm)) config.AutoSessionMode = asm.Trim();
                 config.AutoSessionGames = Math.Max(1, Math.Min(10, GetInt(values, "AutoSessionGames", 1)));
                 config.AutoSessionGamesStagger = Math.Max(-120, Math.Min(120, GetInt(values, "AutoSessionGamesStagger", 0)));
+                if (values.TryGetValue("AutoSessionInstanceGames", out var asig)) config.AutoSessionInstanceGames = asig.Trim();
                 config.AutoSessionPerformance = GetBool(values, "AutoSessionPerformance", false);
                 if (values.TryGetValue("AutoSessionResources", out var asr) && float.TryParse(asr.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float asrv)) config.AutoSessionResources = asrv;
                 config.TestSelectAnyInstance2 = GetBool(values, "TestSelectAnyInstance2", false);
