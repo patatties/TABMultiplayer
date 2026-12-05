@@ -20,6 +20,7 @@ namespace TABMultiplayer.Determinism
         private static State _state = State.Off;
         private static string _save;
         private static bool _play; // AutoRunPlay: load, unpause, then leave the game to the player
+        private static int _games = 1, _gamesDone; // AutoSessionGames: session games back to back in this process
         private static readonly Stopwatch Timer = new Stopwatch();
         private static readonly Stopwatch Total = new Stopwatch();
         private static double MaxRunSeconds => DeterminismTest.CurrentConfig?.TestMaxRunSeconds ?? 300; // ini TestMaxRunSeconds
@@ -32,6 +33,7 @@ namespace TABMultiplayer.Determinism
         {
             _save = config.AutoRun?.Trim();
             _play = config.AutoRunPlay;
+            _games = config.AutoSessionGames;
             if (string.IsNullOrEmpty(_save)) return;
             if (!config.HasSequenceStepsLeft && !_play)
             {
@@ -211,6 +213,17 @@ namespace TABMultiplayer.Determinism
                         return;
                     }
                     if (Timer.Elapsed.TotalSeconds < 1) return;
+                    if (Net.AutoSession.Enabled && ++_gamesDone < _games)
+                    {
+                        // AutoSessionGames: leave like a player (Exit (no save) calls the same ShowStartScreen); AutoSession
+                        // then opens or joins the next lobby in this same process.
+                        Log.Info("AutoRun: recording of game " + _gamesDone + " of " + _games + " done, back to the main menu (as Exit (no save)) for the next game");
+                        game.InvokeOnStartFrame(() => ZXGame.get_Current().ShowStartScreen(null, showLoadScreen: true));
+                        _state = State.WaitForMenu;
+                        Timer.Restart();
+                        Total.Restart();
+                        return;
+                    }
                     Log.Info("AutoRun: recording done, closing the game");
                     Close();
                     return;
