@@ -1424,6 +1424,13 @@ namespace TABMultiplayer.Net
                 // S.GAMEON (client -> host: after this, its game messages belong to the reloaded game) is handled in Received.
                 case "S.START": // S.START|gameId|save|players
                 {
+                    if (!IsHost && !p[2].StartsWith("NEW:", StringComparison.Ordinal) && !IsSafeSaveName(p[2]))
+                    {
+                        Log.Error("Session: REFUSED the host's game start: the save name '" + Head(p[2]) + "' is not a plain file name");
+                        Leave("the host sent an unsafe save name");
+                        Notify("The host's save name is not a plain file name: the game was refused for safety.");
+                        break;
+                    }
                     var players = p[3].Split(',').Select(s => ParseInt(s, 0)).Where(n => n > 0).ToList();
                     if (!IsHost && p.Length > 5) ApplyOptionsText(p[5]); // the host's game options (resources, debug logs)
                     if (!IsHost && Determinism.DeterminismTest.LevelReady) Resyncing = true; // a game is on screen: it gets replaced
@@ -1458,8 +1465,39 @@ namespace TABMultiplayer.Net
         /// <summary>Folder for the host's save on a client (inside this instance's save folder).</summary>
         public static string SessionSaveFolder() => Path.Combine(Determinism.SaveRestorer.InstanceSavesFolder, SessionSaveFolderName);
 
+        /// <summary>The file types a host may send (the save, its check file and the settlements sidecar).</summary>
+        private static readonly string[] SaveFileExtensions = { ".zxsav", ".zxcheck", Settlements.Settlements.SidecarExtension };
+
+        /// <summary>Most chunks one save file may have (256 KB each: 512 MB), so a host cannot make us allocate without bound.</summary>
+        private const int MaxSaveChunks = 2048;
+
+        private static readonly HashSet<string> ReservedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+              "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+
+        /// <summary>
+        /// Security (2026-12-05): a save name from the host must be a plain file name, so a stranger's host cannot write or
+        /// load files outside the session save folder (e.g. "..\..\Mods\x\x" with a .dll): no folder separators, no "..",
+        /// no characters Windows refuses in file names, no device names, at most 120 characters.
+        /// </summary>
+        public static bool IsSafeSaveName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 120 || name.Trim() != name || name.Contains("..")
+                || name.StartsWith(".", StringComparison.Ordinal) || name.EndsWith(".", StringComparison.Ordinal)) return false;
+            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.IndexOfAny(new[] { '/', '\\', ':', '|' }) >= 0) return false;
+            if (name.Any(char.IsControl)) return false;
+            string stem = name.Split('.')[0].Trim();
+            return !ReservedFileNames.Contains(stem) && Path.GetFileName(name) == name && !Path.IsPathRooted(name);
+        }
+
         private static void ReceiveSaveChunk(string name, string ext, int index, int count, string b64)
         {
+            if (!IsSafeSaveName(name) || !SaveFileExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase)
+                || count < 1 || count > MaxSaveChunks || index < 0 || index >= count)
+            {
+                Log.Error("Session: REFUSED a save chunk from the host: name '" + Head(name ?? "") + "', type '" + Head(ext ?? "") + "', chunk " + index + " of " + count);
+                return;
+            }
             string key = name + ext;
             if (!IncomingSave.TryGetValue(key, out string[] chunks) || chunks.Length != count) IncomingSave[key] = chunks = new string[count];
             chunks[index] = b64;
@@ -1473,11 +1511,14 @@ namespace TABMultiplayer.Net
             Log.Info("Session: received " + name + ext + " (" + bytes.Length + " bytes) into " + folder);
         }
 
+        private static int _blockedAtStart; // SaveFilter.Blocked when this game began: more means the host's save was refused
+
         private static void BeginGame(int gameId, string save, List<int> players, string settlements)
         {
             Settlements.Settlements.Configure(players, settlements);
             _gameSettlements = settlements ?? "";
             _gameStartArg = save;
+            _blockedAtStart = SaveFilter.Blocked;
             _gameId = gameId;
             _gameStart = DateTime.Now;
             _gamePlayers = players;
@@ -1571,8 +1612,10 @@ namespace TABMultiplayer.Net
                 string save = SaveName;
                 _pendingLevel = false;
                 _unpausePending = false;
-                Leave("the save game did not load");
-                Notify("The save game '" + save + "' could not be loaded (perhaps it is from an older game version). Choose another one.");
+                bool blocked = SaveFilter.Blocked > _blockedAtStart;
+                Leave(blocked ? "the host's save holds types that are not allowed" : "the save game did not load");
+                Notify(blocked ? "The host's save '" + save + "' holds data this mod does not allow (a possibly unsafe save): it was not loaded."
+                               : "The save game '" + save + "' could not be loaded (perhaps it is from an older game version). Choose another one.");
                 return;
             }
             if (Current == Phase.InGame && OnMenu.Elapsed.TotalSeconds > 1)

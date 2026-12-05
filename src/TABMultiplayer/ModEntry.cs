@@ -108,6 +108,7 @@ namespace TABMultiplayer
                 Determinism.BackgroundTest.Configure(config); // test windows: windowed, never activated, silent (before the game window exists)
                 Determinism.AngleWatch.PatchWanted = !string.IsNullOrWhiteSpace(config.WatchEntities);
                 Determinism.HiddenStateProbe.Wanted = config.RecordHiddenState;
+                Net.SaveFilter.Wanted = config.SaveTypeFilter; // security: only known types in a save from the host
                 // One patch class at a time, so a single failing patch doesn't disable all the others.
                 foreach (Type type in AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly()))
                 {
