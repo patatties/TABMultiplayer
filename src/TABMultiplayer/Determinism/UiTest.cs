@@ -306,8 +306,16 @@ namespace TABMultiplayer.Determinism
                 if (!Settlements.Economy.RunAsLocalInput(EnergyAreaStart)) return; // a tick runs next to this frame: next frame
                 return;
             }
+            if (_energyStep == 5)
+            {
+                Settlements.Economy.RunAsLocalInput(EnergyDestroyOrder); // false: a tick runs next to this frame, next frame
+                return;
+            }
             if (DXGame.Current?.Paused == true || --_energyFrames > 0) return;
-            _energyStep = 0;
+            if (_energyStep == 6) { _energyStep = 0; EnergyDestroyCheck(); return; }
+            if (_energyStep == 7) { _energyStep = 5; return; } // G: wait for the other settlement's building, then again
+            _energyStep = 5; // then G: a build order over the other settlement's building
+            _energyDestroyTries = 0;
             long inArea = Settlements.EnergyAreas.RefusedInArea - _energyInAreaBefore, overlap = Settlements.EnergyAreas.RefusedOverlap - _energyOverlapBefore;
             if (_energyHaveB)
             {
@@ -360,6 +368,82 @@ namespace TABMultiplayer.Determinism
             if (_energyStockBefore != null)
                 Log.Info("UiTest: energy area test: settlement " + own + " stock before the orders " + Show(_energyStockBefore) + ", now "
                          + Show(SettlementStock(own)) + " (with ~4 s of income and upkeep in between)");
+        }
+
+        // G (testing agent, 2026-12-05): a build order of this window's settlement on top of a building of the other
+        // settlement, inside that settlement's energy area (as a racing or forged order would). Build.PerformBuild used to
+        // destroy that building first and only then refuse the build, without a refund. Settlements.BuildDestroyGuard must
+        // refuse it before anything is destroyed: the other settlement's building still stands and the order costs nothing.
+        // Both windows run it at once (each over the other's building), so both directions are covered.
+        private static ZXEntity _destroyTarget;
+        private static ulong _destroyTargetId;
+        private static long _destroyRefusedBefore;
+        private static int _destroyRecordsBefore, _energyDestroyTries;
+
+        private static void EnergyDestroyOrder()
+        {
+            _energyStep = 0;
+            var level = ZXSystem_GameLevel.get_Current();
+            int own = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            if (level == null || _energyOwnCc == null || _energyOwnCc.Disposed || _energyPlain == null)
+            { Log.Error("UiTest: FAIL EnergyArea: G: no level, own Command Center or building for the order"); return; }
+            // The other settlement's building: its A (the same type, so the same cells) first; it must be in the world.
+            Building target = DXGame.Current.Entities.OfType<Building>()
+                .Where(b => !b.Disposed && b.InScene && !(b is CommandCenter) && b.get_Params().CanBeDestroyed)
+                .Where(b => { int o = Settlements.Settlements.OwnerOf(b); return o > 0 && o != own; })
+                .OrderBy(b => b.GetType() == _energyPlainType ? 0 : 1).ThenBy(b => b.ID).FirstOrDefault();
+            if (target == null)
+            {
+                // The other window's A may still be on its way into the world: try again a few times.
+                if (++_energyDestroyTries < 5) { _energyFrames = 60; _energyStep = 7; return; }
+                Log.Error("UiTest: FAIL EnergyArea: G: the other settlement has no building to order over");
+                return;
+            }
+            int other = Settlements.Settlements.OwnerOf(target);
+            Size size = _energyPlain.Entity.CellSize;
+            var cells = new Rectangle(target.CellArea.Location, size);
+            uint[,] layer = Settlements.EnergyGrids.LayerOf(other);
+            bool inArea = layer != null && cells.X >= 0 && cells.Y >= 0 && cells.X < layer.GetLength(0) && cells.Y < layer.GetLength(1) && layer[cells.X, cells.Y] != 0;
+            _destroyTarget = target;
+            _destroyTargetId = target.ID;
+            _destroyRefusedBefore = Settlements.BuildDestroyGuard.Refused;
+            _destroyRecordsBefore = BuildRefund.RecordCount;
+            Log.Info("UiTest: energy area test: G: " + _energyPlain.Entity.GetType().Name + " of settlement " + own + " over settlement " + other + "'s "
+                     + target.GetType().Name + " #" + target.ID + " at " + target.CellArea + " (cells " + cells + ", in its energy area: " + inArea + ")");
+            CSelectable.UnSelectAll();
+            _energyOwnCc.get_CSelectable().Selected = true;
+            level._CurrentCommand = _energyPlain;
+            level._WasCurrentCommandActivated = false;
+            level._MouseCell = cells.Location;
+            level._MouseWorldPosition = DXWorldGrid.PointFromCell_Center(cells.Location);
+            level._CurrentTarget.Clear();
+            level._CurrentTarget.set_CellArea(cells);
+            UI.PendingBuildGhosts.SkipOverlapCheck = true;
+            level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
+            UI.PendingBuildGhosts.SkipOverlapCheck = false;
+            level._CurrentCommand = null;
+            level.CancelSelectingTarget();
+            _energyStep = 6;
+            _energyFrames = 240; // the order goes through lockstep; a destroy would happen at the next frame start
+        }
+
+        private static void EnergyDestroyCheck()
+        {
+            int own = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            ZXEntity t = _destroyTarget;
+            bool stands = t != null && !t.Disposed && t.InScene && DXGame.Current.Entities.Any(e => e.ID == _destroyTargetId);
+            Check("EnergyArea: G: the other settlement's " + t?.GetType().Name + " #" + _destroyTargetId + " still stands after a build order over it", stands,
+                t == null ? "no target" : "disposed " + t.Disposed + ", in scene " + t.InScene);
+            long refused = Settlements.BuildDestroyGuard.Refused - _destroyRefusedBefore;
+            Check("EnergyArea: G: the tick refused the build order before destroying anything (BuildDestroyGuard)", refused >= 1, "refused " + refused);
+            List<BuildRefund.Record> mine = BuildRefund.RecordsFrom(_destroyRecordsBefore).Where(r => r.Settlement == own && r.Type == _energyPlainType).ToList();
+            string Show(int[] v) => BuildRefund.Amounts(v[0], v[1], v[2], v[3], v[4]);
+            foreach (BuildRefund.Record r in mine)
+                Log.Info("UiTest: energy area test: G: order " + r.Type.Name + " tick " + r.Tick + (r.Built ? " built" : " refused") + (r.Refunded ? ", refunded" : "") + ", net charge " + Show(r.Net));
+            Check("EnergyArea: G: the order was refused and refunded, net charge nothing",
+                mine.Count == 1 && !mine[0].Built && mine[0].Refunded && mine[0].Net.All(v => v == 0),
+                mine.Count + " order(s): " + string.Join("; ", mine.Select(r => (r.Built ? "built" : "refused") + (r.Refunded ? " refunded" : "") + " net " + Show(r.Net))));
+            _destroyTarget = null;
         }
 
         private static int BuildingsAt(Type type, Point cell) => type == null ? 0 : DXGame.Current.Entities.OfType<Building>()
