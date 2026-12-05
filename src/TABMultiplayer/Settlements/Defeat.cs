@@ -66,6 +66,14 @@ namespace TABMultiplayer.Settlements
             if (Settlements.Active && tick == 2) LogArmies();
             int pickAt = Determinism.DeterminismTest.CurrentConfig?.TestPickupAtTick ?? 0;
             if (Settlements.Active && pickAt > 0 && tick == pickAt) TestPickup();
+            int desyncEvery = Determinism.DeterminismTest.CurrentConfig?.TestDesyncEveryTicks ?? 0;
+            if (desyncEvery > 0 && tick > 0 && tick % desyncEvery == 0 && Instance.Id == 2)
+            {
+                // Repeated desyncs (the automatic reload budget, 3 per 10 minutes per session): every reload resumes at the
+                // saved tick, so the next multiple of N desyncs again.
+                ZXLevelState.get_Current().Gold += 1;
+                Log.Info("Test: instance 2 makes a deliberate desync at tick " + tick + " (1 gold more, TestDesyncEveryTicks)");
+            }
             int desyncAt = Determinism.DeterminismTest.CurrentConfig?.TestDesyncAtTick ?? 0;
             if (desyncAt > 0 && tick == desyncAt && Instance.Id == 2 && !_testDesynced)
             {

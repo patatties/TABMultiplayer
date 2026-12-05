@@ -76,8 +76,17 @@ namespace TABMultiplayer
         /// <summary>Test: window 2 sees a completely different set of game options (Determinism.SettingsVariation).</summary>
         public bool TestDifferentSettingsInstance2 { get; private set; }
 
-        /// <summary>Test: this window saves into Saves.tests (not synced by Steam Cloud) instead of Saves. Read at game start.</summary>
+        /// <summary>
+        /// Test: this window saves into Saves.tests (not synced by Steam Cloud) instead of Saves. Read at game start. Also the
+        /// marker of a test/dev window: only then does an instance 2+ get its own save folder (Saves.tests.i2, ...).
+        /// </summary>
         public bool TestSaveFolder { get; private set; }
+
+        /// <summary>
+        /// Test: the campaign guard (CampaignGuard: inventory, backup, recovery) works on this folder instead of
+        /// Documents\My Games\They Are Billions, and then also runs in a TestSaveFolder window. Empty = the real folder.
+        /// </summary>
+        public string TestDocumentsFolder { get; private set; } = "";
 
         /// <summary>Test: guard (almost) every game method against endless recursion (Determinism.StackGuard.ApplyWide).</summary>
         public bool TestStackGuardWide { get; private set; }
@@ -232,6 +241,8 @@ namespace TABMultiplayer
         /// <summary>Test only: at this tick a unit of the last settlement takes the first gold item on the map.</summary>
         public int TestPickupAtTick { get; private set; }
         public bool TestOldInputContext { get; private set; }
+        /// <summary>Test only: the placement cursor is evaluated with the simulation's settlement again (the 2026-12-05 host bug).</summary>
+        public bool TestOldCursorContext { get; private set; }
 
         /// <summary>Replay to play from the main menu: a folder name under Mods\TABMultiplayer\replays (or a full path). Empty = none.</summary>
         public string PlayReplay { get; private set; } = "";
@@ -242,6 +253,9 @@ namespace TABMultiplayer
 
         /// <summary>Test only: at this tick instance 2 alone gets 1 gold more (a deliberate desync).</summary>
         public int TestDesyncAtTick { get; private set; }
+
+        /// <summary>Test only: instance 2 gets 1 gold more at every multiple of this tick count (repeated desyncs, reload budget).</summary>
+        public int TestDesyncEveryTicks { get; private set; }
         /// <summary>Test only: with TestDesyncAtTick, instance 2 also moves 200 zombies a little (a deep desync).</summary>
         public bool TestDesyncZombies { get; private set; }
         /// <summary>
@@ -351,6 +365,30 @@ namespace TABMultiplayer
 
         /// <summary>Test only (AutoSession host): the game mode: one, coop or versus (empty: Settlements decides).</summary>
         public string AutoSessionMode { get; private set; } = "";
+
+        /// <summary>
+        /// Test only (AutoSession + AutoRun): play this many session games back to back in the same game processes. After
+        /// each recording but the last, every window leaves with Exit (no save) (the ExitTest path) and AutoSession hosts or
+        /// joins a new lobby (2026-12-05: the second game in a process stood still at tick 4-8).
+        /// </summary>
+        public int AutoSessionGames { get; private set; } = 1;
+
+        /// <summary>Test only (AutoSessionGames): &gt; 0 the clients leave each game that many seconds after the host; &lt; 0 the host leaves later.</summary>
+        public int AutoSessionGamesStagger { get; private set; }
+
+        /// <summary>Test only (AutoSessionGames): per instance the host's games it plays, e.g. "1-2,1-1,2-2" (instance 3, a fresh
+        /// process, joins the host's game 2: a PC in its 2nd game with a PC in its 1st). Empty: every instance plays 1-AutoSessionGames.</summary>
+        public string AutoSessionInstanceGames { get; private set; } = "";
+
+        /// <summary>The host's games this instance plays (AutoSessionInstanceGames, else 1 to AutoSessionGames).</summary>
+        public void AutoSessionRange(out int first, out int last)
+        {
+            first = 1; last = AutoSessionGames;
+            string[] parts = (AutoSessionInstanceGames ?? "").Split(',');
+            if (Instance.Id < 1 || Instance.Id > parts.Length) return;
+            string[] r = parts[Instance.Id - 1].Split('-');
+            if (r.Length == 2 && int.TryParse(r[0].Trim(), out int f) && int.TryParse(r[1].Trim(), out int l) && f >= 1 && l >= f) { first = f; last = l; }
+        }
 
         /// <summary>Test: the host's resource multiplier (1 = the game's own).</summary>
         public float AutoSessionResources { get; private set; } = 1f;
@@ -571,6 +609,7 @@ RestoreSaveOnStart =
                 config.TestDifferentSettingsInstance2 = GetBool(values, "TestDifferentSettingsInstance2", false);
                 config.TestStackGuardWide = GetBool(values, "TestStackGuardWide", false);
                 config.TestSaveFolder = GetBool(values, "TestSaveFolder", false);
+                if (values.TryGetValue("TestDocumentsFolder", out var tdf)) config.TestDocumentsFolder = tdf.Trim();
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);
                 config.ProbeTicks = GetInt(values, "ProbeTicks", 60);
@@ -597,6 +636,9 @@ RestoreSaveOnStart =
                 config.TestBotEveryMs = GetInt(values, "TestBotEveryMs", 0);
                 config.Settlements = GetBool(values, "Settlements", false);
                 if (values.TryGetValue("AutoSessionMode", out var asm)) config.AutoSessionMode = asm.Trim();
+                config.AutoSessionGames = Math.Max(1, Math.Min(10, GetInt(values, "AutoSessionGames", 1)));
+                config.AutoSessionGamesStagger = Math.Max(-120, Math.Min(120, GetInt(values, "AutoSessionGamesStagger", 0)));
+                if (values.TryGetValue("AutoSessionInstanceGames", out var asig)) config.AutoSessionInstanceGames = asig.Trim();
                 config.AutoSessionPerformance = GetBool(values, "AutoSessionPerformance", false);
                 if (values.TryGetValue("AutoSessionResources", out var asr) && float.TryParse(asr.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float asrv)) config.AutoSessionResources = asrv;
                 config.TestSelectAnyInstance2 = GetBool(values, "TestSelectAnyInstance2", false);
@@ -634,10 +676,12 @@ RestoreSaveOnStart =
                 config.TestWaveLast = GetBool(values, "TestWaveLast", false);
                 config.TestPickupAtTick = GetInt(values, "TestPickupAtTick", 0);
                 config.TestOldInputContext = GetBool(values, "TestOldInputContext", false);
+                config.TestOldCursorContext = GetBool(values, "TestOldCursorContext", false);
                 if (values.TryGetValue("PlayReplay", out var playReplay)) config.PlayReplay = playReplay.Trim();
                 config.FastForwardSpeed = Math.Max(1, Math.Min(50, GetInt(values, "FastForwardSpeed", 1)));
                 config.VerifyDeterminism = GetBool(values, "VerifyDeterminism", true);
                 config.TestDesyncAtTick = GetInt(values, "TestDesyncAtTick", 0);
+                config.TestDesyncEveryTicks = GetInt(values, "TestDesyncEveryTicks", 0);
                 config.TestDesyncZombies = GetBool(values, "TestDesyncZombies", false);
                 config.TestDesyncAngles = GetInt(values, "TestDesyncAngles", 0);
                 config.TestLiveFixDisturb = GetInt(values, "TestLiveFixDisturb", 0);

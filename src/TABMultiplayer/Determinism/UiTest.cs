@@ -47,6 +47,7 @@ namespace TABMultiplayer.Determinism
                 Check("D after lockstep applied the commands: no command waiting", level?._CurrentCommand == null,
                     "current command " + level?._CurrentCommand?.GetType().Name);
             }
+            ProbeFrame();
             QueueFrame();
             BuildMenuFrame();
             EnergyAreaFrame();
@@ -262,6 +263,8 @@ namespace TABMultiplayer.Determinism
             Check("BuildMenu: " + build.Entity?.GetType().Name + " can be placed next to the own Command Center", valid > 0,
                 "0 of " + tried + " cells valid around " + cc.Cell + ": " + ZXEntity.MessageForCannotBuildInCurrentCell);
             if (valid > 0) Log.Info("UiTest: BuildMenu: " + valid + " of " + tried + " cells valid around the own Command Center " + cc.Cell + ", first " + first);
+            // The same cell through the game's own per-frame cursor (user, 2026-12-05: the host's cursor said "no energy").
+            if (valid > 0) QueueProbe("BuildMenu: G", build, first, true, null, cc);
         }
 
         // ---------------- EnergyAreaTest ----------------
@@ -288,6 +291,16 @@ namespace TABMultiplayer.Determinism
         private static void EnergyAreaFrame()
         {
             if (_energyStep == 0) return;
+            if (_energyStep == 3) // the real cursor probes (E, F) first, then the orders
+            {
+                if (ProbesBusy) return;
+                _energyStep = 4;
+            }
+            if (_energyStep == 4)
+            {
+                Settlements.Economy.RunAsLocalInput(EnergyAreaOrders); // false: a tick runs next to this frame, next frame
+                return;
+            }
             if (_energyStep == 1)
             {
                 if (!Settlements.Economy.RunAsLocalInput(EnergyAreaStart)) return; // a tick runs next to this frame: next frame
@@ -459,18 +472,45 @@ namespace TABMultiplayer.Determinism
             }
             level._OCellAreaCursor.Hide();
 
-            // The orders, past the cursor (the click handler checks the cursor; OnSelectedTargetForCurrentCommand does not).
+            _energyOwnCc = ownCc;
+            _energyPlain = plain;
+            _energyPower = power;
+            if (c0.HasValue) { _energyC = c0.Value; _energyHaveC = true; _energyAreaC = areaC; }
+            if (b0.HasValue) { _energyB = b0.Value; _energyHaveB = true; _energyAreaB = areaB; }
+            if (a0.HasValue) { _energyA = a0.Value; _energyHaveA = true; _energyAreaA = areaA; }
+            // E/F: the same through the game's own per-frame cursor (OnStartFrame, outside any test UI phase), before the
+            // orders fill A and B (user, 2026-12-05: the host's cursor said "no energy" in his own area).
+            if (a0.HasValue) QueueProbe("EnergyArea: E", plain, a0.Value, true, null, ownCc);
+            if (b0.HasValue) QueueProbe("EnergyArea: F", plain, b0.Value, false, Settlements.EnergyAreas.MessageInArea, ownCc);
+            if (!_energyHaveA && !_energyHaveB && !_energyHaveC) return;
+            _energyStep = 3;
+        }
+
+        private static CommandCenter _energyOwnCc;
+        private static Build _energyPlain, _energyPower;
+        private static Rectangle _energyAreaA, _energyAreaB, _energyAreaC;
+
+        /// <summary>The orders A, B and C past the cursor (the click handler checks the cursor; OnSelectedTargetForCurrentCommand does not).</summary>
+        private static void EnergyAreaOrders()
+        {
+            var level = ZXSystem_GameLevel.get_Current();
+            int own = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            if (level == null || _energyOwnCc == null || _energyOwnCc.Disposed) { Log.Error("UiTest: FAIL energy area test: no level or own Command Center for the orders"); _energyStep = 0; return; }
             void Order(Build b, Point cell, Rectangle target)
             {
                 CSelectable.UnSelectAll();
-                ownCc.get_CSelectable().Selected = true;
+                _energyOwnCc.get_CSelectable().Selected = true;
                 level._CurrentCommand = b;
                 level._WasCurrentCommandActivated = false;
                 level._MouseCell = cell;
                 level._MouseWorldPosition = DXWorldGrid.PointFromCell_Center(cell);
                 level._CurrentTarget.Clear();
                 level._CurrentTarget.set_CellArea(target);
+                // Both windows run this test at once: a teammate's pending ghost (its A) can cover this target (our B), and
+                // the click-time ghost check would drop the order before the tick sees it. The tick must judge these orders.
+                UI.PendingBuildGhosts.SkipOverlapCheck = true;
                 level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
+                UI.PendingBuildGhosts.SkipOverlapCheck = false;
                 level._CurrentCommand = null;
                 level.CancelSelectingTarget();
                 Log.Info("UiTest: energy area test: ordered " + b.Entity.GetType().Name + " at " + cell + " (cells " + target + ")");
@@ -481,12 +521,138 @@ namespace TABMultiplayer.Determinism
             _energyStockBefore = SettlementStock(own);
             // The game charges every build order when it executes, also one PerformBuild refuses, and drops an order it
             // cannot pay before PerformBuild (then the energy rule is never asked). C first (the energy building), then B, A last.
-            if (c0.HasValue) { _energyC = c0.Value; _energyHaveC = true; Order(power, _energyC, areaC); }
-            if (b0.HasValue) { _energyB = b0.Value; _energyHaveB = true; Order(plain, _energyB, areaB); }
-            if (a0.HasValue) { _energyA = a0.Value; _energyHaveA = true; Order(plain, _energyA, areaA); }
-            if (!_energyHaveA && !_energyHaveB && !_energyHaveC) return;
+            if (_energyHaveC) Order(_energyPower, _energyC, _energyAreaC);
+            if (_energyHaveB) Order(_energyPlain, _energyB, _energyAreaB);
+            if (_energyHaveA) Order(_energyPlain, _energyA, _energyAreaA);
             _energyStep = 2;
             _energyFrames = 240; // running frames: the orders go through lockstep and the buildings enter the world
+        }
+
+        // ---------------- the game's own per-frame placement cursor ----------------
+        // The build cursor is evaluated every frame by ZXSystem_GameLevel.OnStartFrame (inside SetCamera, a simulation
+        // phase): OCellAreaCursor.Show/UpdateEntity sets IsValid, and the click only sends an order when it is valid. The
+        // checks above call Show from inside a test UI phase (RunAsLocalInput), which the 2026-12-05 host bug did not see. A
+        // probe puts the game in build mode (own Command Center selected, the build command current, as after a click on
+        // the build tile), centres the camera on the cell, and for each frame's OnStartFrame points the game's mouse at that
+        // cell's pixel (the game's input state only, never the real mouse). The game then computes its mouse cell and calls
+        // the cursor itself; the probe reads the result when the game's mouse cell is the probe's cell.
+
+        private sealed class CursorProbe
+        {
+            public string Label;
+            public Build Build;
+            public Point Cell;
+            public bool ExpectValid;
+            public string ExpectReason;
+            public CommandCenter OwnCc;
+            public int Frames;
+            public long ChecksBefore;
+            public bool Armed, InFrame;
+            public string LastSeen;
+        }
+
+        private static readonly Queue<CursorProbe> Probes = new Queue<CursorProbe>();
+        private static CursorProbe _probe;
+
+        private static bool ProbesBusy => _probe != null || Probes.Count > 0;
+
+        private static void QueueProbe(string label, Build build, Point cell, bool expectValid, string expectReason, CommandCenter ownCc)
+        {
+            if (build == null || ownCc == null) return;
+            Probes.Enqueue(new CursorProbe { Label = label, Build = build, Cell = cell, ExpectValid = expectValid, ExpectReason = expectReason, OwnCc = ownCc });
+        }
+
+        /// <summary>UiTest's frame hook (SetCamera prefix, before the game's OnStartFrame): build mode and camera.</summary>
+        private static void ProbeFrame()
+        {
+            if (_probe == null)
+            {
+                if (Probes.Count == 0) return;
+                _probe = Probes.Dequeue();
+                Log.Info("UiTest: " + _probe.Label + " real cursor probe: " + _probe.Build.Entity?.GetType().Name + " at " + _probe.Cell
+                         + " (expect " + (_probe.ExpectValid ? "valid" : "refused: " + _probe.ExpectReason) + ")");
+            }
+            var level = ZXSystem_GameLevel.get_Current();
+            if (level == null || _probe.OwnCc.Disposed) { Check(_probe.Label + " real cursor", false, "no level or own Command Center"); EndProbe(level); return; }
+            _probe.Frames++;
+            if (_probe.Frames > 120)
+            {
+                Check(_probe.Label + " real cursor: the game evaluated its cursor at " + _probe.Cell, false, "not within 120 frames; last seen: " + _probe.LastSeen);
+                EndProbe(level);
+                return;
+            }
+            if (_probe.Frames == 1)
+            {
+                CSelectable.UnSelectAll();
+                _probe.OwnCc.get_CSelectable().Selected = true;
+            }
+            if (!ReferenceEquals(level._CurrentCommand, _probe.Build))
+            {
+                level._CurrentCommand = _probe.Build; // as a click on the build tile
+                level._WasCurrentCommandActivated = false;
+            }
+            level.CenterCameraAtCell(_probe.Cell, 30);
+            _probe.Armed = _probe.Frames >= 3; // the camera has settled
+        }
+
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.OnStartFrame))]
+        private static class ProbeStartFramePatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(ZXSystem_GameLevel __instance)
+            {
+                CursorProbe p = _probe;
+                if (p == null || !p.Armed) return;
+                try
+                {
+                    // The game's mouse (its input state for this frame only) on the cell's centre, over the world.
+                    PointF px = __instance._OWorld.IsometricBottom.ObjectPointToPixelPoint(DXWorldGrid.PointFromCell_Center(p.Cell));
+                    DXInputState.Current.Mouse.Position = new Point((int)Math.Round(px.X), (int)Math.Round(px.Y));
+                    if (DXScene.Current != null) DXScene.Current.CurrentObjectAtMouse = __instance._OWorld;
+                    p.ChecksBefore = Settlements.Economy.CursorChecks;
+                    p.InFrame = true;
+                }
+                catch (Exception ex) { Log.Error("UiTest: FAIL cursor probe (mouse)", ex); }
+            }
+
+            [HarmonyPostfix]
+            private static void Postfix(ZXSystem_GameLevel __instance)
+            {
+                CursorProbe p = _probe;
+                if (p == null || !p.InFrame) return;
+                p.InFrame = false;
+                try
+                {
+                    bool evaluated = Settlements.Economy.CursorChecks > p.ChecksBefore;
+                    p.LastSeen = "mouse cell " + __instance._MouseCell + ", command " + __instance._CurrentCommand?.GetType().Name
+                                 + ", cursor evaluated " + evaluated + ", object at mouse " + DXScene.Current?.CurrentObjectAtMouse?.GetType().Name;
+                    if (!evaluated || __instance._MouseCell != p.Cell) return; // next frame
+                    int own = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+                    bool valid = Settlements.Economy.CursorValid;
+                    string reason = Settlements.Economy.CursorMessage;
+                    string what = "player " + Net.Lockstep.LocalPlayer + " (settlement " + own + "), " + p.Build.Entity?.GetType().Name + " at " + p.Cell;
+                    string detail = "valid " + valid + ", reason \"" + reason + "\"; evaluated with energy grid " + Settlements.Economy.CursorGrid
+                                    + ", level Command Center of settlement " + Settlements.Economy.CursorCcOwner + "; level CC " + __instance._CurrentCommandCenter?.ID
+                                    + " of settlement " + Settlements.Settlements.OwnerOf(__instance._CurrentCommandCenter);
+                    if (p.ExpectValid)
+                        Check(p.Label + " real per-frame cursor accepts " + what + " in the own energy area", valid, detail);
+                    else
+                        Check(p.Label + " real per-frame cursor refuses " + what + ", reason \"" + p.ExpectReason + "\"", !valid && reason == p.ExpectReason, detail);
+                    Check(p.Label + " real cursor used the own settlement's energy grid and Command Center (settlement " + own + ")",
+                        Settlements.Economy.CursorGrid == own && Settlements.Economy.CursorCcOwner == own, detail);
+                    Log.Info("UiTest: " + p.Label + " real cursor: " + detail + " (frame " + p.Frames + ")");
+                    EndProbe(__instance);
+                }
+                catch (Exception ex) { Log.Error("UiTest: FAIL cursor probe (result)", ex); EndProbe(__instance); }
+            }
+        }
+
+        private static void EndProbe(ZXSystem_GameLevel level)
+        {
+            _probe = null;
+            if (level == null) return;
+            level._OCellAreaCursor?.Hide();
+            level.CancelSelectingTarget();
         }
 
         // ---------------- GiftTest ----------------

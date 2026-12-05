@@ -209,7 +209,12 @@ namespace TABMultiplayer.Net
             Peer peer;
             lock (Sync) Peers.TryGetValue(player, out peer);
             if (peer != null) OnMessage(peer, line);
+            else if (_unknownDelivered++ < 5)
+                Log.Info("Lockstep: game message from player " + player + ", who has no link in this game (active " + Active + "): "
+                         + (line.Length <= 40 ? line : line.Substring(0, 40)));
         }
+
+        private static int _unknownDelivered;
 
         /// <summary>Session: a player's link closed during the game.</summary>
         public static void LinkLost(int player, string reason)
@@ -239,7 +244,7 @@ namespace TABMultiplayer.Net
             {
                 Peers.Clear(); Inputs.Clear(); ClosedBy.Clear(); LocalHashes.Clear(); RemoteHashes.Clear();
                 _appliedBoundary = -1; _closedUpTo = StartDelay - 1; _committedUpTo = StartDelay - 1;
-                _localSeq = 0; Desyncs = 0; StalledFrames = 0; _desyncShown = false;
+                _localSeq = 0; Desyncs = 0; StalledFrames = 0; _desyncShown = false; _unknownDelivered = 0;
                 lock (Details) { Details.Clear(); _detailFiles = 0; }
                 _activePlayers = new List<int>();
                 ReportedLag.Clear();
@@ -270,8 +275,11 @@ namespace TABMultiplayer.Net
             Active = false;
             try { _pingTimer?.Dispose(); } catch { }
             _pingTimer = null;
+            // Take the peers out as well: the next game's Reset calls Stop again, and closing the old game's links a second
+            // time then hit the NEW game's Steam links (SteamNet keys its links by Steam ID). Game zips 2026-12-05 19:55-20:04:
+            // every Steam game after the first in a process stood still at tick 4-8, nothing received, the player dropped after 30 s.
             List<Peer> peers;
-            lock (Sync) peers = Peers.Values.ToList();
+            lock (Sync) { peers = Peers.Values.ToList(); Peers.Clear(); }
             foreach (Peer p in peers)
             {
                 try { p.Link?.Close(); } catch { }
@@ -414,7 +422,9 @@ namespace TABMultiplayer.Net
 
         private static void SendTo(Peer peer, string message)
         {
-            if (peer == null || peer.Gone) return;
+            // Not after Stop/Detach: a tick or timer still running then sent the old game's messages over links that the
+            // next game (a reload) already uses.
+            if (peer == null || peer.Gone || !Active) return;
             bool late = TestLatencyMs > 0 && (TestLatencyUntilTick <= 0 || DeterministicClock.Ticks < TestLatencyUntilTick);
             // Once the test queue exists everything goes through it (with 0 ms after the latency ends), to keep the order.
             if (late || _delayThread != null) { DelayedSend(peer, message, late ? TestLatencyMs : 0); return; }
@@ -681,6 +691,13 @@ namespace TABMultiplayer.Net
                     {
                         long tick = long.Parse(p[1], CultureInfo.InvariantCulture);
                         ulong h = ulong.Parse(p[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                        // Nobody gets more than the input delay ahead in lockstep: a hash this far ahead is the old game's,
+                        // sent just before a reload (the tick count starts again at 0), and would fail at that tick later.
+                        if (tick > DeterministicClock.Ticks + 300)
+                        {
+                            Log.Info("Lockstep: ignored player " + from.Player + "'s hash of tick " + tick + " (here tick " + DeterministicClock.Ticks + "): from the game before the reload");
+                            break;
+                        }
                         lock (Sync)
                         {
                             RemoteHashes[(tick, from.Player)] = h;
@@ -1301,16 +1318,21 @@ namespace TABMultiplayer.Net
                 var reader = new StreamReader(stream, new UTF8Encoding(false));
                 var t = new Thread(() =>
                 {
+                    string reason;
                     try
                     {
                         string line;
                         while ((line = reader.ReadLine()) != null) onMessage(line);
-                        onClosed("connection closed by " + _remote);
+                        reason = "connection closed by " + _remote;
                     }
                     catch (Exception ex)
                     {
-                        onClosed("connection to " + _remote + " lost: " + ex.Message); // ignored after Stop (we closed it)
+                        reason = "connection to " + _remote + " lost: " + ex.Message; // ignored after Stop (we closed it)
                     }
+                    // Once, and never out of this thread: an exception thrown here (a handler failing on an old game's link)
+                    // would end the whole game process, and a handler that threw inside the loop ran a second time from the catch.
+                    try { onClosed(reason); }
+                    catch (Exception ex) { Log.Error("Lockstep: close handler of " + _remote + " failed", ex); }
                 }) { IsBackground = true, Name = "TABMultiplayer net reader" };
                 t.Start();
             }

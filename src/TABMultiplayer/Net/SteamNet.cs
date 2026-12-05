@@ -525,8 +525,7 @@ namespace TABMultiplayer.Net
             public void Lost(string reason)
             {
                 if (Interlocked.Exchange(ref _closed, 1) != 0) return;
-                lock (Gate) Links.Remove(_to.m_SteamID);
-                try { SteamNetworking.CloseP2PSessionWithUser(_to); } catch { }
+                if (Unregister()) try { SteamNetworking.CloseP2PSessionWithUser(_to); } catch { }
                 _onClosed(reason);
             }
 
@@ -534,13 +533,31 @@ namespace TABMultiplayer.Net
             public void CloseQuietly()
             {
                 if (Interlocked.Exchange(ref _closed, 1) != 0) return;
-                try { SteamNetworking.CloseP2PSessionWithUser(_to); } catch { }
+                bool newer;
+                lock (Gate) newer = Links.TryGetValue(_to.m_SteamID, out SteamLink current) && current != this;
+                if (!newer) try { SteamNetworking.CloseP2PSessionWithUser(_to); } catch { }
             }
 
             public void Close()
             {
-                lock (Gate) Links.Remove(_to.m_SteamID);
+                Unregister();
                 CloseQuietly();
+            }
+
+            /// <summary>
+            /// Remove this link from SteamNet's table, only if it is still the one there: an old link (of an earlier game
+            /// with the same player) must not take out the newer link to the same Steam user, nor close its P2P session.
+            /// False when a newer link to that user exists.
+            /// </summary>
+            private bool Unregister()
+            {
+                lock (Gate)
+                {
+                    if (!Links.TryGetValue(_to.m_SteamID, out SteamLink current)) return true;
+                    if (current != this) return false;
+                    Links.Remove(_to.m_SteamID);
+                    return true;
+                }
             }
 
             public override string ToString() => "Steam P2P " + _to;

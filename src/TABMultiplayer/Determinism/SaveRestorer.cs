@@ -18,10 +18,16 @@ namespace TABMultiplayer.Determinism
         /// </summary>
         public static bool UseTestFolder { get; set; }
 
-        /// <summary>Added to the game's save folder name: ".tests" for test windows, then ".i2", ".i3", ... for instances 2+.</summary>
-        public static string FolderSuffix => (UseTestFolder ? ".tests" : "") + Instance.FileSuffix;
+        /// <summary>
+        /// Added to the game's save folder name: ".tests" for test windows, then ".i2", ".i3", ... for test instances 2+.
+        /// Only test/dev windows (TestSaveFolder, set by run-tests, play-two and ui-check) get an instance suffix. A normal
+        /// player's game that got instance slot 2 (an old game process still holds slot 1, e.g. after a hanging exit or an
+        /// update restart) always uses the plain Saves folder: before 2026-12-05 it used Saves.i2, so the campaign screen
+        /// showed no progress and new progress went into Saves.i2 (CampaignGuard recovers those).
+        /// </summary>
+        public static string FolderSuffix => UseTestFolder ? ".tests" + Instance.FileSuffix : "";
 
-        /// <summary>Save folder of this instance: Saves for instance 1, Saves.i2 for instance 2, ... (Saves.tests[.iN] in tests)</summary>
+        /// <summary>Save folder of this instance: Saves in normal play, Saves.tests[.iN] in test windows.</summary>
         public static string InstanceSavesFolder => SavesFolder + FolderSuffix;
 
         public static void RestoreIfConfigured(string modPath, Config config)

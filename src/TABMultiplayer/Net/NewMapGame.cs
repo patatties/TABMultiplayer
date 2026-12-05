@@ -115,11 +115,23 @@ namespace TABMultiplayer.Net
         {
             Log.Info("NewMapGame: generating '" + s.Name + "': " + s.Describe() + ", seed " + s.Seed);
             ZXGame game = ZXGame.get_Current();
-            game.DeleteSaveGames(s.Name);
+            // Like vanilla's new game: old saves of the same name go. Only ever in the multiplayer folder (the session
+            // redirect), never in the player's own Saves folder (2026-12-05).
+            string folder = ZXGame.get_SaveGameFolder();
+            if (CampaignGuard.IsPlayersSaves(folder)) Log.Info("NewMapGame: not deleting old saves named '" + s.Name + "': the save folder is the player's own " + folder);
+            else game.DeleteSaveGames(s.Name);
             game.ChangeScene(20, () =>
             {
                 // Seeded from here on: multiplayer mode, generators reset from the map seed, level-load scope.
                 ZXGame.set_PlayerMode(ZXGame.ZXPlayerModeType.Multiplayer);
+                // The generator runs before LoadLevel (and its prefix), so it met the previous game's leftovers: the units'
+                // parameters with that game's theme and mayor mods (generated zombies, the Command Center and the start army take
+                // their life from them), and the entity pool, which is on in a fresh process but off after any deterministic
+                // game, and may still hold the previous game's objects. A PC in its second game then could build another map
+                // than a PC in its first. Every PC starts the generation from the same state now.
+                DXPool.Enabled = false;
+                LoadLeftovers.Reset();
+                ZXDefaultParams.ResetAllToDefaultValues();
                 SimRandom.Reset(true, seed: s.Seed);
                 DXLevel level;
                 SimRandom.EnterLevelLoad();

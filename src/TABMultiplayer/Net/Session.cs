@@ -111,15 +111,44 @@ namespace TABMultiplayer.Net
         private static bool _finalUploadSent;
         private static readonly ConcurrentQueue<(int Player, string Line)> GameBuffer = new ConcurrentQueue<(int, string)>();
         private static volatile bool _lockstepAttached;
+        /// <summary>
+        /// Taken around "attached? deliver : buffer" (network threads) and around attaching plus draining the buffer. Without
+        /// it a game message that read "not attached" just before the attach was queued after the drain and sat in the buffer
+        /// for good (a lost CLOSE stops the host at that boundary), or overtook older buffered ones.
+        /// </summary>
+        private static readonly object AttachGate = new object();
+        private static int _staleDropped;
         private static readonly Dictionary<string, string[]> IncomingSave = new Dictionary<string, string[]>();
 
+        /// <summary>
+        /// The player left the session game for the main menu (Exit (no save), Save and Exit, a failed load), while the
+        /// session itself ends a few seconds later (a client first uploads its log). From that moment the save folder is the
+        /// plain Saves again: the main menu reads its Continue list and the campaign name check once, while it loads, into a
+        /// static list (ZXSystem_StartScreen._SaveInfos) that nothing refreshes until the next main menu. A redirect still on
+        /// at that moment hid every save and campaign until the game was restarted (2026-12-05, a client leaving a friend's
+        /// game). Cleared when a session game starts and when the session ends.
+        /// </summary>
+        public static bool LeftGame { get; private set; }
+
         /// <summary>The client keeps the host's save in its own folder, so it never overwrites a save of its own.</summary>
-        public static bool UseSessionSaveFolder => (!IsHost || Replay.Playing) && Current >= Phase.Starting;
+        public static bool UseSessionSaveFolder => (!IsHost || Replay.Playing) && Current >= Phase.Starting && !LeftGame;
 
         public const string MultiplayerSaveFolderName = "Multiplayer";
 
-        /// <summary>The host's saves while a lobby or session game is open: Saves\Multiplayer.</summary>
-        public static bool UseMultiplayerSaveFolder => IsHost && !Replay.Playing && Current >= Phase.Lobby;
+        /// <summary>
+        /// The host's saves while a session game starts or runs: Saves\Multiplayer. Not in the lobby any more (2026-12-05):
+        /// the lobby sits on the main menu, where the campaign and single-player saves must always see the plain Saves folder.
+        /// The lobby reads and writes Saves\Multiplayer through MultiplayerFolder() instead.
+        /// </summary>
+        public static bool UseMultiplayerSaveFolder => IsHost && !Replay.Playing && Current >= Phase.Starting && !LeftGame;
+
+        /// <summary>The host's multiplayer save folder (Saves\Multiplayer), whatever the session phase.</summary>
+        public static string MultiplayerFolder()
+        {
+            string folder = Path.Combine(SharedGameFiles.SaveFolderPatch.PlainFolder(), MultiplayerSaveFolderName);
+            try { Directory.CreateDirectory(folder); } catch { }
+            return folder;
+        }
 
         /// <summary>Run an action on the main thread (from any thread).</summary>
         public static void Post(Action action) => MainThread.Enqueue(action);
@@ -191,20 +220,30 @@ namespace TABMultiplayer.Net
             Slots[0].Ready = true; // the host starts the game
             Current = Phase.Lobby;
             ChatLines.Clear();
-            new Thread(() => AcceptLoop(gen)) { IsBackground = true, Name = "TABMultiplayer session accept" }.Start();
+            TcpListener listener = _listener; // this lobby's own: an old accept thread must never take the next lobby's connections
+            new Thread(() => AcceptLoop(gen, listener)) { IsBackground = true, Name = "TABMultiplayer session accept" }.Start();
             Notify("Hosting on port " + port + (bindAll ? " (LAN/IP)" : " (this PC only)") + ", mod build " + BuildInfo.Id);
             return true;
         }
 
-        private static void AcceptLoop(int gen)
+        private static void AcceptLoop(int gen, TcpListener listener)
         {
             try
             {
                 while (gen == _generation)
                 {
-                    TcpClient client = _listener.AcceptTcpClient();
-                    client.NoDelay = true;
-                    AcceptIncoming((onMessage, onClosed) => new Lockstep.TcpLink(client, onMessage, onClosed), "TCP " + client.Client.RemoteEndPoint);
+                    TcpClient client = listener.AcceptTcpClient();
+                    try
+                    {
+                        client.NoDelay = true;
+                        AcceptIncoming((onMessage, onClosed) => new Lockstep.TcpLink(client, onMessage, onClosed), "TCP " + client.Client.RemoteEndPoint);
+                    }
+                    catch (Exception ex)
+                    {
+                        // One connection that broke right away (or a LAN probe) must not end the accepting of the lobby.
+                        Log.Error("Session: an incoming connection failed", ex);
+                        try { client.Close(); } catch { }
+                    }
                 }
             }
             catch (Exception ex)
@@ -298,7 +337,7 @@ namespace TABMultiplayer.Net
             Mode = "save";
             SaveName = Clean(saveName);
             BringIntoMultiplayerFolder(SaveName);
-            SaveInfo = Settlements.Settlements.ReadSaveInfo(Path.Combine(ZXGame.get_SaveGameFolder(), SaveName + Settlements.Settlements.SidecarExtension));
+            SaveInfo = Settlements.Settlements.ReadSaveInfo(Path.Combine(MultiplayerFolder(), SaveName + Settlements.Settlements.SidecarExtension));
             if (SaveInfo != null)
             {
                 Kind = SaveInfo.Versus ? GameMode.Versus : GameMode.Coop; // the save decides the mode
@@ -390,9 +429,9 @@ namespace TABMultiplayer.Net
         {
             try
             {
-                string mp = ZXGame.get_SaveGameFolder();
+                string mp = MultiplayerFolder();
                 // Tests always take the pinned copy (the test scripts restore that one; the multiplayer copy was played on).
-                if (!UseMultiplayerSaveFolder || (!AutoSession.Enabled && File.Exists(Path.Combine(mp, name + ".zxsav")))) return;
+                if (!IsHost || Replay.Playing || (!AutoSession.Enabled && File.Exists(Path.Combine(mp, name + ".zxsav")))) return;
                 string parent = Path.GetDirectoryName(mp.TrimEnd('\\', '/'));
                 if (parent == null || !File.Exists(Path.Combine(parent, name + ".zxsav"))) return;
                 foreach (string ext in new[] { ".zxsav", ".zxcheck", Settlements.Settlements.SidecarExtension, SavedGameInfo.Extension })
@@ -422,7 +461,7 @@ namespace TABMultiplayer.Net
         {
             if (!IsHost || Current != Phase.Lobby) return "Only the host can start, from the lobby.";
             if (Mode == "save" && string.IsNullOrEmpty(SaveName)) return "Choose a save game.";
-            if (Mode == "save" && !File.Exists(Path.Combine(ZXGame.get_SaveGameFolder(), SaveName + ".zxsav"))) return "Save game '" + SaveName + "' not found.";
+            if (Mode == "save" && !File.Exists(Path.Combine(MultiplayerFolder(), SaveName + ".zxsav"))) return "Save game '" + SaveName + "' not found.";
             Slot notReady = Slots.FirstOrDefault(s => s.Taken && !s.Ready);
             if (notReady != null) return notReady.Name + " is not ready.";
             return null;
@@ -433,6 +472,7 @@ namespace TABMultiplayer.Net
         {
             string why = CannotStartReason();
             if (why != null) { Notify(why); return false; }
+            LeftGame = false;
             Current = Phase.Starting;
             List<int> players = Slots.Where(s => s.Taken).Select(s => s.Player).ToList();
             string settlements = SettlementSpec(players);
@@ -453,7 +493,7 @@ namespace TABMultiplayer.Net
         /// <summary>Host: send the save SaveName to every other player, tell them to start, and start here too.</summary>
         private static bool SendSaveAndStart(List<int> players, string settlements)
         {
-            string folder = ZXGame.get_SaveGameFolder();
+            string folder = MultiplayerFolder();
             var files = new List<(string Ext, byte[] Data)>();
             foreach (string ext in new[] { ".zxsav", ".zxcheck", Settlements.Settlements.SidecarExtension })
             {
@@ -548,16 +588,21 @@ namespace TABMultiplayer.Net
                     ZXGame.get_Current().SaveGame(name, null, withWaitWindow: false, readGameState: true);
                     List<int> players = _gamePlayers.ToList();
                     lock (StaleFrom) { StaleFrom.Clear(); foreach (int p in players.Where(n => n != 1)) StaleFrom.Add(p); }
-                    _lockstepAttached = false;
-                    Lockstep.Detach();
-                    while (GameBuffer.TryDequeue(out _)) { }
+                    lock (AttachGate)
+                    {
+                        _lockstepAttached = false;
+                        Lockstep.Detach();
+                        while (GameBuffer.TryDequeue(out _)) { }
+                    }
+                    _staleDropped = 0;
                     Mode = "save";
                     SaveName = name;
                     _afterLoadNote = "Reloaded from the host's game (" + reason + " at tick " + tick + ").";
-                    if (!SendSaveAndStart(players, _gameSettlements)) InGameNote("Resync failed: the save was not found.");
+                    if (!SendSaveAndStart(players, _gameSettlements)) { Resyncing = false; InGameNote("Resync failed: the save was not found."); }
                 }
                 catch (Exception ex)
                 {
+                    Resyncing = false; // else every later automatic reload of this game was skipped
                     Log.Error("Session: resync failed", ex);
                     InGameNote("Resync failed: " + ex.Message);
                 }
@@ -624,6 +669,7 @@ namespace TABMultiplayer.Net
                           + (auto ? "The game reloads from the host's game in a few seconds."
                               : IsHost ? "Type /resync in the chat to reload everyone from your game." : "The host can type /resync to reload everyone from the host's game.");
             if (auto && IsHost) AutoResync.Restart();
+            if (!auto && IsHost) Log.Info("Session: no automatic resync: already " + AutoResyncTimes.Count + " in the last 10 minutes (at most " + MaxAutoResyncs + ")");
             AddChat(text);
             Notify();
             try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, Color.OrangeRed, 20000); } catch { }
@@ -691,7 +737,11 @@ namespace TABMultiplayer.Net
         {
             if (!AutoResync.IsRunning || AutoResync.Elapsed.TotalSeconds < AutoResyncDelaySec) return;
             AutoResync.Reset();
-            if (!IsHost || Current != Phase.InGame || Resyncing) return;
+            if (!IsHost || Current != Phase.InGame || Resyncing)
+            {
+                Log.Info("Session: automatic resync skipped (host " + IsHost + ", phase " + Current + ", already reloading " + Resyncing + ")");
+                return;
+            }
             AutoResyncTimes.Add(DateTime.UtcNow);
             Log.Info("Session: automatic resync " + AutoResyncTimes.Count + " of at most " + MaxAutoResyncs + " per 10 minutes");
             Resync("automatic, after a desync");
@@ -851,15 +901,102 @@ namespace TABMultiplayer.Net
             SteamNet.LeaveLobby();
             bool wasActive = Current != Phase.Idle;
             Current = Phase.Idle;
+            LeftGame = false;
             IsHost = false;
             LocalPlayer = 0;
             foreach (Slot s in Slots) { s.Taken = false; s.Open = true; s.Ready = false; s.Name = ""; }
-            _lockstepAttached = false;
-            while (GameBuffer.TryDequeue(out _)) { }
+            lock (AttachGate)
+            {
+                _lockstepAttached = false;
+                while (GameBuffer.TryDequeue(out _)) { }
+            }
+            // Leftovers of this session's games must not reach the next session, which reuses the player numbers: a player
+            // still marked as "before a reload" had every game message of the next game dropped. The reload budget and its
+            // timers belong to one session too (a new lobby is a fresh start).
+            int stale;
+            lock (StaleFrom) { stale = StaleFrom.Count; StaleFrom.Clear(); }
+            if (stale > 0) Log.Info("Session: " + stale + " player(s) were still marked as before a reload; cleared");
+            _staleDropped = 0;
+            AutoResyncTimes.Clear();
+            AutoResync.Reset();
+            RejoinReload.Reset();
+            Resyncing = false;
+            _afterLoadNote = null;
             Replay.EndRecording();
             GameZip.Finish("left: " + reason);
             Replay.Stop();
             if (wasActive) Notify("Left the lobby (" + reason + ")");
+            RefreshMenuSaves();
+        }
+
+        /// <summary>The save folder the main menu listed when it last loaded (MenuPatch), for RefreshMenuSaves and the tests.</summary>
+        internal static string MenuListedFolder { get; private set; }
+
+        /// <summary>Main thread: the player is back on the main menu (or on the way there) while a session game is open.</summary>
+        internal static void MarkLeftGame(string how)
+        {
+            if (LeftGame || Current < Phase.Starting) return;
+            LeftGame = true;
+            Log.Info("Session: left the game (" + how + "); the save folder is the player's own again: " + ZXGame.get_SaveGameFolder());
+        }
+
+        /// <summary>
+        /// Safety net once the session ended: if the main menu on screen listed its saves from another folder than the one in
+        /// use now, list them again (vanilla only reads them when the main menu loads).
+        /// </summary>
+        private static void RefreshMenuSaves()
+        {
+            try
+            {
+                ZXGame zx = ZXGame.get_Current();
+                if (!(zx?.CurrentGameSystem is ZXSystem_StartScreen screen) || MenuListedFolder == null) return;
+                string folder = ZXGame.get_SaveGameFolder();
+                if (string.Equals(folder, MenuListedFolder, StringComparison.OrdinalIgnoreCase)) return;
+                Log.Info("Session: the main menu listed the saves in " + MenuListedFolder + "; listing them again from " + folder);
+                MenuListedFolder = folder;
+                ZXSystem_StartScreen._SaveInfos = zx.GetSaveGameInfos();
+                screen.Update();
+            }
+            catch (Exception ex) { Log.Error("Session: could not list the main menu's saves again", ex); }
+        }
+
+        /// <summary>The ways back to the main menu (Exit (no save), Save and Exit, a failed load) go through ShowStartScreen.</summary>
+        [HarmonyPatch(typeof(ZXGame), nameof(ZXGame.ShowStartScreen))]
+        private static class ShowStartScreenPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix()
+            {
+                try { MarkLeftGame("back to the main menu"); }
+                catch (Exception ex) { Log.Error("Session: ShowStartScreen check failed", ex); }
+            }
+        }
+
+        /// <summary>
+        /// The main menu reads the save list while it loads: never from a session folder. Also covers a way to the main menu
+        /// that does not go through ShowStartScreen.
+        /// </summary>
+        [HarmonyPatch(typeof(ZXSystem_StartScreen), nameof(ZXSystem_StartScreen.OnLoad))]
+        private static class MenuPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix()
+            {
+                try { MarkLeftGame("the main menu loads"); }
+                catch (Exception ex) { Log.Error("Session: main menu check failed", ex); }
+            }
+
+            [HarmonyPostfix]
+            private static void Postfix()
+            {
+                try
+                {
+                    MenuListedFolder = ZXGame.get_SaveGameFolder();
+                    Log.Info("Session: the main menu lists " + (ZXSystem_StartScreen._SaveInfos?.Count ?? -1) + " save(s) from " + MenuListedFolder
+                             + (Current != Phase.Idle ? " (session " + Current + ", left the game " + LeftGame + ")" : ""));
+                }
+                catch (Exception ex) { Log.Error("Session: main menu log failed", ex); }
+            }
         }
 
         private static void Send(int player, string message)
@@ -1108,12 +1245,36 @@ namespace TABMultiplayer.Net
             {
                 // A game message: straight to Lockstep (its own thread rules), or keep it until our level has loaded.
                 // After a resync, a player's messages of the old game are dropped until it confirms (S.GAMEON).
-                if (StaleFrom.Count > 0) { int who = player(); lock (StaleFrom) if (StaleFrom.Contains(who)) return; }
-                if (_lockstepAttached) Lockstep.Deliver(player(), line);
-                else GameBuffer.Enqueue((player(), line));
+                if (StaleFrom.Count > 0)
+                {
+                    int who = player();
+                    lock (StaleFrom)
+                        if (StaleFrom.Contains(who))
+                        {
+                            if (_staleDropped++ < 5) Log.Info("Session: dropped a message of player " + who + " from before the reload: " + Head(line));
+                            return;
+                        }
+                }
+                lock (AttachGate)
+                {
+                    if (_lockstepAttached) Lockstep.Deliver(player(), line);
+                    else GameBuffer.Enqueue((player(), line));
+                }
                 return;
             }
             string[] p = line.Split('|');
+            if (p[0] == "S.GAMEON")
+            {
+                // On the link's own thread, not on the main thread: the game messages right behind it on this link belong to
+                // the reloaded game. Handled on the main thread, they were dropped as old ones while the host's main thread was
+                // still busy with its own load (the client's CLOSE of the first boundaries lost: the reloaded game stood still
+                // at tick 4-8 and the player was dropped later).
+                int who = player();
+                bool was;
+                lock (StaleFrom) was = StaleFrom.Remove(who);
+                if (IsHost && was) Log.Info("Session: player " + who + " is in the reloaded game (S.GAMEON " + (p.Length > 1 ? p[1] : "?") + ")");
+                return;
+            }
             if (p[0] == "S.SAVE") // big; handle the chunk here, not on the main thread
             {
                 Queue(gen, () => ReceiveSaveChunk(p[1], p[2], int.Parse(p[3], CultureInfo.InvariantCulture), int.Parse(p[4], CultureInfo.InvariantCulture), p[5]));
@@ -1260,9 +1421,7 @@ namespace TABMultiplayer.Net
                     Notify();
                     break;
                 }
-                case "S.GAMEON": // client -> host: S.GAMEON|gameId: after this, its game messages belong to the reloaded game
-                    if (IsHost && from > 1) lock (StaleFrom) StaleFrom.Remove(from);
-                    break;
+                // S.GAMEON (client -> host: after this, its game messages belong to the reloaded game) is handled in Received.
                 case "S.START": // S.START|gameId|save|players
                 {
                     var players = p[3].Split(',').Select(s => ParseInt(s, 0)).Where(n => n > 0).ToList();
@@ -1274,9 +1433,12 @@ namespace TABMultiplayer.Net
                         // what it still had, and tell the host where the old game's messages end.
                         Log.Info("Session: RESYNC: the host reloads the game from '" + p[2] + "' at our tick " + Determinism.DeterministicClock.Ticks);
                         Resyncing = true;
-                        _lockstepAttached = false;
-                        Lockstep.Detach();
-                        while (GameBuffer.TryDequeue(out _)) { }
+                        lock (AttachGate)
+                        {
+                            _lockstepAttached = false;
+                            Lockstep.Detach();
+                            while (GameBuffer.TryDequeue(out _)) { }
+                        }
                         _afterLoadNote = "Reloaded from the host's game (resync).";
                     }
                     if (!IsHost) Send(1, "S.GAMEON|" + p[1]); // the host takes our game messages from here on
@@ -1285,6 +1447,8 @@ namespace TABMultiplayer.Net
                 }
             }
         }
+
+        private static string Head(string line) => line.Length <= 40 ? line : line.Substring(0, 40) + "...";
 
         private static int ParseInt(string s, int fallback) =>
             int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
@@ -1320,6 +1484,7 @@ namespace TABMultiplayer.Net
             NewMapGame.Settings map = save.StartsWith("NEW:") ? NewMapGame.Settings.Parse(save.Substring(4)) : null;
             SaveName = map != null ? map.Name : save;
             GameZip.Begin(gameId, _gameStart, SaveName);
+            LeftGame = false;
             Current = Phase.Starting;
             _pendingLevel = true;
             _unpausePending = true;
@@ -1357,12 +1522,21 @@ namespace TABMultiplayer.Net
             else
             {
                 Lockstep.StartSession(IsHost, LocalPlayer, links, _gamePlayers, inputDelay, SaveName);
-                string saveFolder = IsHost ? ZXGame.get_SaveGameFolder() : SessionSaveFolder();
+                string saveFolder = IsHost ? MultiplayerFolder() : SessionSaveFolder();
                 Replay.BeginRecording(_gameStartArg, SaveName, _gamePlayers, _gameSettlements, saveFolder);
                 Determinism.ReplayFeed.Start();
             }
-            _lockstepAttached = true;
-            while (GameBuffer.TryDequeue(out var m)) Lockstep.Deliver(m.Player, m.Line);
+            int early = 0;
+            lock (AttachGate)
+            {
+                _lockstepAttached = true;
+                while (GameBuffer.TryDequeue(out var m)) { Lockstep.Deliver(m.Player, m.Line); early++; }
+            }
+            int stale;
+            lock (StaleFrom) stale = StaleFrom.Count;
+            Log.Info("Session: lockstep attached for game " + _gameId + " as " + (IsHost ? "host" : "client " + LocalPlayer) + ", links "
+                     + string.Join(", ", links.Select(kv => kv.Key + "=" + kv.Value)) + ", " + early + " early message(s)"
+                     + (stale > 0 ? ", still waiting for S.GAMEON of " + stale + " player(s)" : ""));
             LogShipper.Reset();
             Current = Phase.InGame;
             Notify();
@@ -1422,6 +1596,7 @@ namespace TABMultiplayer.Net
             AutoSession.Frame();
             Replay.Frame();
             WatchMainMenu();
+            CampaignGuard.Frame();
             LogShipper.Frame();
             UI.PendingBuildGhosts.Frame();
             if (!_unpausePending && !_pendingLevel && Current == Phase.InGame && !Resyncing) { UI.LocalControlGroups.Frame(); Determinism.ReplayFeed.Frame(); }
