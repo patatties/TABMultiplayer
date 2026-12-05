@@ -643,11 +643,11 @@ finally {
     Get-ChildItem $mod -Filter "*.trigger" -ErrorAction SilentlyContinue | Remove-Item -Force
     Remove-Item $canaryNamesFile -Force -ErrorAction SilentlyContinue
     Remove-Item $lock -Force -ErrorAction SilentlyContinue
-    # The normal play ini (CLAUDE.md): AutoRun empty, NetMode=off, RecordTicks=0.
+    # The normal play ini (CLAUDE.md): AutoRun empty, NetMode=off (or absent: off is the default), RecordTicks=0.
     $ini = @{}
     foreach ($l in Get-Content $iniPath -ErrorAction SilentlyContinue) { if ($l -match '^\s*(\w+)\s*=\s*(.*)$') { $ini[$Matches[1]] = $Matches[2].Trim() } }
     $iniSame = (Get-FileHash $iniPath -Algorithm SHA256).Hash -eq $iniHashBefore
-    $iniNormal = (-not $ini["AutoRun"]) -and $ini["NetMode"] -eq "off" -and ($ini["RecordTicks"] -eq "0" -or -not $ini["RecordTicks"])
+    $iniNormal = (-not $ini["AutoRun"]) -and (-not $ini["NetMode"] -or $ini["NetMode"] -eq "off") -and ($ini["RecordTicks"] -eq "0" -or -not $ini["RecordTicks"])
     $script:results.Add([pscustomobject]@{ Step = "ini-restored"; Result = $(if ($iniSame) { "PASS" } else { "FAIL" }); Minutes = 0
         Detail = "$(if ($iniSame) { 'byte-identical to before' } else { 'DIFFERS from before' }); AutoRun='$($ini['AutoRun'])' NetMode='$($ini['NetMode'])' RecordTicks='$($ini['RecordTicks'])'$(if (-not $iniNormal) { ' (not the normal play ini)' })" })
     Write-Summary
