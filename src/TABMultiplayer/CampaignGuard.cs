@@ -385,6 +385,7 @@ namespace TABMultiplayer
 
             // Candidates: primary files (.zxsav, .zxcampaign) outside Saves that are single-player files, not handled before.
             var candidates = new List<(string Name, string Label, string Folder, DateTime Time)>();
+            int handledBefore = 0;
             foreach (var (label, path, kind) in folders)
             {
                 if (kind != SourceKind.All && kind != SourceKind.CampaignOnly) continue; // not Saves itself, earlier recoveries or test folders
@@ -394,10 +395,12 @@ namespace TABMultiplayer
                     if (!campaign && !f.Extension.Equals(".zxsav", StringComparison.OrdinalIgnoreCase)) continue; // .zxcheck goes with its file
                     if (IsMultiplayerSave(path, f.Name)) continue;
                     if (kind == SourceKind.CampaignOnly && !campaign && !campaignIds.Contains(BaseId(f.Name))) continue;
-                    if (State.IsHandled(label, f.Name)) continue; // one-time migration: already copied, kept aside or skipped
+                    if (State.IsHandled(label, f.Name)) { handledBefore++; continue; } // one-time migration: already copied, kept aside or skipped
                     candidates.Add((f.Name, label, path, f.LastWriteTimeUtc));
                 }
             }
+            if (handledBefore > 0)
+                Log.Info("CampaignGuard: " + handledBefore + " file(s) outside Saves were handled on an earlier start (copied, kept aside, or deleted by the player since); left alone");
             if (candidates.Count == 0) { Log.Info("CampaignGuard: nothing to recover"); return; }
 
             var restored = new List<(string Name, string Label)>();
@@ -452,7 +455,7 @@ namespace TABMultiplayer
                 lines.Add("TAB Multiplayer found " + Names(restored.Select(r => r.Name)) + " in " + Sources(restored.Select(r => r.Label))
                           + " and put " + (restored.Count == 1 ? "it" : "them") + " back into your Saves folder.");
             if (kept.Count > 0)
-                lines.Add("A newer copy of " + Names(kept.Select(k => k.Name)) + " was found in " + Sources(kept.Select(k => k.Label))
+                lines.Add((kept.Count == 1 ? "A newer copy of " : "Newer copies of ") + Names(kept.Select(k => k.Name)) + (kept.Count == 1 ? " was" : " were") + " found in " + Sources(kept.Select(k => k.Label))
                           + ". Your current files were not changed; the copies are in Documents\\My Games\\They Are Billions\\Saves\\" + RecoveredFolderName + ".");
             if (lines.Count > 0)
             {
