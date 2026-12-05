@@ -88,6 +88,13 @@ namespace TABMultiplayer
         /// </summary>
         public string TestDocumentsFolder { get; private set; } = "";
 
+        /// <summary>
+        /// CampaignRebuild: a campaign save without its campaign map file (&lt;id&gt;~.zxcampaign). "ask" (default in normal play):
+        /// one question on the main menu; "off" (default in test windows and AutoRun); "yes" (tests): act without asking.
+        /// Empty = the default.
+        /// </summary>
+        public string CampaignRebuild { get; private set; } = "";
+
         /// <summary>Test: guard (almost) every game method against endless recursion (Determinism.StackGuard.ApplyWide).</summary>
         public bool TestStackGuardWide { get; private set; }
 
@@ -581,6 +588,7 @@ RestoreSaveOnStart =
                 config.TestStackGuardWide = GetBool(values, "TestStackGuardWide", false);
                 config.TestSaveFolder = GetBool(values, "TestSaveFolder", false);
                 if (values.TryGetValue("TestDocumentsFolder", out var tdf)) config.TestDocumentsFolder = tdf.Trim();
+                if (values.TryGetValue("CampaignRebuild", out var crb)) config.CampaignRebuild = crb.Trim().ToLowerInvariant();
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);
                 config.ProbeTicks = GetInt(values, "ProbeTicks", 60);

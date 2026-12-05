@@ -36,6 +36,10 @@ namespace TABMultiplayer
 
         private static string _notice;
         private static bool _noticeShown;
+
+        /// <summary>A recovery notice is waiting for the main menu (other questions wait until it is shown).</summary>
+        public static bool NoticePending => _notice != null && !_noticeClosed && !_autoRun;
+        private static volatile bool _noticeClosed;
         private static bool _autoRun;
 
         /// <summary>Documents\My Games\They Are Billions, or the ini's TestDocumentsFolder.</summary>
@@ -788,10 +792,10 @@ namespace TABMultiplayer
                 if (!(zx?.CurrentGameSystem is ZXSystem_StartScreen) || zx.ChangingScene || zx.IsLoading) return;
                 _noticeShown = true;
                 if (_autoRun) { Log.Info("CampaignGuard: notice not shown (AutoRun)"); return; }
-                ZX.GUI.ZXMessageBox.ShowOK("TAB Multiplayer: saves recovered", _notice, null);
+                ZX.GUI.ZXMessageBox.ShowOK("TAB Multiplayer: saves recovered", _notice, () => _noticeClosed = true);
                 Log.Info("CampaignGuard: notice shown");
             }
-            catch (Exception ex) { Log.Error("CampaignGuard: could not show the notice", ex); }
+            catch (Exception ex) { _noticeClosed = true; Log.Error("CampaignGuard: could not show the notice", ex); }
         }
     }
 }
