@@ -182,6 +182,7 @@ namespace TABMultiplayer
                 List<(string Label, string Path, SourceKind Kind)> folders = AllFolders(docs, saves, WinSavedGamesSaves(config));
                 Inventory(folders);
                 if (test && !fake) return; // test windows never touch the player's saves
+                _mirrorFrom = saves; _mirrorTo = WinSavedGamesSaves(config); // the campaign cloud mirror (MirrorCampaigns)
                 using (var gate = new Mutex(false, @"Local\TABMultiplayer_campaign_guard"))
                 {
                     bool owned = false;
@@ -192,7 +193,7 @@ namespace TABMultiplayer
                         Snapshot(docs, saves);
                         // The recovery validates every file it puts back with the game's own check; CheckSaveGame catches its
                         // own errors, so a call on a file that does not exist tells whether the game's code can run it now.
-                        if (Check(Path.Combine(saves, "TABMultiplayer-probe.zxsav")) != null) Recover(docs, saves, folders);
+                        if (Check(Path.Combine(saves, "TABMultiplayer-probe.zxsav")) != null) { Recover(docs, saves, folders); MirrorCampaigns(); }
                         else
                         {
                             Log.Info("CampaignGuard: recovery postponed to the first main-menu frame");
@@ -471,6 +472,7 @@ namespace TABMultiplayer
                     try { owned = gate.WaitOne(15000); } catch (AbandonedMutexException) { owned = true; }
                     if (!owned) { Log.Info("CampaignGuard: another game is checking the saves; skipped"); return; }
                     Recover(docs, saves, folders);
+                    MirrorCampaigns();
                 }
                 finally { if (owned) gate.ReleaseMutex(); }
             }
@@ -534,7 +536,64 @@ namespace TABMultiplayer
 
         // ================= notice =================
 
+        // ================= campaign cloud mirror =================
+
+        private static string _mirrorFrom, _mirrorTo;
+        private static readonly object MirrorGate = new object();
+
+        /// <summary>
+        /// The game writes campaigns (*.zxcampaign) to Documents\...\Saves, but its Steam Auto-Cloud rule for *.zxcampaign
+        /// watches Saved Games\My Games\They Are Billions\Saves (root WinSavedGames), so campaigns never reach the cloud.
+        /// Copies every top-level Saves\*.zxcampaign that is missing or newer there (same name, same timestamp). Only
+        /// .zxcampaign files; never deletes; only the player's own Saves (off in test windows). Recovery restores from that
+        /// folder when a campaign is missing in Saves, so this gives cross-PC recovery through Steam Cloud.
+        /// </summary>
+        public static void MirrorCampaigns()
+        {
+            string from = _mirrorFrom, to = _mirrorTo;
+            if (from == null || to == null) return;
+            lock (MirrorGate)
+            {
+                try
+                {
+                    if (!Directory.Exists(from)) return;
+                    foreach (FileInfo f in new DirectoryInfo(from).GetFiles("*.zxcampaign").OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        if (!f.Extension.Equals(".zxcampaign", StringComparison.OrdinalIgnoreCase)) continue; // the pattern also matches longer extensions
+                        string dest = Path.Combine(to, f.Name);
+                        bool exists = File.Exists(dest);
+                        if (exists && File.GetLastWriteTimeUtc(dest) >= f.LastWriteTimeUtc.AddSeconds(-2)) continue;
+                        Directory.CreateDirectory(to);
+                        f.CopyTo(dest, overwrite: true); // keeps the timestamp
+                        Log.Info("CampaignGuard: campaign " + f.Name + " (" + f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss") + ") "
+                                 + (exists ? "updated" : "copied") + " in " + to + " for Steam Cloud");
+                    }
+                }
+                catch (Exception ex) { Log.Error("CampaignGuard: campaign cloud mirror failed", ex); }
+            }
+        }
+
+        /// <summary>The campaign's state file (id.zxcampaign) was written.</summary>
+        [HarmonyPatch(typeof(ZXCampaignState), nameof(ZXCampaignState.Save))]
+        private static class CampaignSavePatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix() => MirrorCampaigns();
+        }
+
+        /// <summary>The campaign's status file (id~.zxcampaign) was written.</summary>
+        [HarmonyPatch(typeof(ZXGame), nameof(ZXGame.WriteSaveGameFile))]
+        private static class CampaignBasePatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(string fileName)
+            {
+                if (fileName != null && fileName.EndsWith(".zxcampaign", StringComparison.OrdinalIgnoreCase)) MirrorCampaigns();
+            }
+        }
+
         /// <summary>A recovery postponed at mod start (the game's save check was not usable yet) runs now, once.</summary>
+
         private static void RunPendingRecovery()
         {
             Action pending = _pendingRecovery;
@@ -546,12 +605,27 @@ namespace TABMultiplayer
             catch (Exception ex) { Log.Error("CampaignGuard: postponed recovery failed", ex); }
         }
 
-        /// <summary>Before the main menu lists the saves and campaigns (it reads them while it loads).</summary>
+        /// <summary>
+        /// Before the main menu lists the saves and campaigns (it reads them while it loads). Also a cheap mirror check: the
+        /// game may inline WriteSaveGameFile, so its postfix can miss a campaign status write.
+        /// </summary>
         [HarmonyPatch(typeof(ZXSystem_StartScreen), nameof(ZXSystem_StartScreen.OnLoad))]
         private static class StartScreenPatch
         {
             [HarmonyPrefix]
-            private static void Prefix() => RunPendingRecovery();
+            private static void Prefix()
+            {
+                RunPendingRecovery();
+                MirrorCampaigns();
+            }
+        }
+
+        /// <summary>Back on the campaign dashboard (after a mission): mirror the campaign files.</summary>
+        [HarmonyPatch(typeof(ZXSystem_CampaignDashboard), nameof(ZXSystem_CampaignDashboard.OnLoad))]
+        private static class DashboardPatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix() => MirrorCampaigns();
         }
 
         /// <summary>Main thread, every frame: once the main menu is up, tell the player what was recovered (once).</summary>

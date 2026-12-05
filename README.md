@@ -126,6 +126,8 @@ description of what happened, or [open an issue](https://github.com/patatties/TA
 found in another folder are put back into `Saves` automatically; a newer copy of a save you still have goes to
 `Saves\TABMultiplayer-recovered`. Save files can't be renamed (the game ties them to their name): copy one back under
 its own name while the game is closed.
+TAB Multiplayer also keeps a copy of your campaign in Saved Games so Steam Cloud backs it up (the game itself never
+uploads campaigns).
 
 **Watching a replay:** put `PlayReplay=<folder name>` (a folder in `Mods\TABMultiplayer\replays`) or
 `PlayReplay=<zip name>` in `Mods\TABMultiplayer\TABMultiplayer.ini` and start the game. Remove the line afterwards.
