@@ -119,6 +119,8 @@ namespace TABMultiplayer
                     Log.Info("CampaignGuard: DeleteSaveGames('" + name + "') in " + folder + " (session " + Net.Session.Current
                              + (Net.Lockstep.Active ? ", lockstep" : "") + (Net.Replay.Playing ? ", replay" : "") + ")"
                              + (refuse ? ": REFUSED, a multiplayer game may not delete single-player saves" : "") + "; stack: " + ShortStack(2));
+                    // Whatever this delete removes was in Saves on purpose: it counts as seen, so it is never restored.
+                    if (!refuse && _mirrorFrom != null && SameFolder(folder, _mirrorFrom)) MarkSavesSeen(folder);
                     return !refuse;
                 }
                 catch (Exception ex)
@@ -127,6 +129,10 @@ namespace TABMultiplayer
                     return true;
                 }
             }
+
+            /// <summary>The cloud mirror follows the delete (vanilla deletes name~.zxcampaign).</summary>
+            [HarmonyPostfix]
+            private static void Postfix() => PruneMirror();
         }
 
         private static int _redirectLogs;
@@ -183,6 +189,9 @@ namespace TABMultiplayer
                 Inventory(folders);
                 if (test && !fake) return; // test windows never touch the player's saves
                 _mirrorFrom = saves; _mirrorTo = WinSavedGamesSaves(config); // the campaign cloud mirror (MirrorCampaigns)
+                State.Load(docs);
+                if (State.FirstRun) Log.Info("CampaignGuard: first run (no state file), everything now in Saves counts as seen");
+                MarkSavesSeen(saves);
                 using (var gate = new Mutex(false, @"Local\TABMultiplayer_campaign_guard"))
                 {
                     bool owned = false;
@@ -193,7 +202,7 @@ namespace TABMultiplayer
                         Snapshot(docs, saves);
                         // The recovery validates every file it puts back with the game's own check; CheckSaveGame catches its
                         // own errors, so a call on a file that does not exist tells whether the game's code can run it now.
-                        if (Check(Path.Combine(saves, "TABMultiplayer-probe.zxsav")) != null) { Recover(docs, saves, folders); MirrorCampaigns(); }
+                        if (Check(Path.Combine(saves, "TABMultiplayer-probe.zxsav")) != null) { Recover(docs, saves, folders); MirrorCampaigns(); PruneMirror(); }
                         else
                         {
                             Log.Info("CampaignGuard: recovery postponed to the first main-menu frame");
@@ -230,6 +239,8 @@ namespace TABMultiplayer
             if (Directory.Exists(docs))
                 foreach (string d in Directory.GetDirectories(docs, "Saves.*").OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
                 {
+                    // Windows matches "Saves.*" against the 8.3 name too, so "Saves" itself comes back here.
+                    if (string.Equals(Path.GetFileName(d), "Saves", StringComparison.OrdinalIgnoreCase)) continue;
                     // Test windows' folders (Saves.tests[.iN]): inventory only, test saves never go into the real Saves.
                     bool tests = Path.GetFileName(d).StartsWith("Saves.tests", StringComparison.OrdinalIgnoreCase);
                     tops.Add((Path.GetFileName(d), d, tests));
@@ -258,10 +269,12 @@ namespace TABMultiplayer
         private static void Inventory(List<(string Label, string Path, SourceKind Kind)> folders)
         {
             var lines = new List<string>();
-            foreach (var (label, path, _) in folders)
+            foreach (var (label, path, kind) in folders)
             {
                 var files = SaveFiles(path).ToList();
-                lines.Add("  " + label + " (" + path + "): " + (files.Count == 0 ? "no save files" : files.Count + " file(s)"));
+                lines.Add("  " + label + " (" + path + "): " + (files.Count == 0 ? "no save files" : files.Count + " file(s)")
+                          + (kind == SourceKind.InventoryOnly && files.Count > 0 ? ", " + files.Sum(f => f.Length) / 1024 + " KB (test folder: not listed)" : ""));
+                if (kind == SourceKind.InventoryOnly) continue;
                 foreach (FileInfo f in files)
                     lines.Add("    " + f.Name + "  " + f.Length + " bytes  " + f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss"));
             }
@@ -285,9 +298,84 @@ namespace TABMultiplayer
                    || File.Exists(Path.Combine(folder, stem + Settlements.Settlements.SidecarExtension))
                    || File.Exists(Path.Combine(folder, stem + Net.SavedGameInfo.Extension));
         }
+        // ================= state: what the guard has seen and handled =================
+
+        /// <summary>
+        /// &lt;docs&gt;\TABMultiplayer\save-guard-state.txt. "seen|name": a file that was in Saves at some time (a name that is seen
+        /// and gone now was deleted on purpose: never restored, and removed from the cloud mirror). "handled|source|name": a
+        /// file of another folder that the recovery already copied, kept aside or skipped (one-time migration).
+        /// </summary>
+        private static class State
+        {
+            private static readonly object Gate = new object();
+            private static readonly HashSet<string> Seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            private static readonly HashSet<string> Handled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            private static string _path;
+            public static bool FirstRun { get; private set; }
+
+            public static void Load(string docs)
+            {
+                lock (Gate)
+                {
+                    _path = Path.Combine(docs, "TABMultiplayer", "save-guard-state.txt");
+                    Seen.Clear();
+                    Handled.Clear();
+                    FirstRun = !File.Exists(_path);
+                    if (FirstRun) return;
+                    foreach (string line in File.ReadAllLines(_path))
+                    {
+                        string[] p = line.Split('|');
+                        if (p.Length >= 2 && p[0] == "seen") Seen.Add(p[1]);
+                        else if (p.Length >= 3 && p[0] == "handled") Handled.Add(p[1] + "|" + p[2]);
+                    }
+                }
+            }
+
+            public static bool IsSeen(string name) { lock (Gate) return Seen.Contains(name); }
+            public static bool IsHandled(string label, string name) { lock (Gate) return Handled.Contains(label + "|" + name); }
+
+            public static void MarkSeen(IEnumerable<string> names)
+            {
+                lock (Gate)
+                {
+                    if (_path == null) return;
+                    bool changed = false;
+                    foreach (string n in names) changed |= Seen.Add(n);
+                    if (changed) Save();
+                }
+            }
+
+            public static void MarkHandled(string label, string name)
+            {
+                lock (Gate)
+                {
+                    if (_path == null) return;
+                    if (Handled.Add(label + "|" + name)) Save();
+                }
+            }
+
+            private static void Save()
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(_path));
+                    var lines = Seen.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).Select(s => "seen|" + s)
+                        .Concat(Handled.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).Select(s => "handled|" + s));
+                    string tmp = _path + ".tmp";
+                    File.WriteAllLines(tmp, lines);
+                    if (File.Exists(_path)) File.Replace(tmp, _path, null); else File.Move(tmp, _path);
+                }
+                catch (Exception ex) { Log.Error("CampaignGuard: could not write the state file " + _path, ex); }
+            }
+        }
+
+        /// <summary>Every save, check and campaign file now in Saves counts as seen.</summary>
+        private static void MarkSavesSeen(string saves) => State.MarkSeen(SaveFiles(saves).Select(f => f.Name));
 
         private static void Recover(string docs, string saves, List<(string Label, string Path, SourceKind Kind)> folders)
         {
+            MarkSavesSeen(saves);
+
             // Campaign ids anywhere: in multiplayer folders only campaign files are single-player files.
             var campaignIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (_, path, kind) in folders)
@@ -295,7 +383,7 @@ namespace TABMultiplayer
                     foreach (FileInfo f in SaveFiles(path).Where(f => f.Extension.Equals(".zxcampaign", StringComparison.OrdinalIgnoreCase)))
                         campaignIds.Add(BaseId(f.Name));
 
-            // Candidates: primary files (.zxsav, .zxcampaign) outside Saves that are single-player files.
+            // Candidates: primary files (.zxsav, .zxcampaign) outside Saves that are single-player files, not handled before.
             var candidates = new List<(string Name, string Label, string Folder, DateTime Time)>();
             foreach (var (label, path, kind) in folders)
             {
@@ -306,72 +394,96 @@ namespace TABMultiplayer
                     if (!campaign && !f.Extension.Equals(".zxsav", StringComparison.OrdinalIgnoreCase)) continue; // .zxcheck goes with its file
                     if (IsMultiplayerSave(path, f.Name)) continue;
                     if (kind == SourceKind.CampaignOnly && !campaign && !campaignIds.Contains(BaseId(f.Name))) continue;
+                    if (State.IsHandled(label, f.Name)) continue; // one-time migration: already copied, kept aside or skipped
                     candidates.Add((f.Name, label, path, f.LastWriteTimeUtc));
                 }
             }
             if (candidates.Count == 0) { Log.Info("CampaignGuard: nothing to recover"); return; }
 
-            var restored = new List<string>();
-            var kept = new List<string>();
+            var restored = new List<(string Name, string Label)>();
+            var kept = new List<(string Name, string Label)>();
             _backupDir = null;
             foreach (var group in candidates.GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
             {
                 var copies = group.OrderByDescending(c => c.Time).ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase).ToList();
-                string inSavesPath = Path.Combine(saves, copies[0].Name);
+                string name = copies[0].Name;
+                string inSavesPath = Path.Combine(saves, name);
                 if (!File.Exists(inSavesPath))
                 {
-                    // Only elsewhere: the newest copy goes back into Saves (same file name: the password derives from it).
-                    string backup = BackupDir(docs, saves);
-                    var c = copies[0];
-                    switch (RestoreIntoSaves(c.Folder, c.Label, c.Name, saves, backup))
+                    if (State.IsSeen(name))
                     {
-                        case Outcome.Restored:
-                            restored.Add(Describe(c.Name) + " (from " + c.Label + ")");
-                            break;
-                        case Outcome.Kept:
-                            kept.Add(Describe(c.Name) + " (from " + c.Label + ")");
-                            break;
+                        // It was in Saves and is gone: the game (or the player) deleted it on purpose. Deletes stay deletes.
+                        Log.Info("CampaignGuard: " + name + " was in Saves before and was deleted; not restored from " + string.Join(", ", copies.Select(c => c.Label)));
                     }
-                    continue;
+                    else
+                    {
+                        // Never in this PC's Saves: the newest copy goes in (same file name: the password derives from it).
+                        var c = copies[0];
+                        switch (RestoreIntoSaves(c.Folder, c.Label, name, saves, BackupDir(docs, saves)))
+                        {
+                            case Outcome.Restored: restored.Add((name, c.Label)); break;
+                            case Outcome.Kept: kept.Add((name, c.Label)); break;
+                        }
+                    }
                 }
-                DateTime inSaves = File.GetLastWriteTimeUtc(inSavesPath);
-                foreach (var c in copies)
+                else
                 {
-                    if (c.Time <= inSaves.AddSeconds(2)) continue; // not newer than the player's current file
-                    string target = Path.Combine(saves, RecoveredFolderName, c.Label.Replace('\\', '-'));
-                    if (File.Exists(Path.Combine(target, c.Name))) continue; // kept on an earlier start
-                    BackupDir(docs, saves);
-                    Directory.CreateDirectory(target);
-                    if (CopyWithCheck(c.Folder, c.Name, target))
+                    DateTime inSaves = File.GetLastWriteTimeUtc(inSavesPath);
+                    foreach (var c in copies)
                     {
-                        Log.Info("CampaignGuard: " + c.Name + " in " + c.Label + " (" + c.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
-                                 + ") is NEWER than the one in Saves (" + inSaves.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + "); Saves left as it is, copy kept in " + target);
-                        kept.Add(Describe(c.Name) + " (from " + c.Label + ")");
+                        if (c.Time <= inSaves.AddSeconds(2)) continue; // not newer than the player's current file
+                        string target = Path.Combine(saves, RecoveredFolderName, c.Label.Replace('\\', '-'));
+                        if (File.Exists(Path.Combine(target, c.Name))) continue; // kept on an earlier start
+                        BackupDir(docs, saves);
+                        Directory.CreateDirectory(target);
+                        if (CopyWithCheck(c.Folder, c.Name, target))
+                        {
+                            Log.Info("CampaignGuard: " + c.Name + " in " + c.Label + " (" + c.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                                     + ") is NEWER than the one in Saves (" + inSaves.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + "); Saves left as it is, copy kept in " + target);
+                            kept.Add((c.Name, c.Label));
+                        }
                     }
                 }
+                foreach (var c in copies) State.MarkHandled(c.Label, c.Name);
             }
+            MarkSavesSeen(saves);
             var lines = new List<string>();
-            if (restored.Count > 0) lines.Add("TAB Multiplayer found missing files of yours in another folder and put them back into your Saves folder: " + Shorten(restored) + ".");
+            if (restored.Count > 0)
+                lines.Add("TAB Multiplayer found " + Names(restored.Select(r => r.Name)) + " in " + Sources(restored.Select(r => r.Label))
+                          + " and put " + (restored.Count == 1 ? "it" : "them") + " back into your Saves folder.");
             if (kept.Count > 0)
-                lines.Add("A newer copy of " + Shorten(kept) + " was found. Your current files were not changed; the newer copies are in "
-                          + "Documents\\My Games\\They Are Billions\\Saves\\" + RecoveredFolderName + ".");
+                lines.Add("A newer copy of " + Names(kept.Select(k => k.Name)) + " was found in " + Sources(kept.Select(k => k.Label))
+                          + ". Your current files were not changed; the copies are in Documents\\My Games\\They Are Billions\\Saves\\" + RecoveredFolderName + ".");
             if (lines.Count > 0)
             {
                 _notice = string.Join("\n\n", lines);
                 Log.Info("CampaignGuard: notice for the player: " + _notice.Replace("\n", " "));
             }
-            else Log.Info("CampaignGuard: nothing to recover (" + candidates.Count + " candidate file(s) already in Saves)");
+            else Log.Info("CampaignGuard: nothing to recover (" + candidates.Count + " candidate file(s) handled)");
         }
 
-        private static string Describe(string name)
+        /// <summary>"save 'A'", "saves 'A' and 'B'", "saves 'A', 'B' and campaign 'X'" (a campaign and its status file count once).</summary>
+        private static string Names(IEnumerable<string> files)
         {
-            string stem = Path.GetFileNameWithoutExtension(name);
-            return name.EndsWith(".zxcampaign", StringComparison.OrdinalIgnoreCase) ? "campaign '" + stem.TrimEnd('~') + "'" + (stem.EndsWith("~") ? " (status)" : "")
-                : "save '" + stem + "'";
+            var list = files.ToList();
+            var saves = list.Where(f => f.EndsWith(".zxsav", StringComparison.OrdinalIgnoreCase)).Select(f => "'" + Path.GetFileNameWithoutExtension(f) + "'")
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var campaigns = list.Where(f => f.EndsWith(".zxcampaign", StringComparison.OrdinalIgnoreCase)).Select(f => "'" + Path.GetFileNameWithoutExtension(f).TrimEnd('~') + "'")
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var parts = new List<string>();
+            if (saves.Count > 0) parts.Add((saves.Count == 1 ? "save " : "saves ") + JoinAnd(Shorten(saves)));
+            if (campaigns.Count > 0) parts.Add((campaigns.Count == 1 ? "campaign " : "campaigns ") + JoinAnd(Shorten(campaigns)));
+            return JoinAnd(parts);
         }
 
-        private static string Shorten(List<string> items) =>
-            items.Count <= 8 ? string.Join(", ", items) : string.Join(", ", items.Take(8)) + " and " + (items.Count - 8) + " more";
+        private static string Sources(IEnumerable<string> labels) =>
+            JoinAnd(labels.Select(l => l == "SavedGames-Saves" ? "Saved Games" : l).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+
+        private static List<string> Shorten(List<string> items) =>
+            items.Count <= 8 ? items : items.Take(8).Concat(new[] { (items.Count - 8) + " more" }).ToList();
+
+        private static string JoinAnd(List<string> items) =>
+            items.Count == 0 ? "" : items.Count == 1 ? items[0] : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[items.Count - 1];
 
         /// <summary>Copies a file and its .zxcheck (never overwriting). True when the file itself was copied.</summary>
         private static bool CopyWithCheck(string from, string name, string to)
@@ -473,6 +585,7 @@ namespace TABMultiplayer
                     if (!owned) { Log.Info("CampaignGuard: another game is checking the saves; skipped"); return; }
                     Recover(docs, saves, folders);
                     MirrorCampaigns();
+                    PruneMirror();
                 }
                 finally { if (owned) gate.ReleaseMutex(); }
             }
@@ -495,6 +608,16 @@ namespace TABMultiplayer
                             if (!File.Exists(dest)) { File.Copy(file, dest, overwrite: false); n++; }
                         }
             Log.Info("CampaignGuard: backed up " + n + " campaign file(s) of Saves" + (n > 0 ? " into " + dir : ""));
+            try
+            {
+                // Keep the last 10 backups.
+                string root = Path.GetDirectoryName(dir);
+                if (Directory.Exists(root))
+                    foreach (DirectoryInfo d in new DirectoryInfo(root).GetDirectories().Where(d => IsSnapshotName(d.Name))
+                                 .OrderByDescending(d => d.Name, StringComparer.Ordinal).Skip(KeepSnapshots))
+                        if (!string.Equals(d.FullName.TrimEnd('\\'), dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) d.Delete(true);
+            }
+            catch (Exception ex) { Log.Error("CampaignGuard: could not prune campaign-backups", ex); }
             return dir;
         }
 
@@ -557,6 +680,7 @@ namespace TABMultiplayer
                 try
                 {
                     if (!Directory.Exists(from)) return;
+                    State.MarkSeen(new DirectoryInfo(from).GetFiles("*.zxcampaign").Select(f => f.Name)); // mirrored = seen: a later delete stays a delete
                     foreach (FileInfo f in new DirectoryInfo(from).GetFiles("*.zxcampaign").OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
                     {
                         if (!f.Extension.Equals(".zxcampaign", StringComparison.OrdinalIgnoreCase)) continue; // the pattern also matches longer extensions
@@ -570,6 +694,31 @@ namespace TABMultiplayer
                     }
                 }
                 catch (Exception ex) { Log.Error("CampaignGuard: campaign cloud mirror failed", ex); }
+            }
+        }
+
+        /// <summary>
+        /// The mirror follows deletes: a mirrored campaign file whose original was in Saves (seen) and is gone now was deleted
+        /// on purpose (the game's Delete Game, or DeleteSaveGames), so the mirror copy goes too. A file never seen in this PC's
+        /// Saves (a new PC: Steam Cloud brought it) stays: the recovery restores it.
+        /// </summary>
+        public static void PruneMirror()
+        {
+            string from = _mirrorFrom, to = _mirrorTo;
+            if (from == null || to == null || !Directory.Exists(to)) return;
+            lock (MirrorGate)
+            {
+                try
+                {
+                    foreach (FileInfo f in new DirectoryInfo(to).GetFiles("*.zxcampaign").OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        if (!f.Extension.Equals(".zxcampaign", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (File.Exists(Path.Combine(from, f.Name)) || !State.IsSeen(f.Name)) continue;
+                        f.Delete();
+                        Log.Info("CampaignGuard: campaign " + f.Name + " was deleted from Saves; removed from the cloud mirror " + to);
+                    }
+                }
+                catch (Exception ex) { Log.Error("CampaignGuard: could not prune the campaign cloud mirror", ex); }
             }
         }
 
