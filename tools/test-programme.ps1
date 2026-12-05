@@ -403,7 +403,8 @@ $progressFile = Join-Path $outDir "programme.log"
 function Say([string]$msg) {
     $line = "{0:HH:mm:ss} {1}" -f (Get-Date), $msg
     Write-Host $line -ForegroundColor Cyan
-    Add-Content -Path $progressFile -Value $line
+    # A reader (tail -f, an editor, antivirus) can hold the file a moment: retry, and never abort the programme for a log line.
+    for ($i = 0; $i -lt 20; $i++) { try { [System.IO.File]::AppendAllText($progressFile, $line + "`r`n"); break } catch { Start-Sleep -Milliseconds 100 } }
 }
 
 function Get-SavedGamesSaves {
@@ -483,7 +484,7 @@ function Invoke-RunTests($step, [string]$stepDir, [string]$extra, [string]$actio
     if ($actions) { $params.Actions = $actions }
     Set-Content $out "run-tests.ps1 -Runs 1 -Parallel $parallel -Save '$save' -RunTimeoutSec $timeout -Extra '$extra' -Actions '$actions'" -Encoding UTF8
     $err = $null
-    try { & $runTests @params *>&1 | ForEach-Object { $s = "$_"; Add-Content -Path $out -Value $s -Encoding UTF8; Write-Host $s } }
+    try { & $runTests @params *>&1 | ForEach-Object { $s = "$_"; Add-Content -Path $out -Value $s -Encoding UTF8 -ErrorAction SilentlyContinue; Write-Host $s } }
     catch { $err = $_.Exception.Message; Add-Content $out "EXCEPTION: $err" -Encoding UTF8 }
     $err
 }
