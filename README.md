@@ -120,6 +120,13 @@ After every game the mod writes one zip file into `Mods\TABMultiplayer\game-zips
 all logs of that game (on the host also the logs of the other players). Send us that one file with a short
 description of what happened, or [open an issue](https://github.com/patatties/TABMultiplayer/issues).
 
+**Lost a save or campaign progress?** At every start the mod keeps a copy of your save folder
+(`Documents\My Games\They Are Billions\Saves`) in `Documents\My Games\They Are Billions\TABMultiplayer\save-backups`
+(the last 10 versions; campaign files it was about to touch also in `...\TABMultiplayer\campaign-backups`). Saves it
+found in another folder are put back into `Saves` automatically; a newer copy of a save you still have goes to
+`Saves\TABMultiplayer-recovered`. Save files can't be renamed (the game ties them to their name): copy one back under
+its own name while the game is closed.
+
 **Watching a replay:** put `PlayReplay=<folder name>` (a folder in `Mods\TABMultiplayer\replays`) or
 `PlayReplay=<zip name>` in `Mods\TABMultiplayer\TABMultiplayer.ini` and start the game. Remove the line afterwards.
 

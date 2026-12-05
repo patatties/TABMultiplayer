@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-05
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| Claude | Change | **Save and campaign guard** (branch `campaign-guard`, awaiting tests; [CampaignGuard.cs](src/TABMultiplayer/CampaignGuard.cs)). Prevent: (1) only test windows (`TestSaveFolder`, set by run-tests, play-two and ui-check) get an instance save folder (`Saves.tests.iN`); a normal player's game that got instance slot 2 (an old game process still held slot 1) used `Saves.i2` and now uses `Saves` (log: "another game process still runs (pid ...)"). (2) The host's `Saves\Multiplayer` redirect starts at the game start (phase Starting), not in the lobby; the lobby uses `Session.MultiplayerFolder()` explicitly, so the main menu and the campaign always see `Saves`. (3) The redirect never applies while the campaign dashboard or a campaign game state is active. (4) `ZXGame.DeleteSaveGames` is logged with a stack, and refused in the player's `Saves` while a multiplayer/replay/lockstep game is open; NewMapGame's delete only runs in the multiplayer folder. Recover (start, normal play): single-player saves and campaign files (`.zxsav`, `.zxcampaign` incl. `~`, with their `.zxcheck`) found only in `Saves.i*`, `Saves.tests*`, `Saves\Multiplayer`/`TABMultiplayer-session` (campaign files only) or Saved Games\...\Saves are copied into `Saves` (never moved, never overwriting; multiplayer saves skipped); a newer copy of a file `Saves` has goes to `Saves\TABMultiplayer-recovered\<folder>`; one message on the main menu. Safety net: a snapshot of `Saves` into `TABMultiplayer\save-backups\<time>` when it changed (last 10, not above 300 MB). Diagnose: a save inventory of all those folders in the log at every start, and a line when the menu or campaign screen sees a redirected folder. Test hook `TestDocumentsFolder`. | User, 2026-12-05: friends and the user lost campaign progress and single-player saves since using the mod; "automatically correct it if that is the case, otherwise do nothing". Root cause on their PCs not confirmed yet; the inventory and delete lines will show it. |
+
 ## 2026-12-04
 
 | Who | Kind | What | Why |

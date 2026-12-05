@@ -624,7 +624,7 @@ namespace TABMultiplayer.UI
         {
             try
             {
-                return new DirectoryInfo(ZXGame.get_SaveGameFolder()).GetFiles("*.zxsav")
+                return new DirectoryInfo(Session.MultiplayerFolder()).GetFiles("*.zxsav")
                     .OrderByDescending(f => f.LastWriteTimeUtc)
                     .Select(f => Path.GetFileNameWithoutExtension(f.Name))
                     .Where(n => !n.EndsWith("_Crash") && !n.EndsWith("_Backup") && !n.EndsWith("~")) // the game's automatic copies
@@ -643,7 +643,7 @@ namespace TABMultiplayer.UI
             if (names.SequenceEqual(_saveNames)) return;
             _saveNames = names;
             _saves.DeleteAllRows();
-            string folder = ZXGame.get_SaveGameFolder();
+            string folder = Session.MultiplayerFolder();
             foreach (string n in names)
             {
                 // Per game: who played (in the colour of the first player), the colony day and when it was last saved.

@@ -1,0 +1,445 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using HarmonyLib;
+using ZX;
+
+namespace TABMultiplayer
+{
+    /// <summary>
+    /// Keeps the player's single-player saves and campaign safe (2026-12-05: players lost campaign progress and saves since
+    /// using the mod). Campaign progress is the *.zxcampaign files (id.zxcampaign, and id~.zxcampaign with the campaign's
+    /// current status) in the game's save folder Documents\My Games\They Are Billions\Saves; saves are *.zxsav with a
+    /// *.zxcheck of the same name. Before this fix the mod could send the game to another folder: Saves.i2 when an old game
+    /// process still held instance slot 1, or Saves\Multiplayer while a lobby was open.
+    ///  - Prevent: SaveFolderPatch never redirects while campaign code runs (CampaignActive); only test windows get an
+    ///    instance suffix (SaveRestorer.FolderSuffix); DeleteSaveGames never deletes in Saves while a multiplayer game runs.
+    ///  - Recover (Run, at mod start, normal play): single-player saves and campaign files found only in those other folders
+    ///    are copied (never moved, never overwriting) back into Saves. A newer copy of a file that Saves also has goes to
+    ///    Saves\TABMultiplayer-recovered\&lt;folder&gt; (a save can't be renamed: its password derives from its file name).
+    ///    Nothing to recover: nothing changes, only the inventory is logged.
+    ///  - Safety net: a snapshot of Saves into TABMultiplayer\save-backups at every start where Saves changed (last 10).
+    ///  - Diagnose: an inventory of every save and campaign file at start, a log line when the menu or the campaign screen
+    ///    sees a redirected save folder, and a line (with stack) for every DeleteSaveGames.
+    /// </summary>
+    internal static class CampaignGuard
+    {
+        public const string RecoveredFolderName = "TABMultiplayer-recovered";
+        private const int KeepSnapshots = 10;
+        private const long MaxSnapshotBytes = 300L * 1024 * 1024;
+        private static readonly string[] SaveExtensions = { ".zxsav", ".zxcampaign", ".zxcheck" };
+        private static readonly string[] CompanionSuffixes = { "", "~", "_Backup", "_Crash" };
+
+        private static string _notice;
+        private static bool _noticeShown;
+        private static bool _autoRun;
+
+        /// <summary>Documents\My Games\They Are Billions, or the ini's TestDocumentsFolder.</summary>
+        private static string GameDocuments(Config config) =>
+            !string.IsNullOrWhiteSpace(config.TestDocumentsFolder) ? config.TestDocumentsFolder.Trim()
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games", "They Are Billions");
+
+        [DllImport("shell32.dll")]
+        private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid rfid, uint flags, IntPtr token, out IntPtr path);
+
+        /// <summary>
+        /// Windows "Saved Games"\My Games\They Are Billions\Saves (Steam Cloud's WinSavedGames root). With TestDocumentsFolder:
+        /// &lt;TestDocumentsFolder&gt;\_WinSavedGames\Saves.
+        /// </summary>
+        private static string WinSavedGamesSaves(Config config)
+        {
+            if (!string.IsNullOrWhiteSpace(config.TestDocumentsFolder)) return Path.Combine(config.TestDocumentsFolder.Trim(), "_WinSavedGames", "Saves");
+            string root = null;
+            try
+            {
+                if (SHGetKnownFolderPath(new Guid("4C5C32FF-BB9D-43b0-B5B4-2D72E54EAAA4"), 0, IntPtr.Zero, out IntPtr p) == 0)
+                {
+                    root = Marshal.PtrToStringUni(p);
+                    Marshal.FreeCoTaskMem(p);
+                }
+            }
+            catch { }
+            if (string.IsNullOrEmpty(root)) root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Saved Games");
+            return Path.Combine(root, "My Games", "They Are Billions", "Saves");
+        }
+
+        // ================= prevent =================
+
+        /// <summary>
+        /// True while campaign code runs (the campaign dashboard, or a game state of a campaign): the save folder then never
+        /// follows the session redirect. Called on every get_SaveGameFolder, so cheap and never throwing.
+        /// </summary>
+        public static bool CampaignActive()
+        {
+            try
+            {
+                if (ZXGame.get_Current()?.CurrentGameSystem is ZXSystem_CampaignDashboard) return true;
+                return ZXCampaign.get_Current() != null;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>A multiplayer (session, lockstep, replay or test auto-session) game is open.</summary>
+        private static bool MultiplayerActive() =>
+            Net.Session.Current != Net.Session.Phase.Idle || Net.Lockstep.Active || Net.Replay.Playing || Net.AutoSession.Enabled;
+
+        private static bool SameFolder(string a, string b)
+        {
+            try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
+        }
+
+        /// <summary>True when this folder is the player's real save folder (Documents\...\Saves).</summary>
+        public static bool IsPlayersSaves(string folder) => SameFolder(folder, Determinism.SaveRestorer.SavesFolder);
+
+        private static string ShortStack(int skip) =>
+            string.Join(" < ", new StackTrace(skip, false).GetFrames()?.Take(8)
+                .Select(f => f.GetMethod()).Where(m => m != null)
+                .Select(m => (m.DeclaringType?.Name ?? "?") + "." + m.Name) ?? Enumerable.Empty<string>());
+
+        /// <summary>
+        /// Vanilla deletes name.zxsav, name_Backup/_Crash.zxsav, their .zxcheck and name~.zxcampaign (the campaign status).
+        /// Every call is logged; while a multiplayer game is open it may not delete anything in the player's Saves folder.
+        /// Single-player behaviour stays as it is.
+        /// </summary>
+        [HarmonyPatch(typeof(ZXGame), nameof(ZXGame.DeleteSaveGames))]
+        private static class DeletePatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(string name)
+            {
+                try
+                {
+                    string folder = ZXGame.get_SaveGameFolder();
+                    bool refuse = MultiplayerActive() && IsPlayersSaves(folder);
+                    Log.Info("CampaignGuard: DeleteSaveGames('" + name + "') in " + folder + " (session " + Net.Session.Current
+                             + (Net.Lockstep.Active ? ", lockstep" : "") + (Net.Replay.Playing ? ", replay" : "") + ")"
+                             + (refuse ? ": REFUSED, a multiplayer game may not delete single-player saves" : "") + "; stack: " + ShortStack(2));
+                    return !refuse;
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("CampaignGuard: DeleteSaveGames check failed", ex);
+                    return true;
+                }
+            }
+        }
+
+        private static int _redirectLogs;
+        private static int _lastRedirectLog;
+
+        /// <summary>
+        /// get_SaveGameFolder returns a redirected folder: log it (rate-limited, with a short stack) when the main menu or the
+        /// campaign screen is up. Expected while a session game starts from the menu; anything else is the bug.
+        /// </summary>
+        public static void NoteRedirect(string folder)
+        {
+            try
+            {
+                ZXSystem system = ZXGame.get_Current()?.CurrentGameSystem;
+                if (!(system is ZXSystem_StartScreen) && !(system is ZXSystem_CampaignDashboard)) return;
+                int now = Environment.TickCount;
+                if (_redirectLogs >= 50 || (_redirectLogs > 0 && unchecked(now - _lastRedirectLog) < 10000)) return;
+                _lastRedirectLog = now;
+                _redirectLogs++;
+                Log.Info("CampaignGuard: save folder on " + system.GetType().Name + " is " + folder + " (session " + Net.Session.Current
+                         + (Net.Session.IsHost ? ", host" : "") + (Net.Replay.Playing ? ", replay" : "") + "); stack: " + ShortStack(3));
+            }
+            catch { }
+        }
+
+        // ================= start: inventory, snapshot and recovery =================
+
+        private enum SourceKind { Saves, All, CampaignOnly, Recovered }
+
+        /// <summary>At mod start, after the config is read and before the main menu lists any save.</summary>
+        public static void Run(Config config)
+        {
+            try
+            {
+                _autoRun = !string.IsNullOrWhiteSpace(config.AutoRun);
+                bool test = config.TestSaveFolder;
+                bool fake = !string.IsNullOrWhiteSpace(config.TestDocumentsFolder);
+                if (Instance.Id > 1 && !test) WarnOtherProcesses();
+                string docs = GameDocuments(config);
+                string saves = Path.Combine(docs, "Saves");
+                Log.Info("CampaignGuard: instance " + Instance.Id + (test ? " (test window)" : "") + ", the game's save folder is "
+                         + Determinism.SaveRestorer.InstanceSavesFolder + (fake ? "; guard works on TestDocumentsFolder " + docs : ""));
+                List<(string Label, string Path, SourceKind Kind)> folders = AllFolders(docs, saves, WinSavedGamesSaves(config));
+                Inventory(folders);
+                if (test && !fake) return; // test windows never touch the player's saves
+                using (var gate = new Mutex(false, @"Local\TABMultiplayer_campaign_guard"))
+                {
+                    bool owned = false;
+                    try
+                    {
+                        try { owned = gate.WaitOne(15000); } catch (AbandonedMutexException) { owned = true; }
+                        if (!owned) { Log.Info("CampaignGuard: another game is checking the saves; skipped"); return; }
+                        Snapshot(docs, saves);
+                        Recover(docs, saves, folders);
+                    }
+                    finally { if (owned) gate.ReleaseMutex(); }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("CampaignGuard: failed", ex);
+            }
+        }
+
+        private static void WarnOtherProcesses()
+        {
+            try
+            {
+                Process self = Process.GetCurrentProcess();
+                var others = Process.GetProcessesByName(self.ProcessName).Where(p => p.Id != self.Id).Select(p => p.Id.ToString()).ToList();
+                Log.Info("CampaignGuard: WARNING instance " + Instance.Id + " in normal play: another game process still runs (pid "
+                         + (others.Count > 0 ? string.Join(", ", others) : "none found by name " + self.ProcessName)
+                         + "). Saves stay in the plain Saves folder.");
+            }
+            catch (Exception ex) { Log.Error("CampaignGuard: could not list game processes", ex); }
+        }
+
+        /// <summary>Saves and every folder saves may have gone to, in a fixed order.</summary>
+        private static List<(string Label, string Path, SourceKind Kind)> AllFolders(string docs, string saves, string winSaved)
+        {
+            var list = new List<(string, string, SourceKind)> { ("Saves", saves, SourceKind.Saves) };
+            var tops = new List<(string Label, string Path)> { ("Saves", saves) };
+            if (Directory.Exists(docs))
+                foreach (string d in Directory.GetDirectories(docs, "Saves.*").OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+                {
+                    tops.Add((Path.GetFileName(d), d));
+                    list.Add((Path.GetFileName(d), d, SourceKind.All));
+                }
+            if (Directory.Exists(winSaved)) list.Add(("SavedGames-Saves", winSaved, SourceKind.All));
+            foreach (var (label, path) in tops)
+                foreach (string sub in new[] { Net.Session.MultiplayerSaveFolderName, Net.Session.SessionSaveFolderName })
+                {
+                    string p = Path.Combine(path, sub);
+                    if (Directory.Exists(p)) list.Add((label + "\\" + sub, p, SourceKind.CampaignOnly));
+                }
+            string recovered = Path.Combine(saves, RecoveredFolderName);
+            if (Directory.Exists(recovered))
+                foreach (string d in Directory.GetDirectories(recovered).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+                    list.Add(("Saves\\" + RecoveredFolderName + "\\" + Path.GetFileName(d), d, SourceKind.Recovered));
+            return list;
+        }
+
+        private static IEnumerable<FileInfo> SaveFiles(string folder) =>
+            !Directory.Exists(folder) ? Enumerable.Empty<FileInfo>()
+                : new DirectoryInfo(folder).GetFiles().Where(f => SaveExtensions.Contains(f.Extension.ToLowerInvariant()))
+                    .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>One block: every save, check and campaign file in every folder (name, size, last write).</summary>
+        private static void Inventory(List<(string Label, string Path, SourceKind Kind)> folders)
+        {
+            var lines = new List<string>();
+            foreach (var (label, path, _) in folders)
+            {
+                var files = SaveFiles(path).ToList();
+                lines.Add("  " + label + " (" + path + "): " + (files.Count == 0 ? "no save files" : files.Count + " file(s)"));
+                foreach (FileInfo f in files)
+                    lines.Add("    " + f.Name + "  " + f.Length + " bytes  " + f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss"));
+            }
+            Log.Info("CampaignGuard: save inventory" + Environment.NewLine + string.Join(Environment.NewLine, lines));
+        }
+
+        /// <summary>Campaign id of a file: its name without extension, "~", "_Backup" or "_Crash".</summary>
+        private static string BaseId(string file)
+        {
+            string n = Path.GetFileNameWithoutExtension(file);
+            foreach (string s in new[] { "_Backup", "_Crash", "~" })
+                if (n.EndsWith(s, StringComparison.OrdinalIgnoreCase)) return n.Substring(0, n.Length - s.Length);
+            return n;
+        }
+
+        /// <summary>A multiplayer game's save: never copied into the single-player Saves folder.</summary>
+        private static bool IsMultiplayerSave(string folder, string name)
+        {
+            string stem = Path.GetFileNameWithoutExtension(name);
+            return stem.StartsWith("Co-op ", StringComparison.OrdinalIgnoreCase)
+                   || File.Exists(Path.Combine(folder, stem + Settlements.Settlements.SidecarExtension))
+                   || File.Exists(Path.Combine(folder, stem + Net.SavedGameInfo.Extension));
+        }
+
+        private static void Recover(string docs, string saves, List<(string Label, string Path, SourceKind Kind)> folders)
+        {
+            // Campaign ids anywhere: in multiplayer folders only campaign files are single-player files.
+            var campaignIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (_, path, kind) in folders)
+                if (kind != SourceKind.Recovered)
+                    foreach (FileInfo f in SaveFiles(path).Where(f => f.Extension.Equals(".zxcampaign", StringComparison.OrdinalIgnoreCase)))
+                        campaignIds.Add(BaseId(f.Name));
+
+            // Candidates: primary files (.zxsav, .zxcampaign) outside Saves that are single-player files.
+            var candidates = new List<(string Name, string Label, string Folder, DateTime Time)>();
+            foreach (var (label, path, kind) in folders)
+            {
+                if (kind == SourceKind.Saves || kind == SourceKind.Recovered) continue;
+                foreach (FileInfo f in SaveFiles(path))
+                {
+                    bool campaign = f.Extension.Equals(".zxcampaign", StringComparison.OrdinalIgnoreCase);
+                    if (!campaign && !f.Extension.Equals(".zxsav", StringComparison.OrdinalIgnoreCase)) continue; // .zxcheck goes with its file
+                    if (IsMultiplayerSave(path, f.Name)) continue;
+                    if (kind == SourceKind.CampaignOnly && !campaign && !campaignIds.Contains(BaseId(f.Name))) continue;
+                    candidates.Add((f.Name, label, path, f.LastWriteTimeUtc));
+                }
+            }
+            if (candidates.Count == 0) { Log.Info("CampaignGuard: nothing to recover"); return; }
+
+            var restored = new List<string>();
+            var kept = new List<string>();
+            bool backedUp = false;
+            foreach (var group in candidates.GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                var copies = group.OrderByDescending(c => c.Time).ThenBy(c => c.Label, StringComparer.OrdinalIgnoreCase).ToList();
+                string inSavesPath = Path.Combine(saves, copies[0].Name);
+                if (!File.Exists(inSavesPath))
+                {
+                    // Only elsewhere: the newest copy goes back into Saves (same file name: the password derives from it).
+                    if (!backedUp) { BackUp(docs, saves); backedUp = true; }
+                    var c = copies[0];
+                    if (CopyWithCheck(c.Folder, c.Name, saves))
+                    {
+                        Log.Info("CampaignGuard: RECOVERED " + c.Name + " from " + c.Label + " into Saves (last written " + c.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + ")");
+                        restored.Add(Describe(c.Name) + " (from " + c.Label + ")");
+                    }
+                    continue;
+                }
+                DateTime inSaves = File.GetLastWriteTimeUtc(inSavesPath);
+                foreach (var c in copies)
+                {
+                    if (c.Time <= inSaves.AddSeconds(2)) continue; // not newer than the player's current file
+                    string target = Path.Combine(saves, RecoveredFolderName, c.Label.Replace('\\', '-'));
+                    if (File.Exists(Path.Combine(target, c.Name))) continue; // kept on an earlier start
+                    if (!backedUp) { BackUp(docs, saves); backedUp = true; }
+                    Directory.CreateDirectory(target);
+                    if (CopyWithCheck(c.Folder, c.Name, target))
+                    {
+                        Log.Info("CampaignGuard: " + c.Name + " in " + c.Label + " (" + c.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                                 + ") is NEWER than the one in Saves (" + inSaves.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + "); Saves left as it is, copy kept in " + target);
+                        kept.Add(Describe(c.Name) + " (from " + c.Label + ")");
+                    }
+                }
+            }
+            var lines = new List<string>();
+            if (restored.Count > 0) lines.Add("TAB Multiplayer found missing files of yours in another folder and put them back into your Saves folder: " + Shorten(restored) + ".");
+            if (kept.Count > 0)
+                lines.Add("A newer copy of " + Shorten(kept) + " was found. Your current files were not changed; the newer copies are in "
+                          + "Documents\\My Games\\They Are Billions\\Saves\\" + RecoveredFolderName + ".");
+            if (lines.Count > 0)
+            {
+                _notice = string.Join("\n\n", lines);
+                Log.Info("CampaignGuard: notice for the player: " + _notice.Replace("\n", " "));
+            }
+            else Log.Info("CampaignGuard: nothing to recover (" + candidates.Count + " candidate file(s) already in Saves)");
+        }
+
+        private static string Describe(string name)
+        {
+            string stem = Path.GetFileNameWithoutExtension(name);
+            return name.EndsWith(".zxcampaign", StringComparison.OrdinalIgnoreCase) ? "campaign '" + stem.TrimEnd('~') + "'" + (stem.EndsWith("~") ? " (status)" : "")
+                : "save '" + stem + "'";
+        }
+
+        private static string Shorten(List<string> items) =>
+            items.Count <= 8 ? string.Join(", ", items) : string.Join(", ", items.Take(8)) + " and " + (items.Count - 8) + " more";
+
+        /// <summary>Copies a file and its .zxcheck (never overwriting). True when the file itself was copied.</summary>
+        private static bool CopyWithCheck(string from, string name, string to)
+        {
+            string dest = Path.Combine(to, name);
+            if (File.Exists(dest)) { Log.Info("CampaignGuard: " + dest + " already exists; not overwritten"); return false; }
+            try { File.Copy(Path.Combine(from, name), dest, overwrite: false); } // keeps the last write time (the game checks it)
+            catch (Exception ex) { Log.Error("CampaignGuard: could not copy " + name + " from " + from + " to " + to, ex); return false; }
+            string check = Path.ChangeExtension(name, ".zxcheck");
+            if (File.Exists(Path.Combine(from, check)))
+            {
+                if (File.Exists(Path.Combine(to, check))) Log.Info("CampaignGuard: " + Path.Combine(to, check) + " already exists; not overwritten");
+                else
+                {
+                    try { File.Copy(Path.Combine(from, check), Path.Combine(to, check), overwrite: false); }
+                    catch (Exception ex) { Log.Error("CampaignGuard: could not copy " + check, ex); }
+                }
+            }
+            return true;
+        }
+
+        /// <summary>Before a change: every campaign file of Saves with its companions into TABMultiplayer\campaign-backups\&lt;time&gt;.</summary>
+        private static void BackUp(string docs, string saves)
+        {
+            string dir = Path.Combine(docs, "TABMultiplayer", "campaign-backups", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            int n = 0;
+            if (Directory.Exists(saves))
+                foreach (string id in Directory.GetFiles(saves, "*.zxcampaign").Select(BaseId).Distinct(StringComparer.OrdinalIgnoreCase))
+                    foreach (string suffix in CompanionSuffixes)
+                        foreach (string ext in SaveExtensions)
+                        {
+                            string file = Path.Combine(saves, id + suffix + ext);
+                            if (!File.Exists(file)) continue;
+                            Directory.CreateDirectory(dir);
+                            string dest = Path.Combine(dir, Path.GetFileName(file));
+                            if (!File.Exists(dest)) { File.Copy(file, dest, overwrite: false); n++; }
+                        }
+            Log.Info("CampaignGuard: backed up " + n + " campaign file(s) of Saves" + (n > 0 ? " into " + dir : ""));
+        }
+
+        /// <summary>
+        /// Safety net: Saves' top-level save, check and campaign files into TABMultiplayer\save-backups\&lt;yyyyMMdd-HHmmss&gt;,
+        /// only when something changed since the newest snapshot. Keeps the last 10; skipped above 300 MB.
+        /// </summary>
+        private static void Snapshot(string docs, string saves)
+        {
+            try
+            {
+                List<FileInfo> files = SaveFiles(saves).ToList();
+                if (files.Count == 0) { Log.Info("CampaignGuard: snapshot skipped, Saves has no save files"); return; }
+                long total = files.Sum(f => f.Length);
+                if (total > MaxSnapshotBytes) { Log.Info("CampaignGuard: snapshot skipped, Saves holds " + total / (1024 * 1024) + " MB (limit 300 MB)"); return; }
+                string root = Path.Combine(docs, "TABMultiplayer", "save-backups");
+                List<DirectoryInfo> old = Directory.Exists(root)
+                    ? new DirectoryInfo(root).GetDirectories().Where(d => IsSnapshotName(d.Name)).OrderByDescending(d => d.Name, StringComparer.Ordinal).ToList()
+                    : new List<DirectoryInfo>();
+                if (old.Count > 0 && Signature(SaveFiles(old[0].FullName)) == Signature(files))
+                {
+                    Log.Info("CampaignGuard: Saves unchanged since snapshot " + old[0].Name);
+                    return;
+                }
+                string dir = Path.Combine(root, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+                Directory.CreateDirectory(dir);
+                foreach (FileInfo f in files) f.CopyTo(Path.Combine(dir, f.Name), overwrite: true);
+                Log.Info("CampaignGuard: snapshot of Saves (" + files.Count + " file(s), " + total / 1024 + " KB) in " + dir);
+                foreach (DirectoryInfo d in old.Skip(KeepSnapshots - 1)) d.Delete(true);
+            }
+            catch (Exception ex) { Log.Error("CampaignGuard: snapshot failed", ex); }
+        }
+
+        private static bool IsSnapshotName(string n) =>
+            n.Length == 15 && n[8] == '-' && n.Where((c, i) => i != 8).All(char.IsDigit);
+
+        private static string Signature(IEnumerable<FileInfo> files) =>
+            string.Join("|", files.Select(f => f.Name.ToLowerInvariant() + ":" + f.Length + ":" + f.LastWriteTimeUtc.Ticks));
+
+        // ================= notice =================
+
+        /// <summary>Main thread, every frame: once the main menu is up, tell the player what was recovered (once).</summary>
+        public static void Frame()
+        {
+            if (_notice == null || _noticeShown) return;
+            try
+            {
+                ZXGame zx = ZXGame.get_Current();
+                if (!(zx?.CurrentGameSystem is ZXSystem_StartScreen) || zx.ChangingScene || zx.IsLoading) return;
+                _noticeShown = true;
+                if (_autoRun) { Log.Info("CampaignGuard: notice not shown (AutoRun)"); return; }
+                ZX.GUI.ZXMessageBox.ShowOK("TAB Multiplayer: saves recovered", _notice, null);
+                Log.Info("CampaignGuard: notice shown");
+            }
+            catch (Exception ex) { Log.Error("CampaignGuard: could not show the notice", ex); }
+        }
+    }
+}
