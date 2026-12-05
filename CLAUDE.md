@@ -7,6 +7,17 @@ The user talks to you in Dutch. Answer in Dutch.
 - decompiled game code, game or engine DLLs, or savegames (see `.gitignore`);
 - personal data, such as Steam IDs or friends' names from logs or screenshots.
 
+## Base rules (user, 2026-12-05; they come first)
+
+These are the user's programming rules for all his projects (also in his general `agent.md`).
+
+- **Claude is the coordinator.** Claude does not develop or research anything itself, except very short, quick things. All bigger work goes to sub-agents. Claude stays available to talk with the user while the sub-agents work.
+- **Version number in the main menu.** Every mod build shows its version (release tag or build id) small somewhere in the main menu, for troubleshooting and testing.
+- **Auto-update.** Mods and exes kept in public repos update themselves at start (this mod: `Updater.cs`, GitHub releases).
+- **Repacked games are stateless.** A game repacked into one .exe stores settings and all stateful data in `Documents\My Games\<game>`, never next to the exe.
+- **Modern LAN and Steam play.** Current LAN and Steam networking, with an interface that fits how the game always looked and makes playing over the internet through Steam easy. For games not on Steam (or hard to get there, or not Steam-native), use Spacewar (Steam app 480). A lobby browser, so people can easily find running games.
+- **Tests run in the background.** Test runs that do not need the user run on their own in the background: no sound, and no grabbing of mouse or keyboard (no focus stealing, no key or mouse injection into the desktop), so the user can keep working undisturbed on the development machine.
+
 ## Start of every session
 
 1. Read [to-do.md](to-do.md). It lists all open work, most urgent first.
