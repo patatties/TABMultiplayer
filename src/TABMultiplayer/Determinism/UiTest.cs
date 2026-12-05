@@ -440,13 +440,16 @@ namespace TABMultiplayer.Determinism
             Check("EnergyArea: A cursor accepts " + plain.Entity.GetType().Name + " in the own energy area", a0.HasValue, "no valid cell within 25 of " + ownCc.Cell);
             Rectangle areaA = area;
 
-            // B: the same building inside the other settlement's powered area.
+            // B: the same building inside the other settlement's powered area. Rings 7 and up first: the other window runs this
+            // test at the same time and puts its own A on the first valid cell next to that Command Center (rings 2-4). A B on
+            // top of it made the game's PerformBuild destroy that A before EnergyAreas refused B (test programme, 2026-12-05).
             reasons.Clear();
-            Point? b0 = Find(plain, otherCc.Cell, 2, 20, ok =>
+            bool BOk(bool ok)
             {
                 Note();
                 return !ok && reason == Settlements.EnergyAreas.MessageInArea && Powered(area) == area.Width * area.Height && Free(area);
-            });
+            }
+            Point? b0 = Find(plain, otherCc.Cell, 7, 20, BOk) ?? Find(plain, otherCc.Cell, 2, 6, BOk);
             Check("EnergyArea: B cursor refuses " + plain.Entity.GetType().Name + " in settlement " + other + "'s energy area, reason \"" + Settlements.EnergyAreas.MessageInArea + "\"",
                 b0.HasValue, "no such cell within 20 of " + otherCc.Cell + "; cursor reasons: " + Reasons());
             Rectangle areaB = area;
