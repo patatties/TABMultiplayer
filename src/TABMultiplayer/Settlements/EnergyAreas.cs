@@ -67,6 +67,16 @@ namespace TABMultiplayer.Settlements
         public static int Check(ZXEntity entity, int x, int y, int own)
         {
             if (!Settlements.Active || own <= 0 || entity == null) return 0;
+            return Check(entity.get_Params().EnergyTransferRadius, entity.Cell, entity is CommandCenter, x, y, own);
+        }
+
+        /// <summary>
+        /// The same for a building that is not an entity yet (Settlements.BuildDestroyGuard): <paramref name="radius"/> = its
+        /// EnergyTransferRadius, <paramref name="c"/> = its cell (the centre cell of its area). x &lt; 0 checks the overlap only.
+        /// </summary>
+        public static int Check(int radius, Point c, bool cc, int x, int y, int own)
+        {
+            if (!Settlements.Active || own <= 0) return 0;
             int n = DXWorldGrid.NCells;
             if (n <= 0) return 0;
             List<Source> sources = CollectSources(own);
@@ -74,12 +84,9 @@ namespace TABMultiplayer.Settlements
             ZXSystem_GameLevel level = ZXSystem_GameLevel.get_Current();
             if (x >= 0 && y >= 0 && x < n && y < n && InOtherArea(x, y, own, sources, terrain, level)) return 1;
 
-            int radius = entity.get_Params().EnergyTransferRadius;
             if (radius <= 0) return 0;
             // The game's circle (SysMiniMapUpdater.RebuildEnergyMap: DXHelper_Circle.ProcessCells with radius + 1).
             int r = radius + 1, r2 = r * r;
-            Point c = entity.Cell;
-            bool cc = entity is CommandCenter;
             int x0 = Math.Max(0, c.X - r), x1 = Math.Min(n - 1, c.X + r);
             int y0 = Math.Max(0, c.Y - r), y1 = Math.Min(n - 1, c.Y + r);
             if (x0 > x1 || y0 > y1) return 0;
