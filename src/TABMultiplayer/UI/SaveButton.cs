@@ -160,6 +160,9 @@ namespace TABMultiplayer.UI
         private static string[] _exitBefore;
         private static readonly System.Diagnostics.Stopwatch ExitClock = new System.Diagnostics.Stopwatch();
 
+        /// <summary>ExitTest is between its trigger and its last report: AutoRunner must not close the window yet.</summary>
+        internal static bool ExitTestBusy => _exitStep != 0;
+
         private static string[] SaveFiles(string folder) =>
             Directory.Exists(folder) ? Directory.GetFiles(folder, "*.zxsav").Select(Path.GetFileName).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray() : new string[0];
 

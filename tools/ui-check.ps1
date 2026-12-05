@@ -29,7 +29,6 @@ Assert-ModDllLoads $GameDir
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace TabMpUi -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
 public struct RECT { public int L, T, R, B; }
@@ -74,9 +73,14 @@ function Save-Shot($proc, [string]$name) {
 }
 
 Copy-Item $ini $backup -Force
+# The game saves its options on exit (a TestBackground window does not, but a run with TestBackground=false does).
+$gameConfig = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "My Games\They Are Billions\Configuration.txt"
+$gameConfigBackup = "$gameConfig.before-ui-check"
+if ((Test-Path $gameConfig) -and -not (Test-Path $gameConfigBackup)) { Copy-Item $gameConfig $gameConfigBackup }
 try {
     $lines = [Collections.Generic.List[string]](Get-Content $backup)
-    $set = [ordered]@{ AutoRun = ""; ModeSequence = ""; NetMode = "off"; AutoSession = "off"; SteamHost = ""; TestSaveFolder = "true" }
+    # TestBackground: silent background windows (windowed 1280x720, never activated, no sound); "TestBackground=false" in -Extra to watch.
+    $set = [ordered]@{ AutoRun = ""; ModeSequence = ""; NetMode = "off"; AutoSession = "off"; SteamHost = ""; TestSaveFolder = "true"; TestBackground = "true" }
     foreach ($pair in ($Extra -split ";" | Where-Object { $_.Trim() })) { $k, $v = $pair -split "=", 2; $set[$k.Trim()] = $v.Trim() }
     foreach ($key in $set.Keys) {
         $line = "$key = $($set[$key])"
@@ -124,6 +128,7 @@ finally {
     Start-Sleep -Seconds 3
     Copy-Item $backup $ini -Force
     Remove-Item $backup
+    if (Test-Path $gameConfigBackup) { Copy-Item $gameConfigBackup $gameConfig -Force; Remove-Item $gameConfigBackup }
     Clear-CrashFlag
     Get-ChildItem $mod -Filter "*.trigger" -ErrorAction SilentlyContinue | Remove-Item
     Write-Host "ini restored"
