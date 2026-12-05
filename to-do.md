@@ -8,7 +8,7 @@ Last updated: 2026-12-01 (phase C decisions).
 
 ## Now
 
-- [ ] **Show the mod version small in the main menu** (user base rule, 2026-12-05): release tag or build id, for troubleshooting and testing. Today it only shows in the lobby (`MultiplayerMenu.cs`).
+- [ ] **Show the mod version small in the main menu** (user base rule, 2026-12-05): release tag or build id, for troubleshooting and testing. Built on branch `menu-version` (`UI\MenuVersion.cs`), awaiting a screenshot check: "TAB Multiplayer <release tag>" or "TAB Multiplayer dev build <id>", small and light grey in the game's version font, just below the game's own version text (above it if there is no room), fading in with it; log line `MenuVersion: shown '...' at x,y (...)`. Left: main menu screenshots at 1280x720 and 3840x2160 (or the largest available), no overlap with View Changes or the menu.
 - [ ] **Test runs in the background: no sound, no focus stealing, no key or mouse injection** (user base rule, 2026-12-05). `tools/run-tests.ps1` and `tools/ui-check.ps1` use SetForegroundWindow / key injection (watchdog key nudges) and the game windows play sound. Make test windows silent, never take focus, and drive them only through the mod (trigger files, in-process input), so the user can keep working on the dev PC.
 - [ ] **Network test programme for all features** (user, 2026-12-05): one script that tests every feature again in a network setting (two windows over LAN), as a release gate.
 - [ ] **Canary single-player saves before big test programmes** (user, 2026-12-05): put a known single-player save (and campaign) in place before a big test run and check afterwards that it is unchanged and still listed, so we see at once when single-player saves are affected. Part of the network test programme.
