@@ -17,9 +17,9 @@ param(
     [int]$StartTimeoutSec = 180,
     [int]$RunTimeoutSec = 420,
     # Comma-separated "<seconds>:<instance>:<action>", timed from the moment every instance's heartbeat
-    # says Running. Actions: Space (post a Space key press to that window; does not reach a Steam-started
-    # instance), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process), Close (close
-    # that window normally; the game saves on exit), SaveTest (host: Esc menu, Save), ExitTest (Exit (no save), then checks the save folder), ChatTest, PingTest, Shot, Freeze, UiTest, QueueTest.
+    # says Running. Actions: Space (post a Space key press to that window; the game drops keys of a window without
+    # focus, so it does nothing in a TestBackground window: use PauseKey), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process), Close (close
+    # that window normally; the game saves on exit), SaveTest (host: Esc menu, Save), ExitTest (Exit (no save), then checks the save folder), ChatTest, PingTest, Shot, Freeze, UiTest, QueueTest, CanarySave-<name> (single-player: save as <name>).
     # Instance k is the k-th game process started in the batch.
     [string]$Actions = "",
     [string]$Save = "alphabeta12",
@@ -39,7 +39,7 @@ $exe = Join-Path $GameDir "TheyAreBillions.exe"
 function Get-GameProcesses { @(Get-Process TheyAreBillions -ErrorAction SilentlyContinue) }
 
 # Watchdog nudge: the game renders only on WM_PAINT and a run can stall without input. Post a synthetic
-# mouse move to the game window (does not move the real cursor).
+# mouse move to the game window (does not move the real cursor, does not activate the window).
 Add-Type -Namespace TabMp -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 '@
@@ -155,6 +155,12 @@ public struct RECT { public int L, T, R, B; }
             "SaveTest" { # file trigger read by the mod (UI/SaveButton.cs): host opens the Esc menu and presses Save
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "savetest$suffix.trigger") ""
+            }
+            { $_ -match '^CanarySave(-(.+))?$' } { # file trigger read by the mod (UI/CanaryCheck.cs): a single-player game saves
+                # itself as that name (default zz-canary-sp), for test-programme.ps1's canary saves
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                $name = ($a.What -split '-', 2)[1]
+                Set-Content (Join-Path $mod "canarysave$suffix.trigger") $(if ($name) { $name } else { "" })
             }
             "PauseKey" { # file trigger read by the mod (PauseVote); works for a Steam-started instance too
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
@@ -339,7 +345,10 @@ if ((Test-Path $gameConfig) -and -not (Test-Path $gameConfigBackup)) { Copy-Item
 # the save of a real game with a friend, so that game could not be replayed).
 $playerSaves = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "My Games\They Are Billions\Saves"
 $saveBackups = @()
-foreach ($ext in ".zxsav", ".zxcheck") {
+# With TestSaveFolder (the default below) the test windows never write into Saves: then nothing is written there either
+# (test-programme.ps1 checks that Saves stays byte-identical).
+$testSaveFolderOff = $Extra -match '(^|;)\s*TestSaveFolder\s*=\s*(false|0)\s*(;|$)'
+foreach ($ext in $(if ($testSaveFolderOff) { ".zxsav", ".zxcheck" } else { @() })) {
     $file = Join-Path $playerSaves "$Save$ext"
     $backup = "$file.before-run-tests"
     if ((Test-Path $file) -and -not (Test-Path $backup)) { Copy-Item $file $backup }
@@ -350,6 +359,9 @@ $testSettings = [ordered]@{
     ModeSequence = ((1..$Runs | ForEach-Object { "MP" }) -join ","); RestoreSaveOnStart = $Save; AutoRun = $Save
     ReplayInputs = $Replay; NetMode = "auto"; NetPlayers = [string]$Parallel; AutoSession = "off"; AutoUpdate = "false"
     TestSaveFolder = "true" # saves in Saves.tests[.iN]: Steam Cloud syncs Saves, and test saves there caused cloud conflicts
+    # Silent background windows (Determinism/BackgroundTest.cs): windowed 1280x720, never activated or raised, no cursor clip,
+    # no sound, Configuration.txt untouched. -Extra "TestBackground=false" for a visible run.
+    TestBackground = "true"
 }
 foreach ($pair in ($Extra -split ";" | Where-Object { $_.Trim() })) { $k, $v = $pair -split "=", 2; $testSettings[$k.Trim()] = $v.Trim() }
 $iniLines = [Collections.Generic.List[string]](Get-Content $iniBackup)

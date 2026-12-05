@@ -83,6 +83,16 @@ namespace TABMultiplayer
         public bool TestSaveFolder { get; private set; }
 
         /// <summary>
+        /// Test: this window runs silently in the background (Determinism.BackgroundTest): windowed (TestWindowSize), never
+        /// activated or raised, no sound output, and it never writes the player's Configuration.txt. Read at game start.
+        /// run-tests.ps1 and ui-check.ps1 set it by default; normal play leaves it off.
+        /// </summary>
+        public bool TestBackground { get; private set; }
+
+        /// <summary>Test: client size of a TestBackground window, "1280x720" by default; "0" keeps the player's resolution.</summary>
+        public string TestWindowSize { get; private set; } = "1280x720";
+
+        /// <summary>
         /// Test: the campaign guard (CampaignGuard: inventory, backup, recovery) works on this folder instead of
         /// Documents\My Games\They Are Billions, and then also runs in a TestSaveFolder window. Empty = the real folder.
         /// </summary>
@@ -609,6 +619,8 @@ RestoreSaveOnStart =
                 config.TestDifferentSettingsInstance2 = GetBool(values, "TestDifferentSettingsInstance2", false);
                 config.TestStackGuardWide = GetBool(values, "TestStackGuardWide", false);
                 config.TestSaveFolder = GetBool(values, "TestSaveFolder", false);
+                config.TestBackground = GetBool(values, "TestBackground", false);
+                if (values.TryGetValue("TestWindowSize", out var tws) && tws.Trim().Length > 0) config.TestWindowSize = tws.Trim();
                 if (values.TryGetValue("TestDocumentsFolder", out var tdf)) config.TestDocumentsFolder = tdf.Trim();
                 if (values.TryGetValue("ReplayInputs", out var replay)) config.ReplayInputs = replay;
                 config.ProbeFromTick = GetInt(values, "ProbeFromTick", 0);

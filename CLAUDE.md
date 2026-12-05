@@ -35,9 +35,10 @@ These are the user's programming rules for all his projects (also in his general
   - Include the user's answers to your questions and the defaults you pick for them.
   - Small fixes stay in git history only.
 - **Commit and push** after each piece of work. Releasing goes through `tools/release.ps1`. Friends get the mod via auto-update from this repo's GitHub releases, so a release reaches real players: only release tested builds.
+- **Test scope (user, 2026-12-05).** Before every release: `tools/test-programme.ps1 -Quick` (~30 min). The full programme only after big changes to the simulation or the network. Give the testing agent one candidate at a time; do not keep adding branches to a running test.
 - **Validate changes yourself.** Don't rely on the user's eyes.
   - After any change to rendering, the clock or simulation, run `tools/run-tests.ps1` with two instances, with the camera-follow switches `TestKeepLocalSelection` and `TestCameraFollowSelection` in the ini. Then check the sync result and the `RenderSmoothness` log lines: above 30% means jitter, normal is 0.7–16%.
-  - For visual things (menus, messages, glitches), take a screenshot of the game window with PowerShell `CopyFromScreen` into your scratchpad and look at it.
+  - For visual things (menus, messages, glitches), take a screenshot of the game window itself and look at it: run-tests `-Actions "..:N:Shot"` (into `runs\shot-N-<s>.png`) or ui-check `shot <name>`. Both use `PrintWindow` with `PW_RENDERFULLCONTENT`, which works while the window is covered. Never `CopyFromScreen` of the desktop: that needs the window on top, and it captures the user's screen.
 - **Never start game windows while the user plays.** run-tests, ui-check and play-two all start game windows.
   - Announce before launching, and make sure the user is not playing. Once, the user's real Steam session ran in a test window and desynced.
   - Test scripts must restore the player's ini. The normal play ini has `AutoRun` empty, `NetMode=off` and `RecordTicks=0`.
@@ -63,14 +64,18 @@ Every PC must compute exactly the same simulation. Code that runs in the simulat
 dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + deploy without the check
 .\tools\run-tests.ps1 -Runs 1 -Parallel 2 -Extra "AutoSession=auto;AutoSessionPlayers=2;AutoSessionSave=newmap:1,0,2;NetMode=off;ReplayInputs=;RecordTicks=900"
 .\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also UiTest, BuildMenuTest, EnergyAreaTest, SaveTest, ChatTest, PingTest, Close, Shot, Freeze, Kill, PauseKey
+.\tools\test-programme.ps1 -Quick                                 # release gate: every feature over LAN (2 windows) + canary saves; full: no -Quick; -Only <steps>; -List
 .\tools\release.ps1
 .\tools\workshop.ps1 [-DryRun] [-Visibility private|friends|public]  # the latest release to the Steam Workshop (ask the user first)
 ```
+
+- **Test programme (release gate).** `tools\test-programme.ps1` runs one batch at a time through run-tests.ps1 (two windows, a real LAN lobby: `AutoSessionAddress=lan`), each step PASS/FAIL from log lines, summary in `<game>\Mods\TABMultiplayer\runs\_programme\<time>\summary.txt`. Canary single-player saves go into every test save folder first and must stay unchanged and listed after every step; the real `Saves` and Saved Games folders must stay byte-identical. `-CheckLogs <folder> -Only <step>` judges existing logs without starting the game. Steps and checks: [docs/test-programme.md](docs/test-programme.md).
 
 - **Replay verification (fast regression test on one PC).** Every session game records `replays\<date>-<name>\replay.txt` with its orders and, every 30 ticks, its state hash (also with debug logs off). Play it back with the ini keys `PlayReplay=<folder name>`, `FastForwardSpeed=10` (up to 10 ticks per drawn frame) and `VerifyDeterminism=true` (the default). The log then ends with `REPLAY VERIFIED: 0 DESYNCS`, or stops at `REPLAY DESYNC AT TICK …` with the differing entity types, draw counters and stocks, and writes that tick's rows to `runs\desync-…`.
 
 - `-Save "<name>"` needs a copy of that save in `<game>\Mods\TABMultiplayer\pinned-saves`. For new-map tests use `-Save newmap` with `RestoreSaveOnStart=` in `-Extra`.
 - Test windows save into `Documents\My Games\They Are Billions\Saves.tests[.iN]` (`TestSaveFolder`), never into the Steam Cloud folder `Saves`.
+- Test windows run silently in the background (`TestBackground=true`, set by run-tests and ui-check; `Determinism/BackgroundTest.cs`): windowed 1280x720 (`TestWindowSize`, `0` = the player's resolution), shown without activation at the bottom of the z-order, never focused (so they never read the real mouse or keyboard and never clip the cursor), BASS output muted, and Configuration.txt never written. Drive them only through trigger files and in-process input (UiTest, HoverTest, ChatTest); the watchdog only posts WM_MOUSEMOVE to the window. Posted keys (`Space`) are dropped by a window without focus: use `PauseKey`. Never minimize a test window (a minimized window stops drawing, and lockstep then waits). `-Extra "TestBackground=false"` gives the old visible windows; play-two always runs them visible.
 - QueueTest needs a save with a building that trains (`-Save alphabeta12`, `AutoSessionSave=alphabeta12`); on a new map it reports FAIL.
 - Logs of every batch are kept in `<game>/Mods/TABMultiplayer/runs/_logs`; a window stuck in Loading gets a stack dump in `runs`.
 - Smart App Control can block a fresh mod DLL: the game then runs without the mod and our log stays empty. Deploy with `tools\deploy.ps1`.

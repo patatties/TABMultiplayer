@@ -214,6 +214,8 @@ namespace TABMultiplayer.Determinism
                         WanderCamera();
                         return;
                     }
+                    // ExitTest left the game for the main menu: let it finish its checks there before the window closes.
+                    if (UI.SaveButton.ExitTestBusy) { Timer.Restart(); return; }
                     if (Timer.Elapsed.TotalSeconds < 1) return;
                     // AutoSessionGamesStagger: > 0 the clients leave that many seconds after the host, < 0 the host leaves later.
                     int stagger = _gamesDone + 1 < _games ? _stagger : 0;

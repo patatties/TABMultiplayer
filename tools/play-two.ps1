@@ -43,6 +43,7 @@ $settings = [ordered]@{
     # plus inputs.csv with every order. compare-runs.ps1 runs on both recordings when the windows are closed.
     RecordTicks = "216000"; DumpEvery = "150"
     PauseWhenDone = "false"; SteamHost = ""
+    TestBackground = "false" # windows the user plays in: normal, visible, with sound
     TestSaveFolder = "true" # saves in Saves.tests[.iN], out of Steam Cloud
 }
 if ($Menu) { $settings.NetMode = "off"; $settings.AutoRun = ""; $settings.AutoRunPlay = "false" }
