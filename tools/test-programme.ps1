@@ -65,7 +65,9 @@ $steps = @(
     [pscustomobject]@{ Name = "energy-buildmenu"; Quick = $true; Parallel = 2; Save = "newmap"; Timeout = 720
         What = "co-op new map: EnergyAreaTest and BuildMenuTest in both windows, incl. the game's real per-frame cursor probes and refunds"
         Extra = "$net;$coopNew;RecordTicks=3300;TestMaxRunSeconds=600"
-        Actions = "25:1:EnergyAreaTest,45:2:EnergyAreaTest,70:1:BuildMenuTest,80:2:BuildMenuTest" }
+        # EnergyAreaTest only picks an energy building the settlement can pay (EnergyWoodTower: 200 gold); a new co-op map
+        # starts with 100 gold per settlement, so at 25 s window 1 found none. The proven schedule (2026-12-05): 40 s / 75 s.
+        Actions = "40:1:BuildMenuTest,40:2:BuildMenuTest,75:1:EnergyAreaTest,75:2:EnergyAreaTest" }
     [pscustomobject]@{ Name = "ui-tests"; Quick = $true; Parallel = 2; Save = "alphabeta12"; Timeout = 780
         What = "alphabeta12 session: QueueTest + UiTest both windows, ChatTest both, PingTest both ways, pause vote (request, agree, resume), EscTest (ticks go on), host SaveTest (into the multiplayer folder)"
         Extra = "$net;AutoSessionSave=alphabeta12;RecordTicks=4200;TestMaxRunSeconds=660"
@@ -420,6 +422,9 @@ function Get-Listing([string]$root, [switch]$Hash) {
     $map = @{}
     if (-not (Test-Path $root)) { return $map }
     foreach ($f in Get-ChildItem $root -Recurse -File -Force -ErrorAction SilentlyContinue) {
+        # Steam's own Auto-Cloud bookkeeping: Steam rewrites it whenever it launches the game (window 1 starts through
+        # Steam), so it changes in every step; it is not a save and the mod never writes it.
+        if ($f.Name -ieq "steam_autocloud.vdf") { continue }
         $rel = $f.FullName.Substring($root.Length).TrimStart('\')
         $v = "{0}|{1}" -f $f.Length, $f.LastWriteTimeUtc.Ticks
         if ($Hash) { try { $v += "|" + (Get-FileHash $f.FullName -Algorithm SHA256).Hash } catch { $v += "|unreadable" } }
