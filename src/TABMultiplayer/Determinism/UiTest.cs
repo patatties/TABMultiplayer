@@ -506,7 +506,11 @@ namespace TABMultiplayer.Determinism
                 level._MouseWorldPosition = DXWorldGrid.PointFromCell_Center(cell);
                 level._CurrentTarget.Clear();
                 level._CurrentTarget.set_CellArea(target);
+                // Both windows run this test at once: a teammate's pending ghost (its A) can cover this target (our B), and
+                // the click-time ghost check would drop the order before the tick sees it. The tick must judge these orders.
+                UI.PendingBuildGhosts.SkipOverlapCheck = true;
                 level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
+                UI.PendingBuildGhosts.SkipOverlapCheck = false;
                 level._CurrentCommand = null;
                 level.CancelSelectingTarget();
                 Log.Info("UiTest: energy area test: ordered " + b.Entity.GetType().Name + " at " + cell + " (cells " + target + ")");
