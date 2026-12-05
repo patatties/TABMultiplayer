@@ -111,6 +111,13 @@ namespace TABMultiplayer.Net
         private static bool _finalUploadSent;
         private static readonly ConcurrentQueue<(int Player, string Line)> GameBuffer = new ConcurrentQueue<(int, string)>();
         private static volatile bool _lockstepAttached;
+        /// <summary>
+        /// Taken around "attached? deliver : buffer" (network threads) and around attaching plus draining the buffer. Without
+        /// it a game message that read "not attached" just before the attach was queued after the drain and sat in the buffer
+        /// for good (a lost CLOSE stops the host at that boundary), or overtook older buffered ones.
+        /// </summary>
+        private static readonly object AttachGate = new object();
+        private static int _staleDropped;
         private static readonly Dictionary<string, string[]> IncomingSave = new Dictionary<string, string[]>();
 
         /// <summary>
@@ -213,20 +220,30 @@ namespace TABMultiplayer.Net
             Slots[0].Ready = true; // the host starts the game
             Current = Phase.Lobby;
             ChatLines.Clear();
-            new Thread(() => AcceptLoop(gen)) { IsBackground = true, Name = "TABMultiplayer session accept" }.Start();
+            TcpListener listener = _listener; // this lobby's own: an old accept thread must never take the next lobby's connections
+            new Thread(() => AcceptLoop(gen, listener)) { IsBackground = true, Name = "TABMultiplayer session accept" }.Start();
             Notify("Hosting on port " + port + (bindAll ? " (LAN/IP)" : " (this PC only)") + ", mod build " + BuildInfo.Id);
             return true;
         }
 
-        private static void AcceptLoop(int gen)
+        private static void AcceptLoop(int gen, TcpListener listener)
         {
             try
             {
                 while (gen == _generation)
                 {
-                    TcpClient client = _listener.AcceptTcpClient();
-                    client.NoDelay = true;
-                    AcceptIncoming((onMessage, onClosed) => new Lockstep.TcpLink(client, onMessage, onClosed), "TCP " + client.Client.RemoteEndPoint);
+                    TcpClient client = listener.AcceptTcpClient();
+                    try
+                    {
+                        client.NoDelay = true;
+                        AcceptIncoming((onMessage, onClosed) => new Lockstep.TcpLink(client, onMessage, onClosed), "TCP " + client.Client.RemoteEndPoint);
+                    }
+                    catch (Exception ex)
+                    {
+                        // One connection that broke right away (or a LAN probe) must not end the accepting of the lobby.
+                        Log.Error("Session: an incoming connection failed", ex);
+                        try { client.Close(); } catch { }
+                    }
                 }
             }
             catch (Exception ex)
@@ -571,16 +588,21 @@ namespace TABMultiplayer.Net
                     ZXGame.get_Current().SaveGame(name, null, withWaitWindow: false, readGameState: true);
                     List<int> players = _gamePlayers.ToList();
                     lock (StaleFrom) { StaleFrom.Clear(); foreach (int p in players.Where(n => n != 1)) StaleFrom.Add(p); }
-                    _lockstepAttached = false;
-                    Lockstep.Detach();
-                    while (GameBuffer.TryDequeue(out _)) { }
+                    lock (AttachGate)
+                    {
+                        _lockstepAttached = false;
+                        Lockstep.Detach();
+                        while (GameBuffer.TryDequeue(out _)) { }
+                    }
+                    _staleDropped = 0;
                     Mode = "save";
                     SaveName = name;
                     _afterLoadNote = "Reloaded from the host's game (" + reason + " at tick " + tick + ").";
-                    if (!SendSaveAndStart(players, _gameSettlements)) InGameNote("Resync failed: the save was not found.");
+                    if (!SendSaveAndStart(players, _gameSettlements)) { Resyncing = false; InGameNote("Resync failed: the save was not found."); }
                 }
                 catch (Exception ex)
                 {
+                    Resyncing = false; // else every later automatic reload of this game was skipped
                     Log.Error("Session: resync failed", ex);
                     InGameNote("Resync failed: " + ex.Message);
                 }
@@ -647,6 +669,7 @@ namespace TABMultiplayer.Net
                           + (auto ? "The game reloads from the host's game in a few seconds."
                               : IsHost ? "Type /resync in the chat to reload everyone from your game." : "The host can type /resync to reload everyone from the host's game.");
             if (auto && IsHost) AutoResync.Restart();
+            if (!auto && IsHost) Log.Info("Session: no automatic resync: already " + AutoResyncTimes.Count + " in the last 10 minutes (at most " + MaxAutoResyncs + ")");
             AddChat(text);
             Notify();
             try { ZXSystem_GameLevel.get_Current()?.ShowMessage(text, Color.OrangeRed, 20000); } catch { }
@@ -714,7 +737,11 @@ namespace TABMultiplayer.Net
         {
             if (!AutoResync.IsRunning || AutoResync.Elapsed.TotalSeconds < AutoResyncDelaySec) return;
             AutoResync.Reset();
-            if (!IsHost || Current != Phase.InGame || Resyncing) return;
+            if (!IsHost || Current != Phase.InGame || Resyncing)
+            {
+                Log.Info("Session: automatic resync skipped (host " + IsHost + ", phase " + Current + ", already reloading " + Resyncing + ")");
+                return;
+            }
             AutoResyncTimes.Add(DateTime.UtcNow);
             Log.Info("Session: automatic resync " + AutoResyncTimes.Count + " of at most " + MaxAutoResyncs + " per 10 minutes");
             Resync("automatic, after a desync");
@@ -878,8 +905,23 @@ namespace TABMultiplayer.Net
             IsHost = false;
             LocalPlayer = 0;
             foreach (Slot s in Slots) { s.Taken = false; s.Open = true; s.Ready = false; s.Name = ""; }
-            _lockstepAttached = false;
-            while (GameBuffer.TryDequeue(out _)) { }
+            lock (AttachGate)
+            {
+                _lockstepAttached = false;
+                while (GameBuffer.TryDequeue(out _)) { }
+            }
+            // Leftovers of this session's games must not reach the next session, which reuses the player numbers: a player
+            // still marked as "before a reload" had every game message of the next game dropped. The reload budget and its
+            // timers belong to one session too (a new lobby is a fresh start).
+            int stale;
+            lock (StaleFrom) { stale = StaleFrom.Count; StaleFrom.Clear(); }
+            if (stale > 0) Log.Info("Session: " + stale + " player(s) were still marked as before a reload; cleared");
+            _staleDropped = 0;
+            AutoResyncTimes.Clear();
+            AutoResync.Reset();
+            RejoinReload.Reset();
+            Resyncing = false;
+            _afterLoadNote = null;
             Replay.EndRecording();
             GameZip.Finish("left: " + reason);
             Replay.Stop();
@@ -1203,12 +1245,36 @@ namespace TABMultiplayer.Net
             {
                 // A game message: straight to Lockstep (its own thread rules), or keep it until our level has loaded.
                 // After a resync, a player's messages of the old game are dropped until it confirms (S.GAMEON).
-                if (StaleFrom.Count > 0) { int who = player(); lock (StaleFrom) if (StaleFrom.Contains(who)) return; }
-                if (_lockstepAttached) Lockstep.Deliver(player(), line);
-                else GameBuffer.Enqueue((player(), line));
+                if (StaleFrom.Count > 0)
+                {
+                    int who = player();
+                    lock (StaleFrom)
+                        if (StaleFrom.Contains(who))
+                        {
+                            if (_staleDropped++ < 5) Log.Info("Session: dropped a message of player " + who + " from before the reload: " + Head(line));
+                            return;
+                        }
+                }
+                lock (AttachGate)
+                {
+                    if (_lockstepAttached) Lockstep.Deliver(player(), line);
+                    else GameBuffer.Enqueue((player(), line));
+                }
                 return;
             }
             string[] p = line.Split('|');
+            if (p[0] == "S.GAMEON")
+            {
+                // On the link's own thread, not on the main thread: the game messages right behind it on this link belong to
+                // the reloaded game. Handled on the main thread, they were dropped as old ones while the host's main thread was
+                // still busy with its own load (the client's CLOSE of the first boundaries lost: the reloaded game stood still
+                // at tick 4-8 and the player was dropped later).
+                int who = player();
+                bool was;
+                lock (StaleFrom) was = StaleFrom.Remove(who);
+                if (IsHost && was) Log.Info("Session: player " + who + " is in the reloaded game (S.GAMEON " + (p.Length > 1 ? p[1] : "?") + ")");
+                return;
+            }
             if (p[0] == "S.SAVE") // big; handle the chunk here, not on the main thread
             {
                 Queue(gen, () => ReceiveSaveChunk(p[1], p[2], int.Parse(p[3], CultureInfo.InvariantCulture), int.Parse(p[4], CultureInfo.InvariantCulture), p[5]));
@@ -1355,9 +1421,7 @@ namespace TABMultiplayer.Net
                     Notify();
                     break;
                 }
-                case "S.GAMEON": // client -> host: S.GAMEON|gameId: after this, its game messages belong to the reloaded game
-                    if (IsHost && from > 1) lock (StaleFrom) StaleFrom.Remove(from);
-                    break;
+                // S.GAMEON (client -> host: after this, its game messages belong to the reloaded game) is handled in Received.
                 case "S.START": // S.START|gameId|save|players
                 {
                     var players = p[3].Split(',').Select(s => ParseInt(s, 0)).Where(n => n > 0).ToList();
@@ -1369,9 +1433,12 @@ namespace TABMultiplayer.Net
                         // what it still had, and tell the host where the old game's messages end.
                         Log.Info("Session: RESYNC: the host reloads the game from '" + p[2] + "' at our tick " + Determinism.DeterministicClock.Ticks);
                         Resyncing = true;
-                        _lockstepAttached = false;
-                        Lockstep.Detach();
-                        while (GameBuffer.TryDequeue(out _)) { }
+                        lock (AttachGate)
+                        {
+                            _lockstepAttached = false;
+                            Lockstep.Detach();
+                            while (GameBuffer.TryDequeue(out _)) { }
+                        }
                         _afterLoadNote = "Reloaded from the host's game (resync).";
                     }
                     if (!IsHost) Send(1, "S.GAMEON|" + p[1]); // the host takes our game messages from here on
@@ -1380,6 +1447,8 @@ namespace TABMultiplayer.Net
                 }
             }
         }
+
+        private static string Head(string line) => line.Length <= 40 ? line : line.Substring(0, 40) + "...";
 
         private static int ParseInt(string s, int fallback) =>
             int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
@@ -1457,8 +1526,17 @@ namespace TABMultiplayer.Net
                 Replay.BeginRecording(_gameStartArg, SaveName, _gamePlayers, _gameSettlements, saveFolder);
                 Determinism.ReplayFeed.Start();
             }
-            _lockstepAttached = true;
-            while (GameBuffer.TryDequeue(out var m)) Lockstep.Deliver(m.Player, m.Line);
+            int early = 0;
+            lock (AttachGate)
+            {
+                _lockstepAttached = true;
+                while (GameBuffer.TryDequeue(out var m)) { Lockstep.Deliver(m.Player, m.Line); early++; }
+            }
+            int stale;
+            lock (StaleFrom) stale = StaleFrom.Count;
+            Log.Info("Session: lockstep attached for game " + _gameId + " as " + (IsHost ? "host" : "client " + LocalPlayer) + ", links "
+                     + string.Join(", ", links.Select(kv => kv.Key + "=" + kv.Value)) + ", " + early + " early message(s)"
+                     + (stale > 0 ? ", still waiting for S.GAMEON of " + stale + " player(s)" : ""));
             LogShipper.Reset();
             Current = Phase.InGame;
             Notify();

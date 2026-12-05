@@ -30,6 +30,10 @@ namespace TABMultiplayer.Determinism
                 // their pool reset leaves (pending damage, path caches, behaviour data); a fresh process makes new ones.
                 // The pool is only a speed cache: empty it, so every PC loads into new objects (2026-12-04).
                 DXVision.DXEntityPool.Clear();
+                // A process-wide explosion counter: its parity picks the wood or the stone variant of a big building explosion
+                // (an effect entity of the simulation). Counted on from the previous game, a PC in its second game could pick
+                // another variant than a PC in its first.
+                ZX.VisualEffects.NExplosion = 0;
             }
             catch (Exception ex) { Log.Error("LoadLeftovers: reset failed", ex); }
         }

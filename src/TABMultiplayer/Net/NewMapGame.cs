@@ -124,6 +124,14 @@ namespace TABMultiplayer.Net
             {
                 // Seeded from here on: multiplayer mode, generators reset from the map seed, level-load scope.
                 ZXGame.set_PlayerMode(ZXGame.ZXPlayerModeType.Multiplayer);
+                // The generator runs before LoadLevel (and its prefix), so it met the previous game's leftovers: the units'
+                // parameters with that game's theme and mayor mods (generated zombies, the Command Center and the start army take
+                // their life from them), and the entity pool, which is on in a fresh process but off after any deterministic
+                // game, and may still hold the previous game's objects. A PC in its second game then could build another map
+                // than a PC in its first. Every PC starts the generation from the same state now.
+                DXPool.Enabled = false;
+                LoadLeftovers.Reset();
+                ZXDefaultParams.ResetAllToDefaultValues();
                 SimRandom.Reset(true, seed: s.Seed);
                 DXLevel level;
                 SimRandom.EnterLevelLoad();
