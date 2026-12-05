@@ -93,7 +93,6 @@ namespace TABMultiplayer
                 Determinism.SaveRestorer.UseTestFolder = config.TestSaveFolder; // fixed for the whole process
                 if (config.TestSaveFolder) Log.Info("TestSaveFolder: saves go to " + Determinism.SaveRestorer.InstanceSavesFolder);
                 CampaignGuard.Run(config); // save inventory, snapshot and recovery of lost single-player saves (2026-12-05), before any save is listed
-                CampaignRebuild.Configure(config);
                 Determinism.BehaviourModel.Prepare(); // the behaviour trees and their checksum, the same in every process (before any save is read)
                 // Desync fix (2026-12-04, the tick-6/9 idle-zombie angle desync of new co-op maps): DXMath.Atan2 fills its lookup table
                 // lazily and not thread-safely (it publishes the array first, then fills it). The first angles of a game are computed

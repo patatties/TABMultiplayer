@@ -1435,7 +1435,6 @@ namespace TABMultiplayer.Net
             Replay.Frame();
             WatchMainMenu();
             CampaignGuard.Frame();
-            CampaignRebuild.Frame();
             LogShipper.Frame();
             UI.PendingBuildGhosts.Frame();
             if (!_unpausePending && !_pendingLevel && Current == Phase.InGame && !Resyncing) { UI.LocalControlGroups.Frame(); Determinism.ReplayFeed.Frame(); }
