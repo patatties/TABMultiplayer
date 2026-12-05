@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-05
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| Claude | Change | **Co-op: the host's build cursor said "no energy" in his own powered area: fixed** (branch `host-energy`, built, waiting for the testing agent). The game evaluates the placement cursor every frame in `ZXSystem_GameLevel.OnStartFrame`, which runs inside `DXGame.SetCamera`, a simulation phase for our economy switch: `OCellAreaCursor.Show` -> `UpdateEntity` -> `ZXEntity.CanBeBuiltAtCell` (can pay, reachable) and `Structure.CanBePlacedAtSubCell` per cell (`SysMiniMapUpdater.HasCellEnergy` on the loaded energy grid, else "ReasonNoEnergy"); the click only sends an order when that cursor is valid. In that phase the simulation's settlement was loaded: the one of the last player entity the tick updated (`Settlements.UpdateEntityPatch` does not switch back), in practice settlement 2. So settlement 1 (the host) saw settlement 2's grid under his cursor; player 2 happened to see his own. The 2026-12-04 fix wrapped the HUD updates of OnStartFrame (UiMethodsPatch) but not the cursor, and the BuildMenuTest/EnergyAreaTest called `Show` inside their own UI phase, so they passed. Now `OCellAreaCursor.UpdateEntity` runs with the local player's own economy, energy grid and Command Center (Economy.CursorPatch, same helper as the HUD updates; never next to a running tick; everything switched back after the call). The tick's own check of the order (PerformBuild, `Settlements.Context`) is unchanged. Test: BuildMenuTest (G) and EnergyAreaTest (E own area valid, F other area refused) now also probe the game's own per-frame cursor: build mode as after a click on the build tile, camera on the cell, the game's mouse (its input state only) on the cell, then the result of the game's own OnStartFrame evaluation, plus which grid and Command Center it used. ini `TestOldCursorContext=true` brings the old behaviour back (to see the FAIL). | User, 2026-12-05 (host, build-20261204-2003, new map 512): "ik mocht er NIET in bouwen? Dan zei hij dat ik daar geen energy had"; player 2 built 5 tents. |
+
 ## 2026-12-04
 
 | Who | Kind | What | Why |
