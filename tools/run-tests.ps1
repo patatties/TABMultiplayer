@@ -17,8 +17,8 @@ param(
     [int]$StartTimeoutSec = 180,
     [int]$RunTimeoutSec = 420,
     # Comma-separated "<seconds>:<instance>:<action>", timed from the moment every instance's heartbeat
-    # says Running. Actions: Space (post a Space key press to that window; does not reach a Steam-started
-    # instance), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process), Close (close
+    # says Running. Actions: Space (post a Space key press to that window; the game drops keys of a window without
+    # focus, so it does nothing in a TestBackground window: use PauseKey), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process), Close (close
     # that window normally; the game saves on exit), SaveTest (host: Esc menu, Save), ExitTest (Exit (no save), then checks the save folder), ChatTest, PingTest, Shot, Freeze, UiTest, QueueTest, CanarySave-<name> (single-player: save as <name>).
     # Instance k is the k-th game process started in the batch.
     [string]$Actions = "",
@@ -39,7 +39,7 @@ $exe = Join-Path $GameDir "TheyAreBillions.exe"
 function Get-GameProcesses { @(Get-Process TheyAreBillions -ErrorAction SilentlyContinue) }
 
 # Watchdog nudge: the game renders only on WM_PAINT and a run can stall without input. Post a synthetic
-# mouse move to the game window (does not move the real cursor).
+# mouse move to the game window (does not move the real cursor, does not activate the window).
 Add-Type -Namespace TabMp -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 '@
@@ -359,6 +359,9 @@ $testSettings = [ordered]@{
     ModeSequence = ((1..$Runs | ForEach-Object { "MP" }) -join ","); RestoreSaveOnStart = $Save; AutoRun = $Save
     ReplayInputs = $Replay; NetMode = "auto"; NetPlayers = [string]$Parallel; AutoSession = "off"; AutoUpdate = "false"
     TestSaveFolder = "true" # saves in Saves.tests[.iN]: Steam Cloud syncs Saves, and test saves there caused cloud conflicts
+    # Silent background windows (Determinism/BackgroundTest.cs): windowed 1280x720, never activated or raised, no cursor clip,
+    # no sound, Configuration.txt untouched. -Extra "TestBackground=false" for a visible run.
+    TestBackground = "true"
 }
 foreach ($pair in ($Extra -split ";" | Where-Object { $_.Trim() })) { $k, $v = $pair -split "=", 2; $testSettings[$k.Trim()] = $v.Trim() }
 $iniLines = [Collections.Generic.List[string]](Get-Content $iniBackup)
