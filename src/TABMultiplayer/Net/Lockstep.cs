@@ -270,8 +270,11 @@ namespace TABMultiplayer.Net
             Active = false;
             try { _pingTimer?.Dispose(); } catch { }
             _pingTimer = null;
+            // Take the peers out as well: the next game's Reset calls Stop again, and closing the old game's links a second
+            // time then hit the NEW game's Steam links (SteamNet keys its links by Steam ID). Game zips 2026-12-05 19:55-20:04:
+            // every Steam game after the first in a process stood still at tick 4-8, nothing received, the player dropped after 30 s.
             List<Peer> peers;
-            lock (Sync) peers = Peers.Values.ToList();
+            lock (Sync) { peers = Peers.Values.ToList(); Peers.Clear(); }
             foreach (Peer p in peers)
             {
                 try { p.Link?.Close(); } catch { }
