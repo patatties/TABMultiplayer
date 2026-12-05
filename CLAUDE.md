@@ -35,6 +35,7 @@ These are the user's programming rules for all his projects (also in his general
   - Include the user's answers to your questions and the defaults you pick for them.
   - Small fixes stay in git history only.
 - **Commit and push** after each piece of work. Releasing goes through `tools/release.ps1`. Friends get the mod via auto-update from this repo's GitHub releases, so a release reaches real players: only release tested builds.
+- **Test scope (user, 2026-12-05).** Before every release: `tools/test-programme.ps1 -Quick` (~30 min). The full programme only after big changes to the simulation or the network. Give the testing agent one candidate at a time; do not keep adding branches to a running test.
 - **Validate changes yourself.** Don't rely on the user's eyes.
   - After any change to rendering, the clock or simulation, run `tools/run-tests.ps1` with two instances, with the camera-follow switches `TestKeepLocalSelection` and `TestCameraFollowSelection` in the ini. Then check the sync result and the `RenderSmoothness` log lines: above 30% means jitter, normal is 0.7–16%.
   - For visual things (menus, messages, glitches), take a screenshot of the game window with PowerShell `CopyFromScreen` into your scratchpad and look at it.
