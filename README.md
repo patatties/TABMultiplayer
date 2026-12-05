@@ -17,7 +17,8 @@ through your wall breaks through it for everyone at exactly the same moment.
   scouts with rangers. Every order from every player counts.
 - **Co-op**: everyone gets their own Command Center, resources, research and army on a bigger map, side by side.
   The swarms come for all of you; help a neighbour or watch them fall. Friends with the same settlement number share
-  one, and vote on the mayors together.
+  one, and vote on the mayors together. Each settlement has its own energy area: nobody can build inside another
+  player's area or let their own area overlap it. A building that is refused gives its resources back.
 - **Versus**: like co-op, but you start in the corners and may attack each other too. Last colony standing wins.
 
 **Start any game you like**
@@ -25,6 +26,10 @@ through your wall breaks through it for everyone at exactly the same moment.
 - One of your **own saves**, or continue an earlier **multiplayer game**: everyone who joins under the same name gets
   their own settlement back.
 - **Resources x1 / x1.5 / x2 / x3** for a faster, more relaxed or more chaotic game.
+- **Expert veterancy** (optional): five ranks instead of one, each harder to earn and with bigger bonuses, also for
+  big units like the Titan. The top ranks give units special abilities.
+- **Find open games**: *Multiplayer > Find game* lists the games of your Steam friends, your network and, if the host
+  made the lobby public, players all over the world.
 
 **Made for playing together**
 - **Chat** (Enter). In versus, start a line with `/t` to talk to your own team only.
@@ -43,9 +48,24 @@ through your wall breaks through it for everyone at exactly the same moment.
 - **Updates itself** every time you start the game. Everybody plays the same version without thinking about it.
 - **Runs smoothly on big maps.** Zombies far from every
   colony think a little less often until they come closer. On a giant nightmare map with ~50,000 zombies a modern laptop keeps the full **30 game steps per second**.
-- **Out of sync?** In the rare case the PCs disagree, the host puts everyone back on the same game automatically
-  within seconds, and you play on.
+- **Out of sync?** In the rare case the PCs disagree, the host corrects the difference while the game runs. If that
+  is not enough, the host reloads everyone onto the same game automatically within seconds, and you play on.
+- **Play again and again.** Leave a game and host or join the next one, without restarting They Are Billions.
+- **Your own saves stay safe.** A multiplayer game never deletes your single-player saves or campaigns, and
+  multiplayer saves are kept in their own folder. See *Lost a save or campaign progress?* below.
 - **Replays**: every game is recorded, so you can watch it again with the whole map visible.
+
+## What's new
+
+- **Co-op: your own energy area.** Players can no longer build in each other's powered area or overlap it. A refused
+  building gives its resources back.
+- **Fixed:** in co-op the host could get "no energy" when building in his own powered area.
+- **Desyncs are corrected while you play**, mostly without a reload.
+- **Fixed:** a second Steam game without restarting They Are Billions could stand still at the start. Games one after
+  another (Steam and LAN) now work.
+- **Fixed:** after leaving a friend's game, your own saves could be missing from the main menu until you restarted.
+- **Save guard:** saves and campaigns that an older version of the mod left in another folder are put back once,
+  your save folder is backed up, and campaigns are copied to where Steam Cloud backs them up.
 
 ## Installing (5 minutes)
 
@@ -120,11 +140,12 @@ After every game the mod writes one zip file into `Mods\TABMultiplayer\game-zips
 all logs of that game (on the host also the logs of the other players). Send us that one file with a short
 description of what happened, or [open an issue](https://github.com/patatties/TABMultiplayer/issues).
 
-**Lost a save or campaign progress?** At every start the mod keeps a copy of your save folder
-(`Documents\My Games\They Are Billions\Saves`) in `Documents\My Games\They Are Billions\TABMultiplayer\save-backups`
-(the last 10 versions; campaign files it was about to touch also in `...\TABMultiplayer\campaign-backups`). Saves it
-found in another folder are put back into `Saves` automatically; a newer copy of a save you still have goes to
-`Saves\TABMultiplayer-recovered`. Save files can't be renamed (the game ties them to their name): copy one back under
+**Lost a save or campaign progress?** Older versions of the mod could make the game save into another folder for a
+while, so a save seemed gone. The mod now looks there once and puts such saves and campaigns back into your save
+folder (`Documents\My Games\They Are Billions\Saves`) by itself. It never overwrites a file: a newer copy of a save you
+still have goes to `Saves\TABMultiplayer-recovered`, and a save you deleted yourself stays deleted. At every start
+the mod also keeps a copy of your save folder in `Documents\My Games\They Are Billions\TABMultiplayer\save-backups`
+(the last 10 versions; campaign files it was about to touch also in `...\TABMultiplayer\campaign-backups`). Save files can't be renamed (the game ties them to their name): copy one back under
 its own name while the game is closed.
 TAB Multiplayer also keeps a copy of your campaign in Saved Games so Steam Cloud backs it up (the game itself never
 uploads campaigns).
