@@ -19,7 +19,7 @@ param(
     # Comma-separated "<seconds>:<instance>:<action>", timed from the moment every instance's heartbeat
     # says Running. Actions: Space (post a Space key press to that window; does not reach a Steam-started
     # instance), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process), Close (close
-    # that window normally; the game saves on exit), SaveTest (host: Esc menu, Save), ChatTest, PingTest, Shot, Freeze, UiTest, QueueTest.
+    # that window normally; the game saves on exit), SaveTest (host: Esc menu, Save), ExitTest (Exit (no save), then checks the save folder), ChatTest, PingTest, Shot, Freeze, UiTest, QueueTest.
     # Instance k is the k-th game process started in the batch.
     [string]$Actions = "",
     [string]$Save = "alphabeta12",
@@ -147,6 +147,10 @@ public struct RECT { public int L, T, R, B; }
             "EscTest" { # file trigger read by the mod (UI/SaveButton.cs): the Esc menu stays open for 10 s; ticks must go on
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "esctest$suffix.trigger") ""
+            }
+            "ExitTest" { # file trigger read by the mod (UI/SaveButton.cs): this window leaves with Exit (no save); checks the save folder
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "exittest$suffix.trigger") ""
             }
             "SaveTest" { # file trigger read by the mod (UI/SaveButton.cs): host opens the Esc menu and presses Save
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }

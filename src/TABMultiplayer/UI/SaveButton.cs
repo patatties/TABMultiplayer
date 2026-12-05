@@ -72,16 +72,19 @@ namespace TABMultiplayer.UI
                     ZXMessageBox.AskYesNo("Exit without saving?", Lockstep.IsHost
                             ? "The game is not saved. The other players go back to the lobby."
                             : "The game is not saved by you. The host and the others play on without your colony's orders.",
-                        () =>
-                        {
-                            Log.Info("SaveButton: exit without saving at tick " + Determinism.DeterministicClock.Ticks);
-                            try { DXModalScreen.RemoveModal(menu); } catch { }
-                            ZXGame.get_Current().ShowStartScreen(null, showLoadScreen: true);
-                        }, () => { });
+                        () => ExitWithoutSaving(menu), () => { });
                 }
                 catch (Exception ex) { Log.Error("SaveButton: exit failed", ex); }
             };
             layout.AddRow(exit);
+        }
+
+        /// <summary>The "yes" of Exit (no save): back to the main menu the way the game's own Save and Exit leaves.</summary>
+        private static void ExitWithoutSaving(DXObject menu)
+        {
+            Log.Info("SaveButton: exit without saving at tick " + Determinism.DeterministicClock.Ticks);
+            try { DXModalScreen.RemoveModal(menu); } catch { }
+            ZXGame.get_Current().ShowStartScreen(null, showLoadScreen: true);
         }
 
         private static void SaveNow(DXObject menu)
@@ -148,6 +151,82 @@ namespace TABMultiplayer.UI
         private static int _escStep;
         private static long _escTick;
 
+        // ExitTest (run-tests.ps1 -Actions "..:2:ExitTest"): this window leaves the running session game with Exit (no save).
+        // The main menu must list the player's own saves at once (not a session folder), the save folder must be the plain
+        // one before and after the session ends, and no save of the player's own may go (2026-12-05: saves "gone" after a
+        // client left a friend's game).
+        private static int _exitStep;
+        private static string _exitPlain;
+        private static string[] _exitBefore;
+        private static readonly System.Diagnostics.Stopwatch ExitClock = new System.Diagnostics.Stopwatch();
+
+        private static string[] SaveFiles(string folder) =>
+            Directory.Exists(folder) ? Directory.GetFiles(folder, "*.zxsav").Select(Path.GetFileName).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray() : new string[0];
+
+        private static bool Same(string a, string b)
+        {
+            try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
+        }
+
+        /// <summary>True while the test is busy this poll.</summary>
+        private static bool ExitTestFrame()
+        {
+            ZXGame zx = ZXGame.get_Current();
+            if (_exitStep == 0)
+            {
+                string trigger = Path.Combine(ModEntry.DataPath, "exittest" + Instance.FileSuffix + ".trigger");
+                if (!File.Exists(trigger) || !Determinism.DeterminismTest.LevelReady) return false;
+                File.Delete(trigger);
+                _exitPlain = SharedGameFiles.SaveFolderPatch.PlainFolder();
+                _exitBefore = SaveFiles(_exitPlain);
+                Log.Info("ExitTest: " + (Lockstep.IsHost ? "host" : "client") + " leaves with Exit (no save) at tick " + Determinism.DeterministicClock.Ticks
+                         + "; save folder in the game " + ZXGame.get_SaveGameFolder() + ", own folder " + _exitPlain + " with " + _exitBefore.Length + " save file(s)");
+                ZXSystem_GameLevel.get_Current()?.ShowGameMenu();
+                _exitStep = 1;
+                ExitClock.Restart();
+                return true;
+            }
+            if (_exitStep == 1)
+            {
+                _exitStep = 2;
+                ExitWithoutSaving(DXModalScreen.CurrentModalObject);
+                return true;
+            }
+            bool menu = zx?.CurrentGameSystem is ZXSystem_StartScreen && !zx.ChangingScene && !zx.IsLoading;
+            if (ExitClock.Elapsed.TotalSeconds > 60)
+            {
+                Log.Info("ExitTest: FAIL, step " + _exitStep + " not done after 60 s (menu " + menu + ", session " + Session.Current + ")");
+                _exitStep = 0;
+                return false;
+            }
+            if (!menu) return true;
+            string folder = ZXGame.get_SaveGameFolder();
+            var listed = ZXSystem_StartScreen._SaveInfos ?? new System.Collections.Generic.List<ZXGameStateInfo>();
+            string[] missing = listed.Where(i => i?.FileName != null && !File.Exists(Path.Combine(_exitPlain, i.FileName))).Select(i => i.FileName).ToArray();
+            string[] now = SaveFiles(_exitPlain);
+            string[] gone = _exitBefore.Except(now, StringComparer.OrdinalIgnoreCase).ToArray();
+            if (_exitStep == 2)
+            {
+                // On the main menu, the session is usually still open here (a client uploads its log first).
+                bool ok = Same(Session.MenuListedFolder ?? "", _exitPlain) && Same(folder, _exitPlain) && missing.Length == 0 && gone.Length == 0;
+                Log.Info("ExitTest: on the main menu (session " + Session.Current + "): " + (ok ? "PASS" : "FAIL") + ", the menu listed "
+                         + listed.Count + " save(s) from " + Session.MenuListedFolder + ", save folder now " + folder
+                         + (missing.Length > 0 ? ", listed but not in the own folder: " + string.Join(", ", missing) : "")
+                         + (gone.Length > 0 ? ", GONE: " + string.Join(", ", gone) : ""));
+                _exitStep = 3;
+                return true;
+            }
+            if (Session.Current != Session.Phase.Idle) return true;
+            int fresh = zx.GetSaveGameInfos().Count;
+            bool done = Same(folder, _exitPlain) && missing.Length == 0 && gone.Length == 0 && listed.Count == fresh;
+            Log.Info("ExitTest: " + (done ? "PASS" : "FAIL") + " after the session ended: save folder " + folder + " (own " + _exitPlain + "), the menu lists "
+                     + listed.Count + " save(s), the folder has " + fresh + " readable save(s), " + now.Length + " save file(s) (before " + _exitBefore.Length + ")"
+                     + (gone.Length > 0 ? ", GONE: " + string.Join(", ", gone) : ""));
+            _exitStep = 0;
+            return false;
+        }
+
         [HarmonyPatch(typeof(DXGame), "SetCamera")]
         private static class FramePatch
         {
@@ -179,6 +258,7 @@ namespace TABMultiplayer.UI
                         if (open != null) DXModalScreen.RemoveModal(open);
                         return;
                     }
+                    if (ExitTestFrame()) return;
                     string esc = Path.Combine(ModEntry.DataPath, "esctest" + Instance.FileSuffix + ".trigger");
                     if (File.Exists(esc) && Determinism.DeterminismTest.LevelReady)
                     {
@@ -199,6 +279,7 @@ namespace TABMultiplayer.UI
                 catch (Exception ex)
                 {
                     _testStep = 0;
+                    _exitStep = 0;
                     Log.Error("SaveTest failed", ex);
                 }
             }

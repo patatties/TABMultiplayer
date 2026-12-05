@@ -113,8 +113,18 @@ namespace TABMultiplayer.Net
         private static volatile bool _lockstepAttached;
         private static readonly Dictionary<string, string[]> IncomingSave = new Dictionary<string, string[]>();
 
+        /// <summary>
+        /// The player left the session game for the main menu (Exit (no save), Save and Exit, a failed load), while the
+        /// session itself ends a few seconds later (a client first uploads its log). From that moment the save folder is the
+        /// plain Saves again: the main menu reads its Continue list and the campaign name check once, while it loads, into a
+        /// static list (ZXSystem_StartScreen._SaveInfos) that nothing refreshes until the next main menu. A redirect still on
+        /// at that moment hid every save and campaign until the game was restarted (2026-12-05, a client leaving a friend's
+        /// game). Cleared when a session game starts and when the session ends.
+        /// </summary>
+        public static bool LeftGame { get; private set; }
+
         /// <summary>The client keeps the host's save in its own folder, so it never overwrites a save of its own.</summary>
-        public static bool UseSessionSaveFolder => (!IsHost || Replay.Playing) && Current >= Phase.Starting;
+        public static bool UseSessionSaveFolder => (!IsHost || Replay.Playing) && Current >= Phase.Starting && !LeftGame;
 
         public const string MultiplayerSaveFolderName = "Multiplayer";
 
@@ -123,7 +133,7 @@ namespace TABMultiplayer.Net
         /// the lobby sits on the main menu, where the campaign and single-player saves must always see the plain Saves folder.
         /// The lobby reads and writes Saves\Multiplayer through MultiplayerFolder() instead.
         /// </summary>
-        public static bool UseMultiplayerSaveFolder => IsHost && !Replay.Playing && Current >= Phase.Starting;
+        public static bool UseMultiplayerSaveFolder => IsHost && !Replay.Playing && Current >= Phase.Starting && !LeftGame;
 
         /// <summary>The host's multiplayer save folder (Saves\Multiplayer), whatever the session phase.</summary>
         public static string MultiplayerFolder()
@@ -445,6 +455,7 @@ namespace TABMultiplayer.Net
         {
             string why = CannotStartReason();
             if (why != null) { Notify(why); return false; }
+            LeftGame = false;
             Current = Phase.Starting;
             List<int> players = Slots.Where(s => s.Taken).Select(s => s.Player).ToList();
             string settlements = SettlementSpec(players);
@@ -863,6 +874,7 @@ namespace TABMultiplayer.Net
             SteamNet.LeaveLobby();
             bool wasActive = Current != Phase.Idle;
             Current = Phase.Idle;
+            LeftGame = false;
             IsHost = false;
             LocalPlayer = 0;
             foreach (Slot s in Slots) { s.Taken = false; s.Open = true; s.Ready = false; s.Name = ""; }
@@ -872,6 +884,77 @@ namespace TABMultiplayer.Net
             GameZip.Finish("left: " + reason);
             Replay.Stop();
             if (wasActive) Notify("Left the lobby (" + reason + ")");
+            RefreshMenuSaves();
+        }
+
+        /// <summary>The save folder the main menu listed when it last loaded (MenuPatch), for RefreshMenuSaves and the tests.</summary>
+        internal static string MenuListedFolder { get; private set; }
+
+        /// <summary>Main thread: the player is back on the main menu (or on the way there) while a session game is open.</summary>
+        internal static void MarkLeftGame(string how)
+        {
+            if (LeftGame || Current < Phase.Starting) return;
+            LeftGame = true;
+            Log.Info("Session: left the game (" + how + "); the save folder is the player's own again: " + ZXGame.get_SaveGameFolder());
+        }
+
+        /// <summary>
+        /// Safety net once the session ended: if the main menu on screen listed its saves from another folder than the one in
+        /// use now, list them again (vanilla only reads them when the main menu loads).
+        /// </summary>
+        private static void RefreshMenuSaves()
+        {
+            try
+            {
+                ZXGame zx = ZXGame.get_Current();
+                if (!(zx?.CurrentGameSystem is ZXSystem_StartScreen screen) || MenuListedFolder == null) return;
+                string folder = ZXGame.get_SaveGameFolder();
+                if (string.Equals(folder, MenuListedFolder, StringComparison.OrdinalIgnoreCase)) return;
+                Log.Info("Session: the main menu listed the saves in " + MenuListedFolder + "; listing them again from " + folder);
+                MenuListedFolder = folder;
+                ZXSystem_StartScreen._SaveInfos = zx.GetSaveGameInfos();
+                screen.Update();
+            }
+            catch (Exception ex) { Log.Error("Session: could not list the main menu's saves again", ex); }
+        }
+
+        /// <summary>The ways back to the main menu (Exit (no save), Save and Exit, a failed load) go through ShowStartScreen.</summary>
+        [HarmonyPatch(typeof(ZXGame), nameof(ZXGame.ShowStartScreen))]
+        private static class ShowStartScreenPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix()
+            {
+                try { MarkLeftGame("back to the main menu"); }
+                catch (Exception ex) { Log.Error("Session: ShowStartScreen check failed", ex); }
+            }
+        }
+
+        /// <summary>
+        /// The main menu reads the save list while it loads: never from a session folder. Also covers a way to the main menu
+        /// that does not go through ShowStartScreen.
+        /// </summary>
+        [HarmonyPatch(typeof(ZXSystem_StartScreen), nameof(ZXSystem_StartScreen.OnLoad))]
+        private static class MenuPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix()
+            {
+                try { MarkLeftGame("the main menu loads"); }
+                catch (Exception ex) { Log.Error("Session: main menu check failed", ex); }
+            }
+
+            [HarmonyPostfix]
+            private static void Postfix()
+            {
+                try
+                {
+                    MenuListedFolder = ZXGame.get_SaveGameFolder();
+                    Log.Info("Session: the main menu lists " + (ZXSystem_StartScreen._SaveInfos?.Count ?? -1) + " save(s) from " + MenuListedFolder
+                             + (Current != Phase.Idle ? " (session " + Current + ", left the game " + LeftGame + ")" : ""));
+                }
+                catch (Exception ex) { Log.Error("Session: main menu log failed", ex); }
+            }
         }
 
         private static void Send(int player, string message)
@@ -1332,6 +1415,7 @@ namespace TABMultiplayer.Net
             NewMapGame.Settings map = save.StartsWith("NEW:") ? NewMapGame.Settings.Parse(save.Substring(4)) : null;
             SaveName = map != null ? map.Name : save;
             GameZip.Begin(gameId, _gameStart, SaveName);
+            LeftGame = false;
             Current = Phase.Starting;
             _pendingLevel = true;
             _unpausePending = true;
