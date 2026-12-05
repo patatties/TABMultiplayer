@@ -689,25 +689,81 @@ namespace TABMultiplayer.Settlements
                     .Select(n => (MethodBase)AccessTools.Method(typeof(ZXSystem_GameLevel), n)).Where(m => m != null);
 
             [HarmonyPrefix]
+            private static void Prefix(out (int economy, CcSwap cc) __state) => __state = EnterUiCall();
+
+            [HarmonyFinalizer]
+            private static void Finalizer((int economy, CcSwap cc) __state) => LeaveUiCall(__state);
+        }
+
+        /// <summary>
+        /// One UI call inside a simulation phase: the local player's settlement (economy, energy grid, Command Center) for
+        /// that call only, the simulation's back right after. Main thread, between two ticks: never next to a running tick.
+        /// </summary>
+        private static (int economy, CcSwap cc) EnterUiCall()
+        {
+            if (!Ready || _ui) return default;
+            if (Determinism.DeterministicClock.LogicOverlapping || Determinism.DeterministicClock.PendingFrame) return default;
+            int own = Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            if (own == 0) return default;
+            int loaded;
+            lock (Gate) loaded = _loaded;
+            Ensure(own);
+            return (loaded, UseOwnCommandCenter(own));
+        }
+
+        private static void LeaveUiCall((int economy, CcSwap cc) state)
+        {
+            BackToSimCommandCenter(state.cc);
+            if (state.economy > 0) Ensure(state.economy);
+        }
+
+        /// <summary>
+        /// The building placement cursor (user, 2026-12-05: the host could not build in his own powered area, "no energy
+        /// there"; player 2 could). The game re-checks the cursor every frame in ZXSystem_GameLevel.OnStartFrame, which
+        /// runs inside SetCamera, a simulation phase: OCellAreaCursor.Show -> UpdateEntity -> ZXEntity.CanBeBuiltAtCell
+        /// (can we pay? reachable from the Command Center?) and Structure.CanBePlacedAtSubCell per cell (the energy map:
+        /// SysMiniMapUpdater.HasCellEnergy, "ReasonNoEnergy"). The click sends the order only when that cursor is valid.
+        /// There the simulation's settlement was loaded: the one of the last player entity the tick updated
+        /// (Settlements.UpdateEntityPatch does not switch back), in practice settlement 2. So settlement 1's cursor read
+        /// settlement 2's grid and refused its own powered cells. Now the cursor is evaluated with the local player's own
+        /// economy, energy grid and Command Center, like the HUD updates above. The order is checked again in the tick, for
+        /// the ordering player's settlement (Settlements.Context).
+        /// </summary>
+        [HarmonyPatch(typeof(ZX.GUI.OCellAreaCursor), nameof(ZX.GUI.OCellAreaCursor.UpdateEntity))]
+        private static class CursorPatch
+        {
+            [HarmonyPrefix]
             private static void Prefix(out (int economy, CcSwap cc) __state)
             {
-                __state = default;
-                if (!Ready || _ui) return;
-                int own = Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
-                if (own == 0) return;
-                int loaded;
-                lock (Gate) loaded = _loaded;
-                Ensure(own);
-                __state = (loaded, UseOwnCommandCenter(own));
+                __state = CursorWithOwnSettlement ? EnterUiCall() : default;
+                if (!Ready) return;
+                CursorChecks++;
+                CursorGrid = EnergyGrids.Current;
+                try { CursorCcOwner = Settlements.OwnerOf(ZXSystem_GameLevel.get_Current()?._CurrentCommandCenter); }
+                catch { CursorCcOwner = -1; }
             }
 
             [HarmonyFinalizer]
-            private static void Finalizer((int economy, CcSwap cc) __state)
+            private static void Finalizer(ZX.GUI.OCellAreaCursor __instance, (int economy, CcSwap cc) __state)
             {
-                BackToSimCommandCenter(__state.cc);
-                if (__state.economy > 0) Ensure(__state.economy);
+                LeaveUiCall(__state);
+                if (!Ready) return;
+                CursorValid = __instance._IsValid;
+                CursorMessage = ZXEntity.MessageForCannotBuildInCurrentCell;
             }
         }
+
+        /// <summary>
+        /// Test diagnostics (UiTest): cursor evaluations; the energy grid and Command Center owner during the last one, and
+        /// its result (valid, the game's message).
+        /// </summary>
+        internal static long CursorChecks;
+        internal static int CursorGrid, CursorCcOwner;
+        internal static bool CursorValid;
+        internal static string CursorMessage;
+
+        /// <summary>ini TestOldCursorContext=true turns the cursor's own settlement off (to see the old behaviour in a test).</summary>
+        public static bool CursorWithOwnSettlement = true;
 
         /// <summary>
         /// Frame start: first the simulation part (owners, the boundary's orders: DeterministicClock's prefix), then the

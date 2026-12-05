@@ -241,6 +241,8 @@ namespace TABMultiplayer
         /// <summary>Test only: at this tick a unit of the last settlement takes the first gold item on the map.</summary>
         public int TestPickupAtTick { get; private set; }
         public bool TestOldInputContext { get; private set; }
+        /// <summary>Test only: the placement cursor is evaluated with the simulation's settlement again (the 2026-12-05 host bug).</summary>
+        public bool TestOldCursorContext { get; private set; }
 
         /// <summary>Replay to play from the main menu: a folder name under Mods\TABMultiplayer\replays (or a full path). Empty = none.</summary>
         public string PlayReplay { get; private set; } = "";
@@ -644,6 +646,7 @@ RestoreSaveOnStart =
                 config.TestWaveLast = GetBool(values, "TestWaveLast", false);
                 config.TestPickupAtTick = GetInt(values, "TestPickupAtTick", 0);
                 config.TestOldInputContext = GetBool(values, "TestOldInputContext", false);
+                config.TestOldCursorContext = GetBool(values, "TestOldCursorContext", false);
                 if (values.TryGetValue("PlayReplay", out var playReplay)) config.PlayReplay = playReplay.Trim();
                 config.FastForwardSpeed = Math.Max(1, Math.Min(50, GetInt(values, "FastForwardSpeed", 1)));
                 config.VerifyDeterminism = GetBool(values, "VerifyDeterminism", true);
