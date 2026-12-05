@@ -35,7 +35,7 @@ These are the user's programming rules for all his projects (also in his general
   - Include the user's answers to your questions and the defaults you pick for them.
   - Small fixes stay in git history only.
 - **Commit and push** after each piece of work. Releasing goes through `tools/release.ps1`. Friends get the mod via auto-update from this repo's GitHub releases, so a release reaches real players: only release tested builds.
-- **Test scope (user, 2026-12-05).** Before every release: `tools/test-programme.ps1 -Quick` (~30 min). The full programme only after big changes to the simulation or the network. Give the testing agent one candidate at a time; do not keep adding branches to a running test.
+- **Test scope (user, 2026-12-05).** Before every release: `tools/test-programme.ps1` (3 batches, ~8 min; user 2026-12-05: "Versimpel!"). `-Full` only after big changes to the simulation or the network. Give the testing agent one candidate at a time; do not keep adding branches to a running test.
 - **Validate changes yourself.** Don't rely on the user's eyes.
   - After any change to rendering, the clock or simulation, run `tools/run-tests.ps1` with two instances, with the camera-follow switches `TestKeepLocalSelection` and `TestCameraFollowSelection` in the ini. Then check the sync result and the `RenderSmoothness` log lines: above 30% means jitter, normal is 0.7–16%.
   - For visual things (menus, messages, glitches), take a screenshot of the game window itself and look at it: run-tests `-Actions "..:N:Shot"` (into `runs\shot-N-<s>.png`) or ui-check `shot <name>`. Both use `PrintWindow` with `PW_RENDERFULLCONTENT`, which works while the window is covered. Never `CopyFromScreen` of the desktop: that needs the window on top, and it captures the user's screen.
@@ -64,7 +64,7 @@ Every PC must compute exactly the same simulation. Code that runs in the simulat
 dotnet build src/TABMultiplayer -c Release -p:DeployToGame=true   # build + deploy without the check
 .\tools\run-tests.ps1 -Runs 1 -Parallel 2 -Extra "AutoSession=auto;AutoSessionPlayers=2;AutoSessionSave=newmap:1,0,2;NetMode=off;ReplayInputs=;RecordTicks=900"
 .\tools\run-tests.ps1 ... -Actions "40:1:QueueTest"               # also UiTest, BuildMenuTest, EnergyAreaTest, SaveTest, ChatTest, PingTest, Close, Shot, Freeze, Kill, PauseKey
-.\tools\test-programme.ps1 -Quick                                 # release gate: every feature over LAN (2 windows) + canary saves; full: no -Quick; -Only <steps>; -List
+.\tools\test-programme.ps1                                        # release gate (~8 min): co-op fuzz, replay check, features, over LAN (2 windows) + canary saves; -Full; -Only <steps>; -List
 .\tools\release.ps1
 .\tools\workshop.ps1 [-DryRun] [-Visibility private|friends|public]  # the latest release to the Steam Workshop (ask the user first)
 ```

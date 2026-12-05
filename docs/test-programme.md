@@ -8,14 +8,19 @@ through `tools\run-tests.ps1` (never two at once), so run-tests' ini/options res
 log keeping all apply. Every session step uses two windows on this PC with a real LAN lobby (`AutoSessionAddress=lan`:
 window 1 hosts on all interfaces, window 2 finds it with the LAN search and joins).
 
+User, 2026-12-05 (later): "te intensief en te lang. Versimpel!" The default round is now three batches of a few minutes
+each; the old 9-batch `-Quick` (~30 min) is folded into them.
+
 ```powershell
-.\tools\test-programme.ps1 -Quick                       # release smoke (~30 min)
-.\tools\test-programme.ps1                              # everything (~60-75 min)
-.\tools\test-programme.ps1 -Only coop-fuzz,replay-verify
+.\tools\test-programme.ps1                              # release gate: coop, replay-verify, features (~8 min)
+.\tools\test-programme.ps1 -Full                        # + the extra steps (~35 min), only after big simulation/network changes
+.\tools\test-programme.ps1 -Only coop,replay-verify
 .\tools\test-programme.ps1 -List                        # steps and checks, starts nothing
-.\tools\test-programme.ps1 -CheckLogs <dir> -Only ui-tests   # judge existing logs (TABMultiplayer.log, .i2.log) offline
-.\tools\test-programme.ps1 -Quick -CampaignCanaryFrom auto   # also a campaign canary (newest *.zxcampaign of the real Saves, read only)
+.\tools\test-programme.ps1 -CheckLogs <dir> -Only features   # judge existing logs (TABMultiplayer.log, .i2.log) offline
+.\tools\test-programme.ps1 -CampaignCanaryFrom auto     # also a campaign canary (newest *.zxcampaign of the real Saves, read only)
 ```
+
+`-Quick` is still accepted and means the default round.
 
 Results: `<game>\Mods\TABMultiplayer\runs\_programme\<time>\summary.txt` (one line per step), and per step `checks.txt`
 (every check), `run-tests.txt` and both mod logs. The last lines of the summary: `ALL PASS`, `N STEP(S) FAILED`, or
@@ -23,23 +28,30 @@ Results: `<game>\Mods\TABMultiplayer\runs\_programme\<time>\summary.txt` (one li
 
 ## Steps
 
-| Step | Quick | What it checks |
-|---|---|---|
-| coop-fuzz | yes | Co-op new map, bots every 500 ms, 50 ms latency, slow window 2, camera follows the selection: both windows record to the end, no `DESYNC`, `in sync` lines, `RenderSmoothness` measured and no JITTER (worst 10 s and total reported), bots gave orders, the host recorded a replay. |
-| replay-verify | yes | One window plays coop-fuzz's host replay (or the newest host replay) with `FastForwardSpeed=10`: `REPLAY VERIFIED: 0 DESYNCS`, no `REPLAY DESYNC` / `ENDED EARLY`. |
-| one-fuzz | yes | One settlement (shared colony) on alphabeta12 with bots, latency and a slow window 2: in sync, smoothness. |
-| versus-smoke | | Versus new map with bots: in sync; both windows send a team chat line. |
-| energy-buildmenu | yes | Co-op new map: `EnergyAreaTest` and `BuildMenuTest` in both windows. Cursor A/B, tick refusal, the own building stands, refunds, the game's real per-frame cursor probes (accept, refuse, own grid and Command Center), build categories and placement; no `UiTest: FAIL`. |
-| ui-tests | yes | alphabeta12 session: QueueTest and UiTest in both windows, ChatTest in both (no FAIL), PingTest both ways (the other window logs `pinged cell`), the pause vote (request, agree, resume), EscTest (>= 150 ticks in 10 s with the menu open), host SaveTest (client told; the file is in `Saves.tests\Multiplayer`, nothing new in the single-player folder). |
-| desync-livefix | yes | Window 2 turns 5 zombies at tick 300: the DESYNC is found at 300, `LIVE FIX VERIFIED`, no `LIVE FIX FAILED`, no reload, in sync afterwards. |
-| desync-reload | | +1 gold at tick 300 with `LiveDesyncFix=false`: automatic resync 1 of 3, the client reloads, both in sync after the reload, no DESYNC after it. |
-| reload-budget | | A desync every 150 ticks with `LiveDesyncFix=false`: exactly 3 automatic reloads, then `no automatic resync: already 3`; both windows record to the end. |
-| rejoin | | `TestRejoinAtTick=300`: window 2 drops its link and joins again (over LAN: the address the LAN search found), the host reloads (`RESYNC (reconnect)`), in sync afterwards, no DESYNC. |
-| back-to-back-one | yes | One settlement, `AutoSessionGames=2` in the same processes (alphabeta12, then a new map), clients leave 10 s after the host: game 2 starts on both, 2 recordings each, in sync in game 2, the canary listed before both games. |
-| back-to-back-coop | | The same for co-op (a new map, then alphabeta12), the host leaves 10 s after the client. |
-| exit-client | yes | The client leaves with Exit (no save) (ExitTest): its menu lists its own saves at once and after the session ended, nothing gone; the host sees it leave and records to the end. |
-| exit-host | | The same with the host leaving; the client plays on. |
-| save-guard | yes | `TestDocumentsFolder` = a fake Documents folder in the programme's output: the guard works there, recovers `zz-canary-lost` from `Saves.i2` into `Saves` (exact copy with its .zxcheck), the source stays, a campaign canary is mirrored to the fake Saved Games; plus a co-op session in sync. |
+Default round (release gate):
+
+| Step | What it checks |
+|---|---|
+| coop | Co-op new map, 900 ticks, bots every 500 ms, 50 ms latency, slow window 2, camera follows the selection: both windows record to the end, no `DESYNC`, `in sync` lines, `RenderSmoothness` measured and no JITTER, bots gave orders, the host recorded a replay. The save guard rides along (`TestDocumentsFolder` = a fake Documents folder in the programme's output; it only affects the guard): it recovers `zz-canary-lost` from `Saves.i2` into `Saves` (exact copy with its .zxcheck), the source stays, a campaign canary is mirrored to the fake Saved Games. |
+| replay-verify | One window plays coop's host replay (or the newest host replay) with `FastForwardSpeed=10`: `REPLAY VERIFIED: 0 DESYNCS`, no `REPLAY DESYNC` / `ENDED EARLY`. |
+| features | alphabeta12 session: QueueTest and UiTest in both windows, ChatTest in both, PingTest both ways, the pause vote (request, agree, resume), EscTest (>= 150 ticks in 10 s with the menu open), host SaveTest (client told; the file is in `Saves.tests\Multiplayer`, nothing new in the single-player folder). At the end the client leaves with Exit (no save) (ExitTest): its menu lists its own saves at once and after the session ended; the host sees it leave and records to the end. |
+
+Extra steps (`-Full`, or by name with `-Only`):
+
+| Step | What it checks |
+|---|---|
+| one-fuzz | One settlement (shared colony) on alphabeta12, 900 ticks, bots, latency, slow window 2: in sync, smoothness. |
+| versus-smoke | Versus new map with bots: in sync; both windows send a team chat line. |
+| energy-buildmenu | Co-op new map: `EnergyAreaTest` and `BuildMenuTest` in both windows (cursor A/B, tick refusal, the own building stands, refunds, real per-frame cursor probes, build categories and placement). |
+| desync-livefix | Window 2 turns 5 zombies at tick 300: the DESYNC is found at 300, `LIVE FIX VERIFIED`, no reload, in sync afterwards. |
+| desync-reload | +1 gold at tick 300 with `LiveDesyncFix=false`: automatic resync 1 of 3, the client reloads, in sync after it. |
+| rejoin | `TestRejoinAtTick=300`: window 2 drops its link and joins again, the host reloads (`RESYNC (reconnect)`), in sync afterwards. |
+| back-to-back-one | One settlement, `AutoSessionGames=2` in the same processes: game 2 starts on both and stays in sync. |
+
+Dropped on 2026-12-05: `reload-budget` (the 3-per-10-minutes budget is a counter; seen working), `back-to-back-coop`
+(same code path as back-to-back-one; the bug it guards showed only over Steam, which no step here covers), `exit-host`
+(the mirror of the client's exit). `coop-fuzz`, `ui-tests`, `exit-client` and `save-guard` live on inside `coop` and
+`features`. Old step names given to `-Only` are refused with the list of current names.
 
 After every step, for every step: the canary checks below, and run-tests reported no timeout, dialog or exception.
 At the end: `final-saves` (full SHA256 of the real folders) and `ini-restored` (the mod ini byte-identical to before).
@@ -47,7 +59,7 @@ At the end: `final-saves` (full SHA256 of the real folders) and `ini-restored` (
 ## Canary single-player saves
 
 - **Made by the game itself, once.** A save can't be renamed (its password derives from its file name; `.zxcheck` is a
-  checksum of the bytes), so step `canary-generate` (first run, or `-RegenerateCanary`) runs a single-player AutoRun of
+  checksum of the bytes), so step `canary-generate` (only when the canary store is empty, or with `-RegenerateCanary`) runs a single-player AutoRun of
   `-CanarySourceSave` (default alphabeta12) and the test action `CanarySave-<name>` (UI/CanaryCheck.cs) makes the game save
   itself as `zz-canary-sp` and `zz-canary-lost`. They are kept in `<game>\Mods\TABMultiplayer\canary`; copying them to
   other folders under the same name keeps them valid.

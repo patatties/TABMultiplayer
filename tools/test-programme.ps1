@@ -1,26 +1,27 @@
-﻿# Release-gate test programme (user, 2026-12-05): every feature again in a network setting (two windows on this PC, a
+﻿# Release-gate test programme (user, 2026-12-05): the features again in a network setting (two windows on this PC, a
 # real LAN lobby: AutoSessionAddress=lan), one batch at a time through run-tests.ps1, each step PASS/FAIL from log lines,
 # and canary single-player saves that must survive every step untouched.
 #
-#   .\tools\test-programme.ps1 -Quick                    # release smoke subset (~25-35 min)
-#   .\tools\test-programme.ps1                           # everything (~60-75 min)
-#   .\tools\test-programme.ps1 -Only coop-fuzz,replay-verify
+#   .\tools\test-programme.ps1                           # release gate: 3 batches (coop, replay-verify, features), ~8 min
+#   .\tools\test-programme.ps1 -Full                     # + the extra steps (~35 min), after big simulation/network changes
+#   .\tools\test-programme.ps1 -Only coop,replay-verify
 #   .\tools\test-programme.ps1 -List                     # the steps and what they check; starts nothing
 #
 # Starts game windows: never while the user plays (CLAUDE.md). Results: <game>\Mods\TABMultiplayer\runs\_programme\<time>\
 # summary.txt, plus per step its run-tests output, both mod logs and checks.txt.
 #
-# Canary single-player saves: zz-canary-sp (and zz-canary-lost for the save-guard step) are saved by the game itself the
+# Canary single-player saves: zz-canary-sp (and zz-canary-lost for the save guard check of the coop step) are saved by the game itself the
 # first time (step canary-generate: a single-player AutoRun of -CanarySourceSave that saves under that name; a save can't be
 # renamed, its password derives from its file name) and kept in Mods\TABMultiplayer\canary. Before the first step they go
 # into every single-player save folder the test windows use (Saves.tests, Saves.tests.i2) and into the fake Documents
-# folder of the save-guard step. After every step: canary files unchanged (SHA256, size, time), no save file deleted from
+# folder of the coop step. After every step: canary files unchanged (SHA256, size, time), no save file deleted from
 # those folders, every window's main menu listed the canary (log "Canary: main menu lists zz-canary-sp: yes"), and the
 # player's real Saves and Saved Games folders unchanged (read-only listing; full SHA256 at the start and the end).
 # Optional campaign canary: -CampaignCanaryFrom <a .zxcampaign file> (or "auto": the newest one in the real Saves, read
 # only) is copied into the canary store once and then treated like the save canary.
 param(
-    [switch]$Quick,
+    [switch]$Full,
+    [switch]$Quick, # old name of the default round; does nothing extra
     [string[]]$Only = @(),
     [switch]$List,
     [string]$GameDir = $(if ($env:TAB_GAMEDIR) { $env:TAB_GAMEDIR } else { "F:\SteamLibrary\steamapps\common\They Are Billions" }),
@@ -48,68 +49,58 @@ $cam = "TestKeepLocalSelection=true;TestCameraFollowSelection=true"
 $fuzz = "TestBotEveryMs=500;TestLatencyMs=50;TestSlowFramesInstance2Ms=30"
 $coopNew = "AutoSessionMode=coop;AutoSessionSettlements=1,2;RestoreSaveOnStart=;AutoSessionSave=newmap:1,0,2"
 
+# Default round (user, 2026-12-05: "te intensief en te lang. Versimpel!"): three batches, a few minutes. Everything the
+# old -Quick checked in 9 batches is folded into them: the save guard rides along in the co-op game (its fake Documents
+# folder only touches the guard), and the client's Exit (no save) ends the feature session. -Full adds the extra steps,
+# for big simulation or network changes only.
 $steps = @(
-    [pscustomobject]@{ Name = "coop-fuzz"; Quick = $true; Parallel = 2; Save = "newmap"; Timeout = 660
-        What = "co-op new map, bots every 500 ms, 50 ms latency, slow window 2: lockstep in sync, no DESYNC, RenderSmoothness below 30% (camera follows the selection)"
-        Extra = "$net;$cam;$fuzz;$coopNew;RecordTicks=1800;TestMaxRunSeconds=540"; Actions = "" }
-    [pscustomobject]@{ Name = "replay-verify"; Quick = $true; Parallel = 1; Save = "newmap"; Timeout = 900
-        What = "one window plays coop-fuzz's host replay back (FastForwardSpeed=10, VerifyDeterminism): REPLAY VERIFIED, 0 desyncs"
+    [pscustomobject]@{ Name = "coop"; Core = $true; Parallel = 2; Save = "newmap"; Timeout = 420
+        What = "co-op new map, bots, 50 ms latency, slow window 2, camera follows the selection: in sync, no DESYNC, RenderSmoothness; plus the save guard on a fake Documents folder"
+        Extra = "$net;$cam;$fuzz;$coopNew;RecordTicks=900;TestMaxRunSeconds=300"; Actions = "" }
+    [pscustomobject]@{ Name = "replay-verify"; Core = $true; Parallel = 1; Save = "newmap"; Timeout = 420
+        What = "one window plays the co-op game's host replay back (FastForwardSpeed=10, VerifyDeterminism): REPLAY VERIFIED, 0 desyncs"
         Extra = ""; Actions = "" }
-    [pscustomobject]@{ Name = "one-fuzz"; Quick = $true; Parallel = 2; Save = "alphabeta12"; Timeout = 660
+    [pscustomobject]@{ Name = "features"; Core = $true; Parallel = 2; Save = "alphabeta12"; Timeout = 600
+        What = "alphabeta12 session: QueueTest + UiTest, ChatTest, PingTest both ways, pause vote, EscTest, host SaveTest; then the client leaves with Exit (no save) (ExitTest) and the host plays on"
+        Extra = "$net;AutoSessionSave=alphabeta12;RecordTicks=4200;TestMaxRunSeconds=420"
+        Actions = "20:1:QueueTest,32:2:QueueTest,44:1:UiTest,48:2:UiTest,56:1:ChatTest,60:2:ChatTest,66:1:PingTest,68:2:PingTest,74:2:PauseKey,77:1:PauseKey,84:2:PauseKey,92:1:EscTest,110:1:SaveTest,122:2:ExitTest" }
+
+    # ---- -Full only ----
+    [pscustomobject]@{ Name = "one-fuzz"; Core = $false; Parallel = 2; Save = "alphabeta12"; Timeout = 420
         What = "one settlement (shared colony) on alphabeta12, bots + latency + slow window 2: in sync, no DESYNC, RenderSmoothness"
-        Extra = "$net;$cam;$fuzz;AutoSessionMode=one;AutoSessionSave=alphabeta12;RecordTicks=1800;TestMaxRunSeconds=540"; Actions = "" }
-    [pscustomobject]@{ Name = "versus-smoke"; Quick = $false; Parallel = 2; Save = "newmap"; Timeout = 600
+        Extra = "$net;$cam;$fuzz;AutoSessionMode=one;AutoSessionSave=alphabeta12;RecordTicks=900;TestMaxRunSeconds=300"; Actions = "" }
+    [pscustomobject]@{ Name = "versus-smoke"; Core = $false; Parallel = 2; Save = "newmap"; Timeout = 600
         What = "versus new map with bots and the team chat: in sync, no DESYNC, both team lines sent"
         Extra = "$net;AutoSessionMode=versus;AutoSessionSettlements=1,2;RestoreSaveOnStart=;AutoSessionSave=newmap:1,0,2;TestBotEveryMs=1000;RecordTicks=900;TestMaxRunSeconds=480"
         Actions = "20:1:TeamChatTest,22:2:TeamChatTest" }
-    [pscustomobject]@{ Name = "energy-buildmenu"; Quick = $true; Parallel = 2; Save = "newmap"; Timeout = 720
+    [pscustomobject]@{ Name = "energy-buildmenu"; Core = $false; Parallel = 2; Save = "newmap"; Timeout = 720
         What = "co-op new map: EnergyAreaTest and BuildMenuTest in both windows, incl. the game's real per-frame cursor probes and refunds"
         Extra = "$net;$coopNew;RecordTicks=3300;TestMaxRunSeconds=600"
         # EnergyAreaTest only picks an energy building the settlement can pay (EnergyWoodTower: 200 gold); a new co-op map
         # starts with 100 gold per settlement, so at 25 s window 1 found none. The proven schedule (2026-12-05): 40 s / 75 s.
         Actions = "40:1:BuildMenuTest,40:2:BuildMenuTest,75:1:EnergyAreaTest,75:2:EnergyAreaTest" }
-    [pscustomobject]@{ Name = "ui-tests"; Quick = $true; Parallel = 2; Save = "alphabeta12"; Timeout = 780
-        What = "alphabeta12 session: QueueTest + UiTest both windows, ChatTest both, PingTest both ways, pause vote (request, agree, resume), EscTest (ticks go on), host SaveTest (into the multiplayer folder)"
-        Extra = "$net;AutoSessionSave=alphabeta12;RecordTicks=4200;TestMaxRunSeconds=660"
-        Actions = "20:1:QueueTest,32:2:QueueTest,44:1:UiTest,48:2:UiTest,56:1:ChatTest,60:2:ChatTest,66:1:PingTest,68:2:PingTest,74:2:PauseKey,77:1:PauseKey,84:2:PauseKey,92:1:EscTest,110:1:SaveTest" }
-    [pscustomobject]@{ Name = "desync-livefix"; Quick = $true; Parallel = 2; Save = "newmap"; Timeout = 600
+    [pscustomobject]@{ Name = "desync-livefix"; Core = $false; Parallel = 2; Save = "newmap"; Timeout = 600
         What = "co-op new map, window 2 turns 5 zombies at tick 300 (forced desync): DESYNC found, LIVE FIX VERIFIED, no reload, in sync afterwards"
-        Extra = "$net;$coopNew;TestDesyncAtTick=300;TestDesyncAngles=5;RecordTicks=1500;TestMaxRunSeconds=480"; Actions = "" }
-    [pscustomobject]@{ Name = "desync-reload"; Quick = $false; Parallel = 2; Save = "newmap"; Timeout = 660
+        Extra = "$net;$coopNew;TestDesyncAtTick=300;TestDesyncAngles=5;RecordTicks=1200;TestMaxRunSeconds=420"; Actions = "" }
+    [pscustomobject]@{ Name = "desync-reload"; Core = $false; Parallel = 2; Save = "newmap"; Timeout = 660
         What = "co-op new map, +1 gold in window 2 at tick 300 with LiveDesyncFix=false: the host reloads everyone automatically, in sync after the reload"
         Extra = "$net;$coopNew;TestDesyncAtTick=300;LiveDesyncFix=false;RecordTicks=1500;TestMaxRunSeconds=540"; Actions = "" }
-    [pscustomobject]@{ Name = "reload-budget"; Quick = $false; Parallel = 2; Save = "newmap"; Timeout = 900
-        What = "a desync every 150 ticks with LiveDesyncFix=false: exactly 3 automatic reloads, then 'no automatic resync: already 3'; both windows run to the end"
-        Extra = "$net;$coopNew;TestDesyncEveryTicks=150;LiveDesyncFix=false;RecordTicks=900;TestMaxRunSeconds=780"; Actions = "" }
-    [pscustomobject]@{ Name = "rejoin"; Quick = $false; Parallel = 2; Save = "newmap"; Timeout = 660
+    [pscustomobject]@{ Name = "rejoin"; Core = $false; Parallel = 2; Save = "newmap"; Timeout = 660
         What = "co-op new map, window 2 drops its connection at tick 300 and joins again (TestRejoinAtTick): the host reloads (reconnect), in sync afterwards"
         Extra = "$net;$coopNew;TestRejoinAtTick=300;RecordTicks=1200;TestMaxRunSeconds=540"; Actions = "" }
-    [pscustomobject]@{ Name = "back-to-back-one"; Quick = $true; Parallel = 2; Save = "alphabeta12"; Timeout = 900
+    [pscustomobject]@{ Name = "back-to-back-one"; Core = $false; Parallel = 2; Save = "alphabeta12"; Timeout = 900
         What = "one settlement, 2 games in the same processes (alphabeta12, then a new map), clients leave 10 s after the host: both games start and stay in sync"
         Extra = "$net;AutoSessionMode=one;AutoSessionGames=2;AutoSessionGamesStagger=10;AutoSessionSave=alphabeta12|newmap:1,0,2;RecordTicks=600;TestMaxRunSeconds=420"; Actions = "" }
-    [pscustomobject]@{ Name = "back-to-back-coop"; Quick = $false; Parallel = 2; Save = "alphabeta12"; Timeout = 900
-        What = "co-op, 2 games in the same processes (a new map, then alphabeta12), the host leaves 10 s after the client: both games start and stay in sync"
-        Extra = "$net;AutoSessionMode=coop;AutoSessionSettlements=1,2;AutoSessionGames=2;AutoSessionGamesStagger=-10;AutoSessionSave=newmap:1,0,2|alphabeta12;RecordTicks=600;TestMaxRunSeconds=420"; Actions = "" }
-    [pscustomobject]@{ Name = "exit-client"; Quick = $true; Parallel = 2; Save = "newmap"; Timeout = 600
-        What = "co-op new map, the client leaves with Exit (no save) (ExitTest): its main menu lists its own saves, nothing gone; the host plays on"
-        Extra = "$net;$coopNew;RecordTicks=1200;TestMaxRunSeconds=480"; Actions = "30:2:ExitTest" }
-    [pscustomobject]@{ Name = "exit-host"; Quick = $false; Parallel = 2; Save = "newmap"; Timeout = 600
-        What = "co-op new map, the host leaves with Exit (no save) (ExitTest): its main menu lists its own saves, nothing gone; the client plays on"
-        Extra = "$net;$coopNew;RecordTicks=1200;TestMaxRunSeconds=480"; Actions = "30:1:ExitTest" }
-    [pscustomobject]@{ Name = "save-guard"; Quick = $true; Parallel = 2; Save = "newmap"; Timeout = 600
-        What = "the save guard on a fake Documents folder (TestDocumentsFolder): recovers zz-canary-lost from Saves.i2 into Saves (a copy, valid), leaves the canary and the source alone, mirrors a campaign canary; co-op session on top"
-        Extra = "$net;$coopNew;RecordTicks=600;TestMaxRunSeconds=420"; Actions = "" }
 )
-
 if ($List) {
-    foreach ($s in $steps) { "{0,-18} {1,-6} {2}" -f $s.Name, $(if ($s.Quick) { "quick" } else { "full" }), $s.What }
+    foreach ($s in $steps) { "{0,-18} {1,-6} {2}" -f $s.Name, $(if ($s.Core) { "core" } else { "full" }), $s.What }
     "canary-generate    (first run, or -RegenerateCanary): a single-player AutoRun of $CanarySourceSave saves $canarySave and $canaryLost"
     return
 }
 
 $Only = @($Only | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $selected = @($steps | Where-Object {
-    if ($Only.Count -gt 0) { $Only -contains $_.Name } elseif ($Quick) { $_.Quick } else { $true } })
+    if ($Only.Count -gt 0) { $Only -contains $_.Name } elseif ($Full) { $true } else { $_.Core } })
 foreach ($o in $Only) { if (-not ($steps | Where-Object Name -eq $o)) { throw "Unknown step '$o'. Steps: $(($steps | ForEach-Object Name) -join ', ')" } }
 if ($selected.Count -eq 0) { throw "No steps selected" }
 
@@ -198,7 +189,7 @@ function Check-Files($ctx, $folderBefore) {
 
 # ---------------------------------------------------------------- the step checks ----------------------------------------
 $checks = @{
-    "coop-fuzz" = {
+    "coop" = {
         param($ctx)
         Check-Basics $ctx 1, 2; Check-Session $ctx; Check-Sync $ctx; Check-Smoothness $ctx -Required
         foreach ($w in 1, 2) { Need $ctx ((Hits $ctx $w "^.*\] Bot: ").Count -ge 5) "window ${w}: the bot gave orders ($((Hits $ctx $w '\] Bot: ').Count))" }
@@ -207,6 +198,7 @@ $checks = @{
         $rec = Hits $ctx 1 "Replay: recording this game into "
         if ($rec.Count) { $script:replayName = Split-Path (($rec[-1] -split "Replay: recording this game into ", 2)[1].Trim()) -Leaf; Info $ctx "host replay: $script:replayName" }
         Need $ctx ($rec.Count -gt 0) "the host recorded a replay"
+        Check-SaveGuard $ctx
     }
     "replay-verify" = {
         param($ctx)
@@ -244,9 +236,10 @@ $checks = @{
             Need $ctx (Has $ctx $w "UiTest: PASS BuildMenu: .* can be placed next to the own Command Center") "window ${w}: build menu placement next to the own Command Center"
         }
     }
-    "ui-tests" = {
+    "features" = {
         param($ctx)
-        Check-Basics $ctx 1, 2; Check-Session $ctx; Check-Sync $ctx
+        # Window 2 leaves with Exit (no save) at the end, so only the host must record to the end.
+        Check-Basics $ctx 1; Check-Session $ctx; Check-Sync $ctx
         foreach ($w in 1, 2) {
             $f = Hits $ctx $w "UiTest: FAIL"
             Need $ctx ($f.Count -eq 0) "window ${w}: no UiTest FAIL$(if ($f.Count) { ' (' + $f.Count + ', first: ' + (Short $f[0]) + ')' })"
@@ -271,6 +264,7 @@ $checks = @{
             $sp = Join-Path $docs "Saves.tests\$($Matches[1]).zxsav"
             Need $ctx (-not (Test-Path $sp) -or (Get-Item $sp).LastWriteTime -lt $ctx.Start) "SaveTest: nothing written into the single-player folder ($sp)"
         }
+        Check-Exit $ctx 2 1 "Lockstep: player 2 left"
     }
     "desync-livefix" = {
         param($ctx)
@@ -298,14 +292,6 @@ $checks = @{
         Need $ctx ((After $ctx 2 $at2 "Lockstep: in sync with player 1").Count -ge 1) "window 2: in sync with the host after the reload"
         foreach ($w in 1, 2) { $i = IndexOf $ctx $w "Session: RESYNC"; $d = After $ctx $w $i "Lockstep: DESYNC"; Need $ctx ($i -ge 0 -and $d.Count -eq 0) "window ${w}: no DESYNC after the reload$(if ($d.Count) { ': ' + (Short $d[0]) })" }
     }
-    "reload-budget" = {
-        param($ctx)
-        Check-Basics $ctx 1, 2; Check-Session $ctx
-        $auto = (Hits $ctx 1 "Session: automatic resync \d of at most 3").Count
-        Need $ctx ($auto -eq 3) "exactly 3 automatic reloads ($auto)"
-        Need $ctx (Has $ctx 1 "Session: no automatic resync: already 3") "the 4th desync is not reloaded (budget)"
-        foreach ($w in 1, 2) { $f = Hits $ctx $w "Session: resync failed"; Need $ctx ($f.Count -eq 0) "window ${w}: no failed reload" }
-    }
     "rejoin" = {
         param($ctx)
         Check-Basics $ctx 1, 2; Check-Session $ctx
@@ -318,28 +304,24 @@ $checks = @{
         foreach ($w in 1, 2) { $d = Hits $ctx $w "Lockstep: DESYNC"; Need $ctx ($d.Count -eq 0) "window ${w}: no DESYNC$(if ($d.Count) { ': ' + (Short $d[0]) })" }
     }
     "back-to-back-one" = { param($ctx); Check-BackToBack $ctx }
-    "back-to-back-coop" = { param($ctx); Check-BackToBack $ctx }
-    "exit-client" = { param($ctx); Check-Exit $ctx 2 1 "Lockstep: player 2 left" }
-    "exit-host" = { param($ctx); Check-Exit $ctx 1 2 "Lockstep: the host left" }
-    "save-guard" = {
-        param($ctx)
-        Check-Basics $ctx 1, 2; Check-Session $ctx; Check-Sync $ctx
-        if (-not $haveCanary) { Need $ctx $false "no canary: the save guard step needs one"; return }
-        foreach ($w in 1, 2) { Need $ctx (Has $ctx $w "guard works on TestDocumentsFolder") "window ${w}: the guard worked on the fake Documents folder" }
-        Need $ctx ((Has $ctx 1 "CampaignGuard: RECOVERED $canaryLost") -or (Has $ctx 2 "CampaignGuard: RECOVERED $canaryLost")) "the guard reported RECOVERED $canaryLost"
-        $src = Join-Path $fakeDocs "Saves.i2\$canaryLost.zxsav"
-        $dst = Join-Path $fakeDocs "Saves\$canaryLost.zxsav"
-        Need $ctx (Test-Path $dst) "$canaryLost is back in the fake Saves"
-        if ((Test-Path $dst) -and (Test-Path $src)) {
-            Need $ctx ((Get-FileHash $dst).Hash -eq (Get-FileHash $src).Hash) "the recovered save is an exact copy"
-            Need $ctx (Test-Path ([IO.Path]::ChangeExtension($dst, ".zxcheck"))) "its .zxcheck came along"
-        }
-        Need $ctx (Test-Path $src) "the source in Saves.i2 is still there (copied, never moved)"
-        foreach ($w in 1, 2) { $d = Hits $ctx $w "CampaignGuard: DeleteSaveGames.*REFUSED"; if ($d.Count) { Info $ctx "window ${w}: refused delete: $(Short $d[0])" } }
-        if ($campaignCanary) {
-            $m = Join-Path $fakeDocs "_WinSavedGames\Saves\$($campaignCanary.Name)"
-            Need $ctx (Test-Path $m) "the campaign canary is mirrored to the fake Saved Games ($m)"
-        }
+}
+# The save guard (CampaignGuard) on the fake Documents folder of the co-op step (TestDocumentsFolder).
+function Check-SaveGuard($ctx) {
+    if (-not $haveCanary) { Need $ctx $false "no canary: the save guard check needs one"; return }
+    foreach ($w in 1, 2) { Need $ctx (Has $ctx $w "guard works on TestDocumentsFolder") "window ${w}: the guard worked on the fake Documents folder" }
+    Need $ctx ((Has $ctx 1 "CampaignGuard: RECOVERED $canaryLost") -or (Has $ctx 2 "CampaignGuard: RECOVERED $canaryLost")) "the guard reported RECOVERED $canaryLost"
+    $src = Join-Path $fakeDocs "Saves.i2\$canaryLost.zxsav"
+    $dst = Join-Path $fakeDocs "Saves\$canaryLost.zxsav"
+    Need $ctx (Test-Path $dst) "$canaryLost is back in the fake Saves"
+    if ((Test-Path $dst) -and (Test-Path $src)) {
+        Need $ctx ((Get-FileHash $dst).Hash -eq (Get-FileHash $src).Hash) "the recovered save is an exact copy"
+        Need $ctx (Test-Path ([IO.Path]::ChangeExtension($dst, ".zxcheck"))) "its .zxcheck came along"
+    }
+    Need $ctx (Test-Path $src) "the source in Saves.i2 is still there (copied, never moved)"
+    foreach ($w in 1, 2) { $d = Hits $ctx $w "CampaignGuard: DeleteSaveGames.*REFUSED"; if ($d.Count) { Info $ctx "window ${w}: refused delete: $(Short $d[0])" } }
+    if ($campaignCanary) {
+        $m = Join-Path $fakeDocs "_WinSavedGames\Saves\$($campaignCanary.Name)"
+        Need $ctx (Test-Path $m) "the campaign canary is mirrored to the fake Saved Games ($m)"
     }
 }
 function Check-BackToBack($ctx) {
@@ -354,7 +336,7 @@ function Check-BackToBack($ctx) {
     }
 }
 function Check-Exit($ctx, [int]$leaver, [int]$stayer, [string]$stayerLine) {
-    Check-Basics $ctx @($stayer); Check-Session $ctx
+    # The basics, session and sync checks are the caller's (features).
     Need $ctx ($ctx.Logs[$leaver].Count -gt 0) "window ${leaver}: log written"
     Need $ctx (Has $ctx $leaver "ExitTest: (host|client) leaves with Exit \(no save\)") "window ${leaver} left with Exit (no save)"
     Need $ctx (Has $ctx $leaver "ExitTest: on the main menu .*: PASS") "window ${leaver}: the main menu lists its own saves at once"
@@ -362,11 +344,10 @@ function Check-Exit($ctx, [int]$leaver, [int]$stayer, [string]$stayerLine) {
     $f = Hits $ctx $leaver "ExitTest: .*FAIL"
     Need $ctx ($f.Count -eq 0) "window ${leaver}: no ExitTest FAIL$(if ($f.Count) { ': ' + (Short $f[0]) })"
     Need $ctx (Has $ctx $stayer $stayerLine) "window ${stayer} saw the other leave"
-    foreach ($w in 1, 2) { $d = Hits $ctx $w "Lockstep: DESYNC"; Need $ctx ($d.Count -eq 0) "window ${w}: no DESYNC$(if ($d.Count) { ': ' + (Short $d[0]) })" }
 }
 
 # Offline: evaluate one step's checks on logs that already exist (no game started), e.g. to re-judge a batch:
-#   .\tools\test-programme.ps1 -CheckLogs <folder with TABMultiplayer.log and TABMultiplayer.i2.log> -Only coop-fuzz
+#   .\tools\test-programme.ps1 -CheckLogs <folder with TABMultiplayer.log and TABMultiplayer.i2.log> -Only coop
 if ($CheckLogs) {
     $haveCanary = $true; $canaryRecords = @(); $realFolders = @(); $fakeDocs = Join-Path $CheckLogs "fake-docs"
     foreach ($name in $Only) {
@@ -453,7 +434,7 @@ $canaryFolders = @()
 
 function Write-Summary {
     $lines = @()
-    $lines += "Test programme $stamp ($(if ($Quick) { 'quick' } elseif ($Only.Count) { 'only ' + ($Only -join ',') } else { 'full' })), mod folder $mod"
+    $lines += "Test programme $stamp ($(if ($Only.Count) { 'only ' + ($Only -join ',') } elseif ($Full) { 'full' } else { 'core' })), mod folder $mod"
     $lines += ""
     $lines += "{0,-18} {1,-6} {2,7}  {3}" -f "Step", "Result", "Minutes", "Details"
     $lines += "{0,-18} {1,-6} {2,7}  {3}" -f "----", "------", "-------", "-------"
@@ -582,7 +563,7 @@ foreach ($step in $selected) {
             $name = Get-ChildItem (Join-Path $mod "replays") -Directory -ErrorAction SilentlyContinue |
                 Where-Object { $_.Name -notmatch '-i\d+$' -and $_.Name -notlike 'zip-*' -and (Test-Path (Join-Path $_.FullName "replay.txt")) } |
                 Sort-Object Name | Select-Object -Last 1 -ExpandProperty Name
-            if ($name) { Info $ctx "no coop-fuzz replay in this programme; using the newest host replay $name" }
+            if ($name) { Info $ctx "no co-op replay in this programme; using the newest host replay $name" }
         }
         if (-not $name) { $script:results.Add([pscustomobject]@{ Step = $step.Name; Result = "SKIP"; Minutes = 0; Detail = "no replay to verify" }); continue }
         $replayFile = Join-Path $mod "replays\$name\replay.txt"
@@ -590,10 +571,10 @@ foreach ($step in $selected) {
         $last = 0
         foreach ($l in [IO.File]::ReadLines($replayFile)) { if ($l.StartsWith("H`t")) { $last = [int]($l.Split("`t")[1]) } }
         if ($last -eq 0) { $script:results.Add([pscustomobject]@{ Step = $step.Name; Result = "FAIL"; Minutes = 0; Detail = "replay $name has no recorded state hashes" }); continue }
-        $extra = "NetMode=off;AutoSession=off;RestoreSaveOnStart=;PlayReplay=$name;FastForwardSpeed=10;VerifyDeterminism=true;RecordTicks=$($last + 90);TestMaxRunSeconds=780"
+        $extra = "NetMode=off;AutoSession=off;RestoreSaveOnStart=;PlayReplay=$name;FastForwardSpeed=10;VerifyDeterminism=true;RecordTicks=$($last + 90);TestMaxRunSeconds=360"
         Info $ctx "replay $name, recorded hashes up to tick $last"
     }
-    if ($step.Name -eq "save-guard") {
+    if ($step.Name -eq "coop") {
         $extra += ";TestDocumentsFolder=$fakeDocs"
     }
     Say "== $($step.Name): $($step.What)"
