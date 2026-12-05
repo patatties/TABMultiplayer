@@ -99,8 +99,11 @@ namespace TABMultiplayer.Net
                     // AutoSessionAddress=lan: a real LAN lobby (all interfaces, LAN discovery answers), as a player hosts one.
                     _opened = Session.Host("Instance " + Instance.Id, _port, bindAll: _address.ToLowerInvariant() == "lan");
                     // "newmap[:theme,duration,infected]" starts on a new random map instead of a save game.
-                    if (_opened && _save.StartsWith("newmap")) Session.SetNewMap(NewMapGame.Settings.Parse(_save.Length > 7 ? _save.Substring(7) : ""));
-                    else if (_opened) Session.SetSave(_save);
+                    // AutoSessionGames: "a|b|..." gives each game its own save or map (e.g. another theme in game 2).
+                    string[] saves = _save.Split('|');
+                    string save = saves[_gamesStarted % saves.Length].Trim();
+                    if (_opened && save.StartsWith("newmap")) Session.SetNewMap(NewMapGame.Settings.Parse(save.Length > 7 ? save.Substring(7) : ""));
+                    else if (_opened) Session.SetSave(save);
                     if (_opened) { try { if (Config.Load(ModEntry.DataPath).AutoSessionVeterancy) Session.SetExpertVeterancy(true); } catch { } }
                     // AutoSessionInstanceGames: tell the clients which of the host's games this lobby is.
                     if (_opened) { try { System.IO.File.WriteAllText(GameFile, (_gamesStarted + 1).ToString()); } catch { } }
