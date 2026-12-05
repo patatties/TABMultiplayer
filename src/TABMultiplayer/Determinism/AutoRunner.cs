@@ -20,7 +20,7 @@ namespace TABMultiplayer.Determinism
         private static State _state = State.Off;
         private static string _save;
         private static bool _play; // AutoRunPlay: load, unpause, then leave the game to the player
-        private static int _games = 1, _gamesDone; // AutoSessionGames: session games back to back in this process
+        private static int _games = 1, _gamesDone, _stagger; // AutoSessionGames: session games back to back in this process
         private static readonly Stopwatch Timer = new Stopwatch();
         private static readonly Stopwatch Total = new Stopwatch();
         private static double MaxRunSeconds => DeterminismTest.CurrentConfig?.TestMaxRunSeconds ?? 300; // ini TestMaxRunSeconds
@@ -34,6 +34,7 @@ namespace TABMultiplayer.Determinism
             _save = config.AutoRun?.Trim();
             _play = config.AutoRunPlay;
             _games = config.AutoSessionGames;
+            _stagger = config.AutoSessionGamesStagger;
             if (string.IsNullOrEmpty(_save)) return;
             if (!config.HasSequenceStepsLeft && !_play)
             {
@@ -213,6 +214,10 @@ namespace TABMultiplayer.Determinism
                         return;
                     }
                     if (Timer.Elapsed.TotalSeconds < 1) return;
+                    // AutoSessionGamesStagger: > 0 the clients leave that many seconds after the host, < 0 the host leaves later.
+                    int stagger = _gamesDone + 1 < _games ? _stagger : 0;
+                    double wait = stagger > 0 && Instance.Id != 1 ? stagger : stagger < 0 && Instance.Id == 1 ? -stagger : 0;
+                    if (Timer.Elapsed.TotalSeconds < 1 + wait) return;
                     if (Net.AutoSession.Enabled && ++_gamesDone < _games)
                     {
                         // AutoSessionGames: leave like a player (Exit (no save) calls the same ShowStartScreen); AutoSession

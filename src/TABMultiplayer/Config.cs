@@ -370,6 +370,9 @@ namespace TABMultiplayer
         /// </summary>
         public int AutoSessionGames { get; private set; } = 1;
 
+        /// <summary>Test only (AutoSessionGames): &gt; 0 the clients leave each game that many seconds after the host; &lt; 0 the host leaves later.</summary>
+        public int AutoSessionGamesStagger { get; private set; }
+
         /// <summary>Test: the host's resource multiplier (1 = the game's own).</summary>
         public float AutoSessionResources { get; private set; } = 1f;
         public bool AutoSessionPerformance { get; private set; }
@@ -617,6 +620,7 @@ RestoreSaveOnStart =
                 config.Settlements = GetBool(values, "Settlements", false);
                 if (values.TryGetValue("AutoSessionMode", out var asm)) config.AutoSessionMode = asm.Trim();
                 config.AutoSessionGames = Math.Max(1, Math.Min(10, GetInt(values, "AutoSessionGames", 1)));
+                config.AutoSessionGamesStagger = Math.Max(-120, Math.Min(120, GetInt(values, "AutoSessionGamesStagger", 0)));
                 config.AutoSessionPerformance = GetBool(values, "AutoSessionPerformance", false);
                 if (values.TryGetValue("AutoSessionResources", out var asr) && float.TryParse(asr.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float asrv)) config.AutoSessionResources = asrv;
                 config.TestSelectAnyInstance2 = GetBool(values, "TestSelectAnyInstance2", false);
