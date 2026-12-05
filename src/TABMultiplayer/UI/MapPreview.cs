@@ -96,7 +96,7 @@ namespace TABMultiplayer.UI
             }
             // A save: its settlement file has the starts (only saves of settlement games have one). Only the host has it.
             if (!Session.IsHost) return;
-            string path = Path.Combine(ZXGame.get_SaveGameFolder(), (Session.SaveName ?? "") + Settlements.Settlements.SidecarExtension);
+            string path = Path.Combine(Session.MultiplayerFolder(), (Session.SaveName ?? "") + Settlements.Settlements.SidecarExtension);
             if (string.IsNullOrEmpty(Session.SaveName) || !File.Exists(path))
             {
                 caption = string.IsNullOrEmpty(Session.SaveName) ? "" : "Save of one shared colony:\nno start layout to show";

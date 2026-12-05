@@ -115,7 +115,11 @@ namespace TABMultiplayer.Net
         {
             Log.Info("NewMapGame: generating '" + s.Name + "': " + s.Describe() + ", seed " + s.Seed);
             ZXGame game = ZXGame.get_Current();
-            game.DeleteSaveGames(s.Name);
+            // Like vanilla's new game: old saves of the same name go. Only ever in the multiplayer folder (the session
+            // redirect), never in the player's own Saves folder (2026-12-05).
+            string folder = ZXGame.get_SaveGameFolder();
+            if (CampaignGuard.IsPlayersSaves(folder)) Log.Info("NewMapGame: not deleting old saves named '" + s.Name + "': the save folder is the player's own " + folder);
+            else game.DeleteSaveGames(s.Name);
             game.ChangeScene(20, () =>
             {
                 // Seeded from here on: multiplayer mode, generators reset from the map seed, level-load scope.

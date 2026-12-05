@@ -118,8 +118,20 @@ namespace TABMultiplayer.Net
 
         public const string MultiplayerSaveFolderName = "Multiplayer";
 
-        /// <summary>The host's saves while a lobby or session game is open: Saves\Multiplayer.</summary>
-        public static bool UseMultiplayerSaveFolder => IsHost && !Replay.Playing && Current >= Phase.Lobby;
+        /// <summary>
+        /// The host's saves while a session game starts or runs: Saves\Multiplayer. Not in the lobby any more (2026-12-05):
+        /// the lobby sits on the main menu, where the campaign and single-player saves must always see the plain Saves folder.
+        /// The lobby reads and writes Saves\Multiplayer through MultiplayerFolder() instead.
+        /// </summary>
+        public static bool UseMultiplayerSaveFolder => IsHost && !Replay.Playing && Current >= Phase.Starting;
+
+        /// <summary>The host's multiplayer save folder (Saves\Multiplayer), whatever the session phase.</summary>
+        public static string MultiplayerFolder()
+        {
+            string folder = Path.Combine(SharedGameFiles.SaveFolderPatch.PlainFolder(), MultiplayerSaveFolderName);
+            try { Directory.CreateDirectory(folder); } catch { }
+            return folder;
+        }
 
         /// <summary>Run an action on the main thread (from any thread).</summary>
         public static void Post(Action action) => MainThread.Enqueue(action);
@@ -298,7 +310,7 @@ namespace TABMultiplayer.Net
             Mode = "save";
             SaveName = Clean(saveName);
             BringIntoMultiplayerFolder(SaveName);
-            SaveInfo = Settlements.Settlements.ReadSaveInfo(Path.Combine(ZXGame.get_SaveGameFolder(), SaveName + Settlements.Settlements.SidecarExtension));
+            SaveInfo = Settlements.Settlements.ReadSaveInfo(Path.Combine(MultiplayerFolder(), SaveName + Settlements.Settlements.SidecarExtension));
             if (SaveInfo != null)
             {
                 Kind = SaveInfo.Versus ? GameMode.Versus : GameMode.Coop; // the save decides the mode
@@ -390,9 +402,9 @@ namespace TABMultiplayer.Net
         {
             try
             {
-                string mp = ZXGame.get_SaveGameFolder();
+                string mp = MultiplayerFolder();
                 // Tests always take the pinned copy (the test scripts restore that one; the multiplayer copy was played on).
-                if (!UseMultiplayerSaveFolder || (!AutoSession.Enabled && File.Exists(Path.Combine(mp, name + ".zxsav")))) return;
+                if (!IsHost || Replay.Playing || (!AutoSession.Enabled && File.Exists(Path.Combine(mp, name + ".zxsav")))) return;
                 string parent = Path.GetDirectoryName(mp.TrimEnd('\\', '/'));
                 if (parent == null || !File.Exists(Path.Combine(parent, name + ".zxsav"))) return;
                 foreach (string ext in new[] { ".zxsav", ".zxcheck", Settlements.Settlements.SidecarExtension, SavedGameInfo.Extension })
@@ -422,7 +434,7 @@ namespace TABMultiplayer.Net
         {
             if (!IsHost || Current != Phase.Lobby) return "Only the host can start, from the lobby.";
             if (Mode == "save" && string.IsNullOrEmpty(SaveName)) return "Choose a save game.";
-            if (Mode == "save" && !File.Exists(Path.Combine(ZXGame.get_SaveGameFolder(), SaveName + ".zxsav"))) return "Save game '" + SaveName + "' not found.";
+            if (Mode == "save" && !File.Exists(Path.Combine(MultiplayerFolder(), SaveName + ".zxsav"))) return "Save game '" + SaveName + "' not found.";
             Slot notReady = Slots.FirstOrDefault(s => s.Taken && !s.Ready);
             if (notReady != null) return notReady.Name + " is not ready.";
             return null;
@@ -453,7 +465,7 @@ namespace TABMultiplayer.Net
         /// <summary>Host: send the save SaveName to every other player, tell them to start, and start here too.</summary>
         private static bool SendSaveAndStart(List<int> players, string settlements)
         {
-            string folder = ZXGame.get_SaveGameFolder();
+            string folder = MultiplayerFolder();
             var files = new List<(string Ext, byte[] Data)>();
             foreach (string ext in new[] { ".zxsav", ".zxcheck", Settlements.Settlements.SidecarExtension })
             {
@@ -1357,7 +1369,7 @@ namespace TABMultiplayer.Net
             else
             {
                 Lockstep.StartSession(IsHost, LocalPlayer, links, _gamePlayers, inputDelay, SaveName);
-                string saveFolder = IsHost ? ZXGame.get_SaveGameFolder() : SessionSaveFolder();
+                string saveFolder = IsHost ? MultiplayerFolder() : SessionSaveFolder();
                 Replay.BeginRecording(_gameStartArg, SaveName, _gamePlayers, _gameSettlements, saveFolder);
                 Determinism.ReplayFeed.Start();
             }
@@ -1422,6 +1434,7 @@ namespace TABMultiplayer.Net
             AutoSession.Frame();
             Replay.Frame();
             WatchMainMenu();
+            CampaignGuard.Frame();
             LogShipper.Frame();
             UI.PendingBuildGhosts.Frame();
             if (!_unpausePending && !_pendingLevel && Current == Phase.InGame && !Resyncing) { UI.LocalControlGroups.Frame(); Determinism.ReplayFeed.Frame(); }

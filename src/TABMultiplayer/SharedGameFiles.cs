@@ -30,21 +30,39 @@ namespace TABMultiplayer
 
         /// <summary>
         /// Savegames are encrypted with a password derived from their FILE NAME, so a renamed copy can't be read.
-        /// Instances 2+ therefore get their own save folder (Saves.i2, ...) and keep the original file names.
+        /// Test windows 2+ therefore get their own save folder (Saves.tests.i2, ...) and keep the original file names.
+        /// A session game (from its start until it ends) redirects into a subfolder; the campaign never does (2026-12-05:
+        /// players lost their campaign progress, see CampaignGuard).
         /// </summary>
         [HarmonyPatch(typeof(ZX.ZXGame), nameof(ZX.ZXGame.get_SaveGameFolder))]
-        private static class SaveFolderPatch
+        internal static class SaveFolderPatch
         {
+            [ThreadStatic] private static bool _plain;
+
+            /// <summary>This window's own save folder without the session redirect: Saves (Saves.tests[.iN] in test windows).</summary>
+            internal static string PlainFolder()
+            {
+                _plain = true;
+                try { return ZX.ZXGame.get_SaveGameFolder(); }
+                finally { _plain = false; }
+            }
+
             [HarmonyPostfix]
             private static void Postfix(ref string __result)
             {
                 if (__result == null) return;
                 string folder = __result.TrimEnd('\\', '/') + Determinism.SaveRestorer.FolderSuffix;
-                // Steam co-op client: the host's save is kept apart, so it never overwrites a save of the friend's own.
-                if (Net.Session.UseSessionSaveFolder) folder = Path.Combine(folder, Net.Session.SessionSaveFolderName);
-                // Host of a lobby or session game: multiplayer saves have their own folder (user, 2026-12-01), only listed in
-                // the multiplayer lobby, so they never mix with (or overwrite) single-player saves.
-                else if (Net.Session.UseMultiplayerSaveFolder) folder = Path.Combine(folder, Net.Session.MultiplayerSaveFolderName);
+                string plain = folder;
+                if (!_plain && !CampaignGuard.CampaignActive())
+                {
+                    // Steam co-op client: the host's save is kept apart, so it never overwrites a save of the friend's own.
+                    if (Net.Session.UseSessionSaveFolder) folder = Path.Combine(folder, Net.Session.SessionSaveFolderName);
+                    // Host of a session game: multiplayer saves have their own folder (user, 2026-12-01), only listed in
+                    // the multiplayer lobby, so they never mix with (or overwrite) single-player saves. The lobby itself uses
+                    // Session.MultiplayerFolder() explicitly, so the main menu and the campaign always see Saves.
+                    else if (Net.Session.UseMultiplayerSaveFolder) folder = Path.Combine(folder, Net.Session.MultiplayerSaveFolderName);
+                }
+                if (folder != plain) CampaignGuard.NoteRedirect(folder);
                 if (folder == __result) return;
                 if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
                 __result = folder;
