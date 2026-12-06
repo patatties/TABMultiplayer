@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-06
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Decision | **Show the other settlements' energy areas in their colour whenever the own one shows** ([UI/EnergyOverlays.cs](src/TABMultiplayer/UI/EnergyOverlays.cs)). The game draws the own area as one scene object (`ZXSystem_GameLevel._OMapEnergy`: the cell picture tiled over the map, masked by the minimap's energy image, styled per map theme), visible while placing a building, holding the energy key, or with an energy building selected. We add the same object per other (not fallen) settlement, masked by that settlement's grid (`EnergyGrids.LayerOf`, read only) and drawn in its colour (`Colors.MapColor`: a cell picture of our own with a light fill and a solid edge, opacity 0.7; tinting the game's cell picture via ColorHue came out grey), visible exactly when the game's is. A mask is rebuilt only when that grid changed (new `EnergyGrids.VersionOf`, a display-only counter) and never next to a running tick. Claude's default: in versus an enemy's area shows only on cells the own fog of war has explored. Building rules unchanged. Test action `EnergyOverlayTest` (run-tests). | User: "als je je eigen energy gebied ziet, bijv bij bouwen van iets, dan is het ook handig als je in de kleur van je coop of VS mensen hun gebied ziet." |
+
 ## 2026-12-05
 
 | Who | Kind | What | Why |
