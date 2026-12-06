@@ -66,6 +66,8 @@ namespace TABMultiplayer.Extras
                 {
                     ["log"] = (Action<string>)(m => Log.Info(m)),
                     ["error"] = (Action<string, Exception>)((m, e) => { if (e != null) Log.Error(m, e); else Log.Error(m); }),
+                    // Presentation only: another player's unit (rank-up message and sound stay with its owner).
+                    ["foreign"] = (Func<object, bool>)(o => o is DXVision.DXEntity de && TABMultiplayer.Settlements.Alerts.Foreign(de)),
                 };
                 _entry.GetMethod("Init").Invoke(null, new object[] { services });
                 _rankOf = (Func<object, int>)Delegate.CreateDelegate(typeof(Func<object, int>), _entry.GetMethod("RankOf"));
