@@ -8,6 +8,13 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-06
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| Claude | Change | **The Great Telescope ("The Silent Beholder") reveals the map deterministically** ([Determinism/TelescopeReveal.cs](src/TABMultiplayer/Determinism/TelescopeReveal.cs)). The game sets `ZXLevelState.ShowFullMap` in `CommandCenter.OnUpdateSceneObject`: render code, per drawn frame and only for a Command Center on screen. Now that write does nothing in a deterministic game; between two ticks (frame start, before the orders) every PC sets the flag, and turns the fog and shadow off as `ZXSystem_GameLevel.OnStartFrame` would, as soon as a standing Command Center has a finished telescope. The same render code switched the Command Center's rotating sprite to the telescope, and `CRotatingEngine.OnUpdate` (simulation) draws seeded random numbers on that sprite's frame count: that switch now also happens between two ticks on every PC (found with the new test: random draws apart ~50 ticks after the reveal). Tested: co-op 1534 ticks and versus 820 ticks in sync after the telescope, screenshots show the whole map in both co-op windows and only in the builder's window in versus. Test switch `TestTelescopeAtTick` (settlement 2's Command Center gets the telescope at 99% at that tick). | User, 2026-12-06: in a co-op game the builder's partner got the whole map, the builder not, and shortly after they desynced and the partner dropped. Only the PC whose camera showed the finished telescope got the reveal, and the simulation reads that flag (fog layers in `SysMiniMapUpdater`, `FogEnabled`: zombies that wake when watched, building on explored cells), so the PCs drifted apart. |
+| Claude | Decision | **Telescope vision: co-op shared, versus only the builder.** Co-op shares the fog, so the whole map for everyone (as in single player). In versus the simulation's flag stays off; only the builder's own screen shows the whole map (`VersusFog` asks whether the own settlement has a finished telescope). | Versus has its own fog per settlement; a wonder of one player should not lift the fog of the opponents. Keeping the simulation flag off in versus keeps the simulation the same on every PC and gives no one the opponent's vision. |
+
 ## 2026-12-05
 
 | Who | Kind | What | Why |

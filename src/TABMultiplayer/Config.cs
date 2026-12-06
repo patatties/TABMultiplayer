@@ -173,6 +173,8 @@ namespace TABMultiplayer
 
         /// <summary>Test only: settlement 2's Command Center is destroyed at this tick (0 = never).</summary>
         public int TestDestroySettlement2AtTick { get; private set; }
+        /// <summary>Test only: settlement 2's Command Center (the first one without settlements) gets the Great Telescope at this tick, almost finished (0 = never; Determinism.TelescopeReveal).</summary>
+        public int TestTelescopeAtTick { get; private set; }
         /// <summary>Test only: at this tick every Command Center gets lethal damage, in ID order (a lost game; Settlements.TestLose).</summary>
         public int TestLoseAtTick { get; private set; }
         /// <summary>Test only: instance 2 holds back every Nth boundary's orders for one frame, as a PC whose input came late (0 = never).</summary>
@@ -660,6 +662,7 @@ RestoreSaveOnStart =
                 config.TestSelectAnyInstance2 = GetBool(values, "TestSelectAnyInstance2", false);
                 config.TestRich = GetBool(values, "TestRich", false);
                 config.TestDestroySettlement2AtTick = GetInt(values, "TestDestroySettlement2AtTick", 0);
+                config.TestTelescopeAtTick = GetInt(values, "TestTelescopeAtTick", 0);
                 config.TestLoseAtTick = GetInt(values, "TestLoseAtTick", 0);
                 config.TestStallInstance2Every = GetInt(values, "TestStallInstance2Every", 0);
                 config.TestOldOrderPlacement = GetBool(values, "TestOldOrderPlacement", false);
