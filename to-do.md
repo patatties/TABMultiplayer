@@ -72,6 +72,7 @@ suspects are under Now. Most valuable first:
 - [ ] **Catch-up** with a slower PC: the log line "DeterministicClock: N catch-up ticks" shows it working. Does the game stay at full speed for everyone?
 - [ ] **Chat in the game:** Enter opens a line, Enter sends. Readable? (Enter no longer jumps to the Command Center in multiplayer.)
 - [ ] **Steam friends list** (rich presence): friends see "In a co-op lobby (2/4)" or "Playing co-op (2 players)", grouped as one party. Not tested yet: needs a real Steam lobby.
+- [ ] **One skull per horde** (2026-12-06): in co-op a day horde shows a skull per settlement on the minimap. Do they follow their hordes, and is it clear which horde goes where? In versus: is a horde heading for the other settlement hidden outside the own vision?
 - [ ] **Map ping:** Alt+click on the map and on the minimap. Do the others see the pulse and the line "X pinged the map"?
 - [ ] **Build check:** one player on an older mod version must see "Different mod version" (step 7 of [docs/steam-test.md](docs/steam-test.md)).
 

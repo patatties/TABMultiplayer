@@ -251,6 +251,9 @@ namespace TABMultiplayer
         /// <summary>Test only: TestWaveAtTick brings the last wave (the final swarm) instead of the first.</summary>
         public bool TestWaveLast { get; private set; }
 
+        /// <summary>Test only: TestWaveAtTick brings the first wave with a minimap skull that is not the final swarm.</summary>
+        public bool TestWaveSkull { get; private set; }
+
         /// <summary>Test only: at this tick a unit of the last settlement takes the first gold item on the map.</summary>
         public int TestPickupAtTick { get; private set; }
         public bool TestOldInputContext { get; private set; }
@@ -690,6 +693,7 @@ RestoreSaveOnStart =
                 config.TestViewAllyAtTick = GetInt(values, "TestViewAllyAtTick", 0);
                 config.TestWaveAtTick = GetInt(values, "TestWaveAtTick", 0);
                 config.TestWaveLast = GetBool(values, "TestWaveLast", false);
+                config.TestWaveSkull = GetBool(values, "TestWaveSkull", false);
                 config.TestPickupAtTick = GetInt(values, "TestPickupAtTick", 0);
                 config.TestOldInputContext = GetBool(values, "TestOldInputContext", false);
                 config.TestOldCursorContext = GetBool(values, "TestOldCursorContext", false);
