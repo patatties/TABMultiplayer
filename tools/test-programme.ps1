@@ -2,7 +2,7 @@
 # real LAN lobby: AutoSessionAddress=lan), one batch at a time through run-tests.ps1, each step PASS/FAIL from log lines,
 # and canary single-player saves that must survive every step untouched.
 #
-#   .\tools\test-programme.ps1                           # release gate: 3 batches (coop, replay-verify, features), ~8 min
+#   .\tools\test-programme.ps1                           # release gate: 3 batches (coop, replay-verify, features), ~11 min
 #   .\tools\test-programme.ps1 -Full                     # + the extra steps (~35 min), after big simulation/network changes
 #   .\tools\test-programme.ps1 -Only coop,replay-verify
 #   .\tools\test-programme.ps1 -List                     # the steps and what they check; starts nothing
