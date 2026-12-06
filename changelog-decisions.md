@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-06
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| Claude | Change | **Economy totals per settlement no longer scan every entity** ([Settlements/Economy.cs](src/TABMultiplayer/Settlements/Economy.cs) `StatsPatch`, `Settlements.OwnersOf`). Only Building, Human and DeffensiveMachine (the types `UpdateResourcesStats` reads) get their team hidden per settlement; no LINQ, reused per-thread buffers, owners looked up under one lock. Same totals. Measured 2 windows, "Co-op 2026-12-03 1739" (75k entities), Profile: master 45-48 fps, fix 48-49 fps, both 30 t/s. | User reported about half the FPS after build-20261206-1135. 0038 vs 1135 measured the same on the laptop (see to-do); a stack sample showed this scan at ~13-16% of the main thread (every drawn frame) and of the logic task (tick end), older than both builds. |
+
 ## 2026-12-05
 
 | Who | Kind | What | Why |
