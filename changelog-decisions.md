@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-06
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Change | **One skull per horde on the minimap** ("in coop is bij een day-horde maar 1 doodshoofdje ... Zorg dat daar per horde een doodshoofdje is"; [Settlements/SwarmSkulls.cs](src/TABMultiplayer/Settlements/SwarmSkulls.cs)). The game draws one skull per wave generator (`ZXMiniMapIndicatorInfectedSwarn`, at the average cell of its zombies); the mod splits each wave over the standing settlements (SwarmTargets), so that average sat between the hordes. Now the zombies of every skull are grouped by their target settlement (SwarmTargets' own rule, on the standing list the simulation used last, never rebuilt from display code) at the game's indicator update, and the minimap shows one skull per group at its own average cell: the game's object for the first, extra copies (same picture, blink, edge arrow and help text) for the others. Display only: the indicator list is level state (saved), so it is untouched. Versus: a horde heading for another settlement shows only where the own settlement sees it (VersusFog); spectators see all. Solo and one-settlement are unchanged (one target). Log: `SwarmSkulls: N skull(s) on the minimap: s1@x,y n=..; s2@...`. Test switch `TestWaveSkull=true` (with `TestWaveAtTick`): the first wave that has a skull and is not the final swarm. Tested: 2 windows, co-op new map: final swarm 8 skulls (4 generators x 2), a day swarm 2 skulls moving apart to each Command Center, the same in both windows; sync identical (980 and 4843 ticks); standard test round ALL PASS. | One skull for two hordes hid where the second horde went. |
+
 ## 2026-12-05
 
 | Who | Kind | What | Why |
