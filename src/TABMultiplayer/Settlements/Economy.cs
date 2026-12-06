@@ -684,9 +684,21 @@ namespace TABMultiplayer.Settlements
         [HarmonyPatch]
         private static class UiMethodsPatch
         {
+            // 2026-12-06 (user, co-op as player 2: "enough resources for a market, but it would not let me select it; sometimes
+            // it said not enough resources", flickering like the repair-all button): three more UI evaluations ran in
+            // SetCamera before the tick with the simulation's settlement loaded (the last one the tick worked for):
+            //  - ZXGame.OnStartFrame (ZXGame.cs r.1817): the hover tooltips. A build button's tooltip runs Build.IsEnabledFor
+            //    (can we pay, colonists needed per own market, OwnCounts) and showed the other settlement's verdict;
+            //  - ZXSystem_GameLevel.ShouldRefreshCommandsUi (r.5345): the command panel refresh compared the other
+            //    settlement's resources and research with the own values cached by UpdateCommands, so the panel was
+            //    refreshed at odd moments and not when the own resources changed;
+            //  - ZXSystem_GameLevel.GetStructuresToRepairButtonState (r.1615, called r.2462): the repair-all button.
+            // All three are display only. Never next to a running tick (EnterUiCall refuses then: keep the old state).
             private static IEnumerable<MethodBase> TargetMethods() =>
-                new[] { "UpdateResourcesInfo", "UpdateCommands", "UpdateEntityInfo" }
-                    .Select(n => (MethodBase)AccessTools.Method(typeof(ZXSystem_GameLevel), n)).Where(m => m != null);
+                new[] { "UpdateResourcesInfo", "UpdateCommands", "UpdateEntityInfo", "ShouldRefreshCommandsUi", "GetStructuresToRepairButtonState" }
+                    .Select(n => (MethodBase)AccessTools.Method(typeof(ZXSystem_GameLevel), n))
+                    .Concat(new[] { (MethodBase)AccessTools.Method(typeof(ZXGame), "OnStartFrame") })
+                    .Where(m => m != null);
 
             [HarmonyPrefix]
             private static void Prefix(out (int economy, CcSwap cc) __state) => __state = EnterUiCall();
