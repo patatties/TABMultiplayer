@@ -517,6 +517,101 @@ namespace TABMultiplayer.Settlements
             }
         }
 
+        /// <summary>The local player's settlement for the "repair all" button on screen (0 = no filter). Display only.</summary>
+        private static int LocalRepairSettlement() =>
+            !Active || ApplyingOrder ? 0 : SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+
+        private static readonly Func<Structure, bool> IsStructureToRepair =
+            AccessTools.MethodDelegate<Func<Structure, bool>>(AccessTools.Method(typeof(ZXSystem_GameLevel), "IsStructureToRepair"));
+
+        /// <summary>
+        /// The "repair all" button's number and enabled state (ZXSystem_GameLevel.GetStructuresToRepairButtonState, run
+        /// by the UI update): only the local player's own damaged buildings. Display only, no simulation state.
+        /// </summary>
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), "GetStructuresToRepairButtonState")]
+        private static class RepairButtonStatePatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(out bool anyAvailable, out int count)
+            {
+                anyAvailable = false;
+                count = 0;
+                int s = LocalRepairSettlement();
+                if (s == 0) return true;
+                ZX.Commands.Repair repair = ZX.Commands.ZXCommand.Get<ZX.Commands.Repair>();
+                foreach (Structure item in ZXGame.get_Current().EntitiesOfType<Structure>())
+                {
+                    if (!IsStructureToRepair(item) || OwnerOf(item) != s) continue;
+                    count++;
+                    if (!anyAvailable && repair.IsEnabledFor(item)) anyAvailable = true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>The tooltip's list of damaged buildings: only the local player's own. Display only.</summary>
+        public static IEnumerable<Structure> TooltipStructuresToRepair(ZXSystem_GameLevel level)
+        {
+            int s = LocalRepairSettlement();
+            IEnumerable<Structure> all = level.GetStructuresToRepair();
+            return s == 0 ? all : all.Where(b => OwnerOf(b) == s);
+        }
+
+        /// <summary>The tooltip's "can any be repaired" check: only the local player's own. Display only.</summary>
+        public static IEnumerable<Structure> TooltipStructuresToRepairAvailable(ZXSystem_GameLevel level)
+        {
+            int s = LocalRepairSettlement();
+            IEnumerable<Structure> all = level.GetStructuresToRepairAvailable();
+            return s == 0 ? all : all.Where(b => OwnerOf(b) == s);
+        }
+
+        /// <summary>
+        /// The "repair all" tooltip (an anonymous method in ZXSystem_GameLevel, found by its IL: it calls
+        /// GetStructuresToRepair and uses "NoNeedRepair"): its calls go to the two helpers above, so the tooltip counts
+        /// only the local player's own buildings (the calls may be inlined, so they are rewritten in the caller).
+        /// </summary>
+        [HarmonyPatch]
+        private static class RepairTooltipPatch
+        {
+            private static readonly System.Reflection.MethodInfo ToRepair =
+                AccessTools.Method(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.GetStructuresToRepair));
+            private static readonly System.Reflection.MethodInfo Available =
+                AccessTools.Method(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.GetStructuresToRepairAvailable));
+
+            private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+            {
+                var found = new List<System.Reflection.MethodBase>();
+                foreach (Type t in new[] { typeof(ZXSystem_GameLevel) }.Concat(typeof(ZXSystem_GameLevel).GetNestedTypes(AccessTools.all)))
+                {
+                    foreach (System.Reflection.MethodInfo m in t.GetMethods(AccessTools.allDeclared))
+                    {
+                        if (m.IsAbstract || m.ContainsGenericParameters || m.GetMethodBody() == null) continue;
+                        try
+                        {
+                            List<CodeInstruction> il = PatchProcessor.GetOriginalInstructions(m);
+                            if (il.Any(ci => Equals(ci.operand, ToRepair)) && il.Any(ci => Equals(ci.operand, "NoNeedRepair"))) found.Add(m);
+                        }
+                        catch
+                        {
+                            // not readable: not ours
+                        }
+                    }
+                }
+                Log.Info("Settlements: repair-all tooltip method(s) found: " + found.Count + (found.Count == 1 ? "" : " (expected 1)"));
+                return found;
+            }
+
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                foreach (CodeInstruction ins in instructions)
+                {
+                    if (ins.Calls(ToRepair)) { ins.opcode = System.Reflection.Emit.OpCodes.Call; ins.operand = AccessTools.Method(typeof(Settlements), nameof(TooltipStructuresToRepair)); }
+                    else if (ins.Calls(Available)) { ins.opcode = System.Reflection.Emit.OpCodes.Call; ins.operand = AccessTools.Method(typeof(Settlements), nameof(TooltipStructuresToRepairAvailable)); }
+                    yield return ins;
+                }
+            }
+        }
+
         /// <summary>The local player selects only units and buildings of the own settlement (view only, per PC).</summary>
         [HarmonyPatch(typeof(CSelectable), nameof(CSelectable.Selected), MethodType.Setter)]
         private static class LocalSelectionPatch
