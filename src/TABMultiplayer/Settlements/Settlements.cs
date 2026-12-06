@@ -207,6 +207,24 @@ namespace TABMultiplayer.Settlements
             VersusRules.Process();
         }
 
+        /// <summary>
+        /// A neutral building joined the colony on this tick (NeutralJoin): it gets the settlement of the unit that took
+        /// it, or of the nearest start. Simulation, logic tick, the same on every PC.
+        /// </summary>
+        public static void AssignJoined(DXEntity e, int settlement, string how)
+        {
+            if (!Active || e == null || settlement <= 0) return;
+            bool added = false;
+            lock (Gate) if (!Owner.ContainsKey(e.ID)) { Owner[e.ID] = settlement; added = true; }
+            if (!added) return;
+            Log.Info("Settlements: " + (e.Template?.Name ?? e.GetType().Name) + " #" + e.ID + " at " + e.Cell + " joined -> settlement " + settlement
+                     + " (" + how + ", tick " + DeterministicClock.Ticks + ")");
+            MayorParams.PointAtOwn(e);
+            VersusRules.Enqueue(e);
+        }
+
+        internal static int NearestStartOf(Point cell) => NearestStart(cell);
+
         private static bool _cameraDone;
         private static System.Diagnostics.Stopwatch _cameraCheckAt;
 
