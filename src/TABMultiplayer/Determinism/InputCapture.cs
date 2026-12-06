@@ -162,7 +162,7 @@ namespace TABMultiplayer.Determinism
         }
 
         /// <summary>A live input by the local player that will go through lockstep (not a replay or nested call).</summary>
-        private static bool IsLiveNetworkInput => Active && Net.Lockstep.Active && !_replaying && _depth == 0;
+        internal static bool IsLiveNetworkInput => Active && Net.Lockstep.Active && !_replaying && _depth == 0;
 
         /// <summary>
         /// A deferred command still needs the UI part of OnSelectedTargetForCurrentCommand right away, or the local

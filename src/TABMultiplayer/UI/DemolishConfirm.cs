@@ -24,8 +24,13 @@ namespace TABMultiplayer.UI
     /// question does not come on top): InputCapture then captures and sends it exactly as a direct click would. "No" does
     /// nothing. UI only: no simulation state is written, and nothing goes over the network until "Yes".
     ///
+    /// The game asks its own question when the selection is every building of its type, or one that may exist only once.
+    /// In a lockstep session that question came only inside the applied order, where InputCapture swallows it, so such a
+    /// demolish did nothing on any PC (found 2026-12-06). For live input in a session it is asked here instead, with the
+    /// game's own text, and after "Yes" the order goes with Alert = false. One question only: more than 3 buildings gets ours.
+    ///
     /// Not asked: replays and orders being applied (another player's or our own, InputCapture.IsReplaying; those calls come
-    /// from InputCapture), the test bots (alertWhenAllSelected: false), and units (Dismiss).
+    /// from InputCapture), and the test bots (alertWhenAllSelected: false). Units (Dismiss) never count towards the 3, only the game's question applies to them.
     /// </summary>
     internal static class DemolishConfirm
     {
@@ -33,6 +38,7 @@ namespace TABMultiplayer.UI
 
         private static ZXWindow _window;
         private static Action _yes, _no;
+        private static bool _asking;
 
         /// <summary>The question is on screen (tests).</summary>
         internal static bool IsOpen => _window != null;
@@ -51,11 +57,29 @@ namespace TABMultiplayer.UI
         }
 
         /// <summary>The question (also the ui-check command "demolish").</summary>
-        internal static void Ask(int count, Action onYes, Action onNo)
+        internal static void Ask(int count, Action onYes, Action onNo) => Ask("Demolish", "Demolish " + count + " buildings?", onYes, onNo);
+
+        private static void Ask(string title, string text, Action onYes, Action onNo)
         {
             _yes = () => { _window = null; onYes?.Invoke(); };
             _no = () => { _window = null; onNo?.Invoke(); };
-            _window = ZXMessageBox.AskYesNo("Demolish", "Demolish " + count + " buildings?", _yes, _no);
+            _asking = true;
+            try { _window = ZXMessageBox.AskYesNo(title, text, _yes, _no); }
+            finally { _asking = false; }
+        }
+
+        /// <summary>
+        /// The game's own condition for its "all of this type" question in OnSelectedTargetForCurrentCommand: more than one
+        /// selected and that is every entity of the current type in the game, or the first selected (lowest ID, the order the
+        /// applied order sees) may exist only once.
+        /// </summary>
+        private static bool GameWouldAsk(ZXEntity current)
+        {
+            if (current == null) return false;
+            List<ZXEntity> selected = CSelectable.AllSelected.ToList().Select(s => s?.Entity as ZXEntity).Where(z => z != null).OrderBy(z => z.ID).ToList();
+            if (selected.Count == 0) return false;
+            return (selected.Count > 1 && selected.Count == ZXGame.get_Current().EntitiesOfType(current.GetType()).Count())
+                   || selected[0].get_Params().MaxInstances == 1;
         }
 
         /// <summary>Answer the open question as if the player clicked Yes or No (tests).</summary>
@@ -78,20 +102,27 @@ namespace TABMultiplayer.UI
                     if (!alertWhenAllSelected || !(__instance._CurrentCommand is Destroy destroy)) return true;
                     if (Determinism.InputCapture.IsReplaying || Determinism.InputCapture.ApplyingRemote) return true;
                     List<ZXEntity> buildings = Demolishable(destroy);
-                    if (buildings.Count <= AskAbove) return true;
+                    // The game's own "all of this type" question would be asked inside the applied order, where it is swallowed
+                    // (InputCapture.SuppressQuestionsPatch): the order then did nothing on any PC. Ask it here instead.
+                    ZXEntity current = CSelectable.get_CurrentEntitySelected();
+                    bool gameAsks = Determinism.InputCapture.IsLiveNetworkInput && GameWouldAsk(current);
+                    if (buildings.Count <= AskAbove && !gameAsks) return true;
                     if (IsOpen) return false; // already asking (the hotkey pressed again)
 
+                    // What "Yes" orders: the buildings asked about, or (the game's question) the selection as the game sees it.
+                    List<ZXEntity> targets = buildings.Count > AskAbove ? buildings
+                        : CSelectable.AllSelected.ToList().Select(s => s?.Entity as ZXEntity).Where(z => z != null && !z.Disposed).OrderBy(z => z.ID).ToList();
                     // Leave the command mode as the game's own "No" does; the click goes on only after "Yes".
                     __instance.CancelSelectingTarget();
                     __instance.UpdateCommands();
-                    Log.Info("DemolishConfirm: asking before demolishing " + buildings.Count + " buildings");
-                    Ask(buildings.Count, () =>
+                    Log.Info("DemolishConfirm: asking before demolishing " + targets.Count + (buildings.Count > AskAbove ? " buildings" : " (the game's all-of-this-type question)"));
+                    Action onYes = () =>
                     {
                         var level = ZXSystem_GameLevel.get_Current();
                         if (level == null) return;
                         // The same buildings as asked about (the selection may have changed while the question was open).
                         CSelectable.UnSelectAll();
-                        foreach (ZXEntity b in buildings)
+                        foreach (ZXEntity b in targets)
                         {
                             CSelectable cs = b.Disposed ? null : b.get_CSelectable();
                             if (cs != null) cs.Selected = true;
@@ -99,9 +130,12 @@ namespace TABMultiplayer.UI
                         level._CurrentCommand = destroy;
                         level._WasCurrentCommandActivated = false;
                         level._CurrentTarget.Clear();
-                        Log.Info("DemolishConfirm: yes, demolishing " + buildings.Count(b => !b.Disposed) + " buildings");
-                        level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: false);
-                    }, () => Log.Info("DemolishConfirm: no, nothing demolished"));
+                        Log.Info("DemolishConfirm: yes, demolishing " + targets.Count(b => !b.Disposed));
+                        level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: false); // recorded with Alert = false: no question on any PC
+                    };
+                    Action onNo = () => Log.Info("DemolishConfirm: no, nothing demolished");
+                    if (buildings.Count > AskAbove) Ask(buildings.Count, onYes, onNo);
+                    else Ask(destroy.GetName(current), string.Format(ZXSystem.W("QuestionDeleteAll"), destroy.GetName(current), current.Name), onYes, onNo);
                     return false;
                 }
                 catch (Exception ex)
@@ -119,13 +153,52 @@ namespace TABMultiplayer.UI
         //  B. "No": after 3 s still nothing demolished.
         //  C. again, "Yes": after 3 s (lockstep applied it) all 4 are gone.
         //  D. 2 other buildings, Demolish: no question, and after 3 s both are gone.
+        //  E. all buildings of one type (2-3) or a unique one: one question (the game's), nothing demolished while open,
+        //     "Yes": no question swallowed in the applied order, all gone (before the fix: no question, nothing demolished).
         // Results: "DemolishTest: PASS ..." (INFO) or "DemolishTest: FAIL ..." (ERROR).
 
         private static readonly Stopwatch TestPoll = Stopwatch.StartNew();
         private static readonly Stopwatch TestWait = new Stopwatch();
         private static int _testStep;
         private static long _testWaitMs;
-        private static List<ZXEntity> _testFour, _testTwo;
+        private static List<ZXEntity> _testFour, _testTwo, _testAll;
+        private static int _otherQuestions, _otherQuestionsAtStep, _suppressedQuestions, _suppressedAtStep;
+
+        /// <summary>Counts yes/no questions shown that are not ours (the game's own "all of this type" question).</summary>
+        [HarmonyPatch(typeof(ZXMessageBox), nameof(ZXMessageBox.AskYesNo))]
+        private static class CountQuestionsPatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(ZXWindow __result)
+            {
+                if (_asking) return;
+                if (__result != null) _otherQuestions++;
+                else _suppressedQuestions++; // InputCapture.SuppressQuestionsPatch: a question inside an applied order
+            }
+        }
+
+        private static bool GameQuestionOpen() => _otherQuestions != _otherQuestionsAtStep;
+
+        /// <summary>
+        /// The own buildings of one type that are all of that type in the game (2 or 3), or one building of which only one
+        /// may exist: the cases where the game asks its own "all of this type" question. Null if the save has none.
+        /// </summary>
+        private static List<ZXEntity> AllOfOneType()
+        {
+            int own = Settlements.Settlements.Active ? Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer) : 0;
+            List<ZXEntity> mine = DXGame.Current.Entities.OfType<Structure>().Cast<ZXEntity>()
+                .Where(z => !z.Disposed && z.InScene && z.Team == ZXTeamType.Player && !(z is CommandCenter) && z.get_Params().CanBeDestroyed)
+                .Where(z => own == 0 || Settlements.Settlements.OwnerOf(z) == own)
+                .Where(z => z.get_CCommandable()?.AvailableCommands?.OfType<Destroy>().FirstOrDefault() is Destroy d && d.IsEnabledFor(z))
+                .OrderBy(z => z.ID).ToList();
+            foreach (var g in mine.GroupBy(z => z.GetType()).OrderBy(g => g.Key.Name, StringComparer.Ordinal))
+            {
+                int total = ZXGame.get_Current().EntitiesOfType(g.Key).Count();
+                if (total >= 2 && total <= 3 && g.Count() == total) return g.ToList();
+            }
+            ZXEntity unique = mine.FirstOrDefault(z => z.get_Params().MaxInstances == 1);
+            return unique == null ? null : new List<ZXEntity> { unique };
+        }
 
         [HarmonyPatch(typeof(DXGame), "SetCamera")]
         private static class TestFramePatch
@@ -232,6 +305,24 @@ namespace TABMultiplayer.UI
                     break;
                 case 4:
                     TestCheck("D: 2 buildings: both demolished", AllGone(_testTwo), Alive(_testTwo));
+                    _testAll = AllOfOneType();
+                    if (_testAll == null) { Log.Error("DemolishTest: FAIL E: no building type with only 2-3 buildings (all own) and no unique building"); _testStep = 0; break; }
+                    Log.Info("DemolishTest: E: all buildings of one type / a unique building: " + string.Join(", ", _testAll.Select(b => b.GetType().Name + " " + b.ID)));
+                    _otherQuestionsAtStep = _otherQuestions;
+                    _suppressedAtStep = _suppressedQuestions;
+                    PressDemolish(_testAll);
+                    TestCheck("E: all of one type: one question is open", IsOpen, "no question");
+                    TestWaitFor(4000, 5); // a Shot at trigger + ~17 s shows it
+                    break;
+                case 5:
+                    TestCheck("E: nothing demolished while the question is open", AllAlive(_testAll), Alive(_testAll));
+                    AnswerForTest(true);
+                    TestWaitFor(3000, 6);
+                    break;
+                case 6:
+                    TestCheck("E: Yes: the question is closed (no second question)", !IsOpen && !GameQuestionOpen(), "a question is still open");
+                    TestCheck("E: no question swallowed inside the applied order", _suppressedQuestions == _suppressedAtStep, (_suppressedQuestions - _suppressedAtStep) + " swallowed");
+                    TestCheck("E: Yes: all demolished (through lockstep)", AllGone(_testAll), Alive(_testAll));
                     _testStep = 0;
                     Log.Info("DemolishTest: done");
                     break;
