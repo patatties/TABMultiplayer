@@ -124,6 +124,26 @@ namespace TABMultiplayer.Settlements
             }
         }
 
+        // A unit's own voice from its own update (user, 2026-12-06: "Sterf geluiden van mijn soldiers ... komen OOK door bij
+        // mijn coop partner"): CLife plays SoundsOnDie as a flat UnitVoices EntityVoice, heard on every PC wherever the camera
+        // is. Only the owner hears it now. World sounds at the unit (SoundsOnDestroy, shots: 3D) still play for everyone.
+        // The voice's pick uses DXRandom.Global inside SysSoundSystem, which SimRandom keeps off the simulation's generators.
+        [HarmonyPatch(typeof(SysSoundSystem), nameof(SysSoundSystem.PlayUniqueSound),
+            new[] { typeof(ZX.ZXSoundCategory), typeof(ZX.ZXUniqueSoundType), typeof(System.Collections.Generic.List<string>) })]
+        private static class OwnVoicePatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(ZX.ZXUniqueSoundType type, ref int __result)
+            {
+                if (type != ZX.ZXUniqueSoundType.EntityVoice || !Settlements.Active) return true;
+                DXEntity e = Settlements.Updating;
+                if (e == null || !Foreign(e)) return true;
+                if (_feedbackLogged++ < 8) Log.Info("Alerts: not heard here (voice of settlement " + Settlements.OwnerOf(e) + "'s " + (e.Template?.Name ?? e.GetType().Name) + ")");
+                __result = 0;
+                return false;
+            }
+        }
+
         // Messages about an entity (the Inn's new mercenaries, the train arriving at a Command Center): only for its owner.
         [HarmonyPatch(typeof(ZX.ZXSystem_GameLevel), nameof(ZX.ZXSystem_GameLevel.ShowEventMessageEntity))]
         private static class EntityMessagePatch
