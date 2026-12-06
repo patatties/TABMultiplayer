@@ -1649,7 +1649,7 @@ namespace TABMultiplayer.Net
                 bool levelShown = DXScene.Current?.RootObject is DXIsometricGridObject && zx != null && !zx.IsLoading && !zx.ChangingScene;
                 if (!levelShown) LevelVisible.Reset();
                 else if (!LevelVisible.IsRunning) LevelVisible.Start();
-                if (LevelVisible.Elapsed.TotalSeconds > 1 && !IsHost && !Replay.Playing && SaveFilter.Blocked > _blockedAtStart)
+                if (!IsHost && !Replay.Playing && SaveFilter.Blocked > _blockedAtStart) // at once: the level must not start running
                 {
                     // Security: the game's save reader skips a property whose type SaveFilter refused (an empty catch per
                     // property), so the level loads anyway, without that data. Never play on with it: leave and go back.
