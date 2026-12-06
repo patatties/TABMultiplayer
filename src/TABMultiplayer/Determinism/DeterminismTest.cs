@@ -276,7 +276,12 @@ namespace TABMultiplayer.Determinism
                 // PC (frame rate, catching up), so a payout could use older totals on one PC (found 2026-12-04: a replay's
                 // gold went another way at a payout, 4 runs in 5). Computed here at the end of every tick as well, the same
                 // on every PC. The computation reads the buildings and units only (no state of its own).
-                if (StatsOnTick && ZX.ZXLevelState.get_EnableUpdateResourceStats()) ZX.ZXLevelState.get_Current()?.UpdateResourcesStats();
+                if (StatsOnTick && ZX.ZXLevelState.get_EnableUpdateResourceStats())
+                {
+                    EnhancerCache.SimStats++; // simulation order: may rebuild the enhancer lists
+                    try { ZX.ZXLevelState.get_Current()?.UpdateResourcesStats(); }
+                    finally { EnhancerCache.SimStats--; }
+                }
                 long hashStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (Net.Lockstep.Active) Net.Lockstep.OnTickEnd(DeterministicClock.Ticks);
                 if (Profiler.Enabled) Profiler.Add("mod:lockstep state hash", System.Diagnostics.Stopwatch.GetTimestamp() - hashStart);
