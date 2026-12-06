@@ -178,6 +178,8 @@ namespace TABMultiplayer
 
         /// <summary>Test only: settlement 2's Command Center is destroyed at this tick (0 = never).</summary>
         public int TestDestroySettlement2AtTick { get; private set; }
+        /// <summary>Test only: settlement 2's Command Center (the first one without settlements) gets the Great Telescope at this tick, almost finished (0 = never; Determinism.TelescopeReveal).</summary>
+        public int TestTelescopeAtTick { get; private set; }
         /// <summary>Test only: at this tick every Command Center gets lethal damage, in ID order (a lost game; Settlements.TestLose).</summary>
         public int TestLoseAtTick { get; private set; }
         /// <summary>Test only: instance 2 holds back every Nth boundary's orders for one frame, as a PC whose input came late (0 = never).</summary>
@@ -256,6 +258,9 @@ namespace TABMultiplayer
         /// <summary>Test only: TestWaveAtTick brings the last wave (the final swarm) instead of the first.</summary>
         public bool TestWaveLast { get; private set; }
 
+        /// <summary>Test only: TestWaveAtTick brings the first wave with a minimap skull that is not the final swarm.</summary>
+        public bool TestWaveSkull { get; private set; }
+
         /// <summary>Test only: at this tick a unit of the last settlement takes the first gold item on the map.</summary>
         public int TestPickupAtTick { get; private set; }
         public bool TestOldInputContext { get; private set; }
@@ -305,6 +310,8 @@ namespace TABMultiplayer
         public bool TestTraceLoadIds { get; private set; }
         /// <summary>Test only: "Lucifer*2,Thanatos,Mutant,Titan@200" spawns these units next to player 1's Command Center at that tick (Settlements.TestSpawn).</summary>
         public string TestSpawnUnits { get; private set; } = "";
+        /// <summary>Test only: "SoldierRegular,Ranger,Titan" selects one unit of each in turn and opens its rank tooltip (UI.RankTooltipTest).</summary>
+        public string TestRankTooltip { get; private set; } = "";
         /// <summary>Test only (AutoSession host): Expert Veterancy on.</summary>
         public bool AutoSessionVeterancy { get; private set; }
 
@@ -666,6 +673,7 @@ RestoreSaveOnStart =
                 config.TestSelectAnyInstance2 = GetBool(values, "TestSelectAnyInstance2", false);
                 config.TestRich = GetBool(values, "TestRich", false);
                 config.TestDestroySettlement2AtTick = GetInt(values, "TestDestroySettlement2AtTick", 0);
+                config.TestTelescopeAtTick = GetInt(values, "TestTelescopeAtTick", 0);
                 config.TestLoseAtTick = GetInt(values, "TestLoseAtTick", 0);
                 config.TestStallInstance2Every = GetInt(values, "TestStallInstance2Every", 0);
                 config.TestOldOrderPlacement = GetBool(values, "TestOldOrderPlacement", false);
@@ -696,6 +704,7 @@ RestoreSaveOnStart =
                 config.TestViewAllyAtTick = GetInt(values, "TestViewAllyAtTick", 0);
                 config.TestWaveAtTick = GetInt(values, "TestWaveAtTick", 0);
                 config.TestWaveLast = GetBool(values, "TestWaveLast", false);
+                config.TestWaveSkull = GetBool(values, "TestWaveSkull", false);
                 config.TestPickupAtTick = GetInt(values, "TestPickupAtTick", 0);
                 config.TestOldInputContext = GetBool(values, "TestOldInputContext", false);
                 config.TestOldCursorContext = GetBool(values, "TestOldCursorContext", false);
@@ -717,6 +726,7 @@ RestoreSaveOnStart =
                 config.TestStatsOnTick = GetBool(values, "TestStatsOnTick", true);
                 config.TestTraceLoadIds = GetBool(values, "TestTraceLoadIds", false);
                 if (values.TryGetValue("TestSpawnUnits", out var spawn)) config.TestSpawnUnits = spawn.Trim();
+                if (values.TryGetValue("TestRankTooltip", out var rankTip)) config.TestRankTooltip = rankTip.Trim();
                 config.AutoSessionVeterancy = GetBool(values, "AutoSessionVeterancy", false);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
                 config.TestPhysicsOnTickThread = GetBool(values, "TestPhysicsOnTickThread", false);

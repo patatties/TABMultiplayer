@@ -111,6 +111,9 @@ namespace TABMultiplayer.Determinism
         public static int RecordedCount;
         public static int ReplayedCount;
 
+        /// <summary>A handler is being called by a replay or by lockstep applying an order (not live input of this PC).</summary>
+        internal static bool IsReplaying => _replaying;
+
         private static bool Active => SimRandom.Enabled && DXGame.IsIADeterministic;
 
         public static void Reset(string replayPath)
@@ -159,7 +162,7 @@ namespace TABMultiplayer.Determinism
         }
 
         /// <summary>A live input by the local player that will go through lockstep (not a replay or nested call).</summary>
-        private static bool IsLiveNetworkInput => Active && Net.Lockstep.Active && !_replaying && _depth == 0;
+        internal static bool IsLiveNetworkInput => Active && Net.Lockstep.Active && !_replaying && _depth == 0;
 
         /// <summary>
         /// A deferred command still needs the UI part of OnSelectedTargetForCurrentCommand right away, or the local

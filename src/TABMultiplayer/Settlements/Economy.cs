@@ -596,8 +596,17 @@ namespace TABMultiplayer.Settlements
                 int before = _loaded;
                 try
                 {
-                    List<ZXEntity> players = DXGame.Current.Entities.OfType<ZXEntity>().Where(e => e != null && !e.Disposed && e._Team == ZXTeamType.Player).ToList();
-                    var owners = players.Select(Settlements.OwnerOf).ToArray();
+                    // Only the entity types UpdateResourcesStats reads (its loops: Building, Human, DeffensiveMachine; the
+                    // team check is the only thing hidden). It used to scan every entity of the level (75k on a late
+                    // co-op save, 2026-12-06: ~13% of the main thread and the logic task, at every frame and tick end).
+                    List<ZXEntity> players = _statsPlayers ?? (_statsPlayers = new List<ZXEntity>(1024));
+                    players.Clear();
+                    AddPlayers<Building>(players);
+                    AddPlayers<Human>(players);
+                    AddPlayers<DeffensiveMachine>(players);
+                    if (_statsOwners == null || _statsOwners.Length < players.Count) _statsOwners = new int[players.Count + 256];
+                    int[] owners = _statsOwners;
+                    Settlements.OwnersOf(players, owners);
                     for (int s = 1; s <= Settlements.Count; s++)
                     {
                         Ensure(s);
@@ -611,10 +620,21 @@ namespace TABMultiplayer.Settlements
                 {
                     Ensure(before);
                     _inStats = false;
+                    _statsPlayers?.Clear(); // no references kept to a level's entities
                 }
                 return false;
             }
+
+            private static void AddPlayers<T>(List<ZXEntity> into) where T : ZXEntity
+            {
+                foreach (T e in DXGame.Current.EntitiesOfType<T>())
+                    if (e != null && !e.Disposed && e._Team == ZXTeamType.Player) into.Add(e);
+            }
         }
+
+        // Per thread: the totals run on the main thread (the game's per-frame call) and on the logic task (tick end).
+        [ThreadStatic] private static List<ZXEntity> _statsPlayers;
+        [ThreadStatic] private static int[] _statsOwners;
 
         /// <summary>
         /// Phase C step 4: not enough energy switches off a settlement's own biggest consumers, judged by its own energy
@@ -684,9 +704,21 @@ namespace TABMultiplayer.Settlements
         [HarmonyPatch]
         private static class UiMethodsPatch
         {
+            // 2026-12-06 (user, co-op as player 2: "enough resources for a market, but it would not let me select it; sometimes
+            // it said not enough resources", flickering like the repair-all button): three more UI evaluations ran in
+            // SetCamera before the tick with the simulation's settlement loaded (the last one the tick worked for):
+            //  - ZXGame.OnStartFrame (ZXGame.cs r.1817): the hover tooltips. A build button's tooltip runs Build.IsEnabledFor
+            //    (can we pay, colonists needed per own market, OwnCounts) and showed the other settlement's verdict;
+            //  - ZXSystem_GameLevel.ShouldRefreshCommandsUi (r.5345): the command panel refresh compared the other
+            //    settlement's resources and research with the own values cached by UpdateCommands, so the panel was
+            //    refreshed at odd moments and not when the own resources changed;
+            //  - ZXSystem_GameLevel.GetStructuresToRepairButtonState (r.1615, called r.2462): the repair-all button.
+            // All three are display only. Never next to a running tick (EnterUiCall refuses then: keep the old state).
             private static IEnumerable<MethodBase> TargetMethods() =>
-                new[] { "UpdateResourcesInfo", "UpdateCommands", "UpdateEntityInfo" }
-                    .Select(n => (MethodBase)AccessTools.Method(typeof(ZXSystem_GameLevel), n)).Where(m => m != null);
+                new[] { "UpdateResourcesInfo", "UpdateCommands", "UpdateEntityInfo", "ShouldRefreshCommandsUi", "GetStructuresToRepairButtonState" }
+                    .Select(n => (MethodBase)AccessTools.Method(typeof(ZXSystem_GameLevel), n))
+                    .Concat(new[] { (MethodBase)AccessTools.Method(typeof(ZXGame), "OnStartFrame") })
+                    .Where(m => m != null);
 
             [HarmonyPrefix]
             private static void Prefix(out (int economy, CcSwap cc) __state) => __state = EnterUiCall();

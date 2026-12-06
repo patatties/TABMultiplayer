@@ -55,7 +55,18 @@ namespace TABMultiplayer.Settlements
         internal static CommandCenter TargetFor(DXEntity zombie)
         {
             if (!Settlements.Active || zombie == null || !(zombie is Zombie)) return null;
-            List<CommandCenter> list = Standing();
+            return Pick(zombie, Standing());
+        }
+
+        /// <summary>
+        /// Display only (SwarmSkulls): the standing list the simulation used last, never rebuilt from here (a rebuild
+        /// outside the tick could hand the tick a list it would not have built itself).
+        /// </summary>
+        internal static List<CommandCenter> LastStanding => _standing;
+
+        /// <summary>The target of a zombie among <paramref name="list"/> (the simulation's rule, also used for display).</summary>
+        internal static CommandCenter Pick(DXEntity zombie, List<CommandCenter> list)
+        {
             if (list.Count < 2) return list.FirstOrDefault();
             if (zombie is ZombieGiant || zombie is ZombieMutant)
             {
@@ -120,7 +131,7 @@ namespace TABMultiplayer.Settlements
         private static readonly Dictionary<int, int> NextWork = new Dictionary<int, int>();
 
         /// <summary>New session game (every PC): the colonists' round-robin starts again.</summary>
-        public static void Reset() { NextWork.Clear(); _cacheTick = -1; _waveLogs = 0; }
+        public static void Reset() { NextWork.Clear(); _cacheTick = -1; _standing = new List<CommandCenter>(); _waveLogs = 0; SwarmSkulls.Reset(); }
 
         /// <summary>Colonists walk between the own settlement's buildings (looks; the same on every PC).</summary>
         [HarmonyPatch(typeof(ZX.Systems.SysColonists), nameof(ZX.Systems.SysColonists.GetNextWorkingBuilding))]

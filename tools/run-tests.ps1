@@ -19,7 +19,7 @@ param(
     # Comma-separated "<seconds>:<instance>:<action>", timed from the moment every instance's heartbeat
     # says Running. Actions: Space (post a Space key press to that window; the game drops keys of a window without
     # focus, so it does nothing in a TestBackground window: use PauseKey), PauseKey (the mod treats a trigger file as a pause key press), Kill (end that process), Close (close
-    # that window normally; the game saves on exit), SaveTest (host: Esc menu, Save), ExitTest (Exit (no save), then checks the save folder), ChatTest, PingTest, Shot, Freeze, UiTest, QueueTest, CanarySave-<name> (single-player: save as <name>).
+    # that window normally; the game saves on exit), SaveTest (host: Esc menu, Save), ExitTest (Exit (no save), then checks the save folder), ChatTest, PingTest, Shot, Freeze, UiTest, QueueTest, DemolishTest, CanarySave-<name> (single-player: save as <name>).
     # Instance k is the k-th game process started in the batch.
     [string]$Actions = "",
     [string]$Save = "alphabeta12",
@@ -88,6 +88,10 @@ public struct RECT { public int L, T, R, B; }
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "uitest$suffix.trigger") ""
             }
+            "DemolishTest" { # file trigger read by the mod (UI/DemolishConfirm.cs): the question before demolishing more than 3 buildings
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "demolishtest$suffix.trigger") ""
+            }
             "Freeze" { # file trigger read by the mod (Determinism/UiTest.cs): the main thread hangs 60 s, network stays up
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "freeze$suffix.trigger") ""
@@ -107,6 +111,11 @@ public struct RECT { public int L, T, R, B; }
             "EnergyAreaTest" { # file trigger read by the mod (Determinism/UiTest.cs): energy areas of settlements are exclusive
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "energyareatest$suffix.trigger") ""
+            }
+            "EnergyOverlayTest" { # file trigger (Determinism/UiTest.cs): ~8 s in build mode with the camera between the
+                # starts; the other settlements' energy areas must show in their colour (UI.EnergyOverlays): add a Shot ~3 s later
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "energyoverlaytest$suffix.trigger") ""
             }
             "MercTest" { # file trigger read by the mod (Determinism/UiTest.cs): the Inn hires the clicked mercenary
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
