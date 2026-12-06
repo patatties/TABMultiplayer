@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-06
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| Claude | Change | **Veterancy message only for the unit's owner** ([Settlements/Alerts.cs](src/TABMultiplayer/Settlements/Alerts.cs), [Veterancy/ExpertVeterancy.cs](src/TABMultiplayer.Extras/Veterancy/ExpertVeterancy.cs)). The game's own rank-1 "Unit is now veteran" is inline in `Human.AddExperience` (`ShowEventMessage(Cell, ...)`, `IsVeteran = true`, flat Interface sound `VeteranLevelUp`), no Notify method. A prefix on `AddExperience` sets a `[ThreadStatic]` flag when the unit is not veteran yet and belongs to another settlement (`Alerts.Foreign`); while it is set, the big `ShowEventMessage(string, Color, DXProjectImage, Action)` overload and the engine's flat `PlaySound(DXSound)` are skipped; a finalizer clears it. Expert Veterancy's rank 2-5 message uses the same check via the new core service "foreign". Experience, IsVeteran, stats and the sound selection still run on every PC. With one shared colony (`Settlements.Active` false) nothing is filtered: there is no owner. | User (release build-20261206-1135): both players got the veterancy announcement when one player's unit became veteran. |
+
 ## 2026-12-05
 
 | Who | Kind | What | Why |

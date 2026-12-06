@@ -54,7 +54,7 @@ namespace TABMultiplayer.Settlements
             [HarmonyPrefix]
             private static bool Prefix(DXSound soundInfo, ref int __result)
             {
-                if (!Determinism.InputCapture.ApplyingRemote || soundInfo == null || soundInfo.Is3D) return true;
+                if (!(Determinism.InputCapture.ApplyingRemote || _foreignVeteran) || soundInfo == null || soundInfo.Is3D) return true;
                 __result = 0;
                 return false;
             }
@@ -65,6 +65,38 @@ namespace TABMultiplayer.Settlements
         {
             [HarmonyPrefix]
             private static bool Prefix() => !Determinism.InputCapture.ApplyingRemote;
+        }
+
+        // "Unit is now veteran" (user, 2026-12-06: both players got it). The game shows it inline in Human.AddExperience:
+        // ShowEventMessage(Cell, "Unit is now veteran", ...), IsVeteran = true, then the flat Interface sound VeteranLevelUp.
+        // While AddExperience runs for another settlement's unit that is not veteran yet, the message and the flat sound are
+        // skipped here (presentation only: Experience, IsVeteran and the sound selection still run identically on every PC).
+        // With one shared colony (Settlements.Active false) there is no owner, and nothing is filtered.
+        [System.ThreadStatic] private static bool _foreignVeteran;
+        private static int _veteranLogged;
+
+        [HarmonyPatch(typeof(Human), nameof(Human.AddExperience))]
+        private static class VeteranPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(Human __instance) => _foreignVeteran = Settlements.Active && !__instance.IsVeteran && Foreign(__instance);
+
+            [HarmonyFinalizer]
+            private static void Finalizer() => _foreignVeteran = false;
+        }
+
+        // The big overload every ShowEventMessage(cell, ...) ends in (the small one may be inlined into AddExperience).
+        [HarmonyPatch(typeof(ZX.ZXSystem_GameLevel), nameof(ZX.ZXSystem_GameLevel.ShowEventMessage),
+            new[] { typeof(string), typeof(System.Drawing.Color), typeof(DXProjectImage), typeof(System.Action) })]
+        private static class VeteranMessagePatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(string message)
+            {
+                if (!_foreignVeteran) return true;
+                if (_veteranLogged++ < 5) Log.Info("Alerts: not shown here (veteran message \"" + message + "\" of another settlement's unit)");
+                return false;
+            }
         }
 
         [HarmonyPatch(typeof(SysEventManager), nameof(SysEventManager.NotifyEntityAttacked))]
