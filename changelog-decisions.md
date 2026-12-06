@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-07
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Decision | **Released build-20261207-0028** (build 0DAEEAFCD2EE, master 830a20d: PR 14 wonder window / army buttons / control groups per player, PR 13 live client logs to the host). Release gate `tools\test-programme.ps1` ALL PASS (runs\_programme\20261207-002131: coop, replay-verify, features, saves and ini byte-identical); the host received the client's live logs (LiveLog, no errors). No Steam Workshop upload. | User, 2026-12-06: "release maar!" |
+
 ## 2026-12-06
 
 | Who | Kind | What | Why |
