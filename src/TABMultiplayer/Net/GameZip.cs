@@ -57,6 +57,7 @@ namespace TABMultiplayer.Net
         /// </summary>
         public static void Finish(string how, int waitMs = 0)
         {
+            LiveLog.End(); // host: the rest of its own lines into merged.log (also when no zip is written)
             Job job;
             lock (Gate)
             {
@@ -95,6 +96,8 @@ namespace TABMultiplayer.Net
         private static void Write(Job job)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            // Host: the live client logs and merged.log (LiveLog) are complete on the local disk before they are zipped.
+            if (!LiveLog.WaitLocalIdle(5000)) Log.Info("GameZip: the live client logs were still being written after 5 s; zipping what is there");
             Directory.CreateDirectory(Folder);
             string safe = string.Join("_", (job.Name ?? "game").Split(Path.GetInvalidFileNameChars())).Trim();
             if (safe.Length > 40) safe = safe.Substring(0, 40);

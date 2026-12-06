@@ -8,6 +8,15 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-06
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Decision | **Clients log live to the host; the host merges the logs per game and writes them to W:** ("de andere PC moet realtime loggen naar de host; logs samenvoegen per game; host schrijft ze weg naar W:"; "die logs moeten dan ook realtime beschreven worden"). | An FPS halving on one PC that did not happen on the laptop; fetching logs from other PCs by hand is tedious, and after a crash nothing is written at the end of the game. |
+| Claude | Change | **Live client logs** ([Net/LiveLog.cs](src/TABMultiplayer/Net/LiveLog.cs), [Net/LogShipper.cs](src/TABMultiplayer/Net/LogShipper.cs); built nowhere yet, untested). Clients send their new log lines every 5 s (was 30 s) as `S.LOG2|tick|unix ms|base64 gzip`, at most 64 KB of log per send, cut at a line end (the rest next round; at a desync or the game's end up to 8 MB at once); the host still accepts the old `S.LOG`. The host appends each batch at once (flushed) to `client-logs\<date>-game<id>\player<N>-<name>\TABMultiplayer.log` and to `merged.log` (every line `[P<N> <name> t<tick>]`, a header per client batch with host time, client time and the clock difference; the host's own lines every 5 s and at the end as `[P1 <name> t<tick>]`, in arrival order). Everything is also written live to ini `LiveLogFolder` (new; also in Options > Multiplayer). All file I/O runs on two background threads (local disk, live folder), never in a frame; the game zip waits up to 5 s for the local writer, so merged.log is in it. | User's wish above. |
+| Claude | Decision | Defaults for the live logs: `LiveLogFolder` empty = `<GameZipFolder>\TABMultiplayer-logs`, else `W:\TABMultiplayer-logs` when W: exists, else only the local `client-logs`; `off` = local only; test windows only write there with an explicit `LiveLogFolder`. When the live folder fails or falls more than 64 MB behind, the rest of that game stays local (one log line). The local copy is always written. | The user named W:; the zip folder is where he already collects games; a test should never fill the share. |
+| Claude | Change | **Security of client uploads (host side).** Clients never choose a path: folders are `player<N>-<name>` with the name reduced to letters, digits, space, `-`, `_` (at most 24); `S.FILE` names must be `ticks.csv`, `inputs.csv`, `dumps.csv` or match `^desync-[0-9A-Za-z_-]{1,80}\.txt$`. Limits per player per game: 32 MB of log, 256 MB of unpacked files (debug recordings are big; the suggested 64 MB would drop them), 128 MB of file base64, 512 chunks per file, 8 files in progress, 300 KB base64 per message, 1 MB unpacked per log batch; gzip is unpacked with a byte limit; bad base64 or gzip is dropped with one log line. | `S.FILE` had no limits on name, count or size; the old code relied on `Path.GetFileName` only. |
+
 ## 2026-12-05
 
 | Who | Kind | What | Why |

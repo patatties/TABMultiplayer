@@ -99,7 +99,6 @@ namespace TABMultiplayer.Net
         // Game start
         private static int _gameId;
         private static DateTime _gameStart;
-        private static readonly Dictionary<string, string[]> IncomingFiles = new Dictionary<string, string[]>();
         private static List<int> _gamePlayers = new List<int>();
         /// <summary>The players of the running session game (the same list on every PC).</summary>
         public static IReadOnlyList<int> GamePlayers => _gamePlayers;
@@ -532,6 +531,7 @@ namespace TABMultiplayer.Net
         private static readonly HashSet<int> StaleFrom = new HashSet<int>();
 
         private static string _gameSettlements = "";
+        private static bool _replayStarting; // BeginReplay: no live client logs for a replay
         private static string _gameStartArg = ""; // BeginGame's start: "NEW:<map settings>" or the save's name (replays)
 
         /// <summary>
@@ -550,7 +550,9 @@ namespace TABMultiplayer.Net
                 s.Taken = true; s.Name = name; s.Color = color; s.Ready = true;
             }
             Current = Phase.Lobby;
-            BeginGame((Environment.TickCount & 0x7fffffff) | 1, start, players, settlements);
+            _replayStarting = true;
+            try { BeginGame((Environment.TickCount & 0x7fffffff) | 1, start, players, settlements); }
+            finally { _replayStarting = false; }
             Notify("Replay starts");
         }
 
@@ -1318,25 +1320,20 @@ namespace TABMultiplayer.Net
                 case "S.HELLO":
                     if (IsHost) OnHello(link, p, setPlayer);
                     break;
-                case "S.LOG": // host: S.LOG|base64 (new lines of a client's log)
-                    if (IsHost && from > 1 && p.Length > 1) LogShipper.AppendLog(LogShipper.FolderFor(from, Slots[from - 1].Name, _gameId, _gameStart), p[1]);
+                case "S.LOG": // host: S.LOG|base64 (new lines of a client's log; older clients)
+                    if (IsHost && from > 1 && from <= MaxPlayers && p.Length > 1) LiveLog.ClientLog(from, Slots[from - 1].Name, p[1], false, -1, 0);
                     break;
-                case "S.FILE": // host: S.FILE|name|index|count|base64 (a gzipped recording file of a client)
-                {
-                    if (!IsHost || from <= 1 || p.Length < 5) break;
-                    string key = from + "/" + p[1];
-                    int index = ParseInt(p[2], 0), count = ParseInt(p[3], 1);
-                    if (!IncomingFiles.TryGetValue(key, out string[] chunks) || chunks.Length != count) IncomingFiles[key] = chunks = new string[count];
-                    chunks[index] = p[4];
-                    if (chunks.Any(c => c == null)) break;
-                    IncomingFiles.Remove(key);
-                    var bytes = new MemoryStream();
-                    foreach (string chunk in chunks) { byte[] part = Convert.FromBase64String(chunk); bytes.Write(part, 0, part.Length); }
-                    string folder = LogShipper.FolderFor(from, Slots[from - 1].Name, _gameId, _gameStart);
-                    LogShipper.WriteFile(folder, p[1], bytes.ToArray());
-                    Log.Info("Session: received " + p[1] + " of player " + from + " into " + folder);
+                case "S.LOG2": // host: S.LOG2|clientTick|clientUnixMs|base64(gzip) (new lines of a client's log, every 5 s)
+                    if (IsHost && from > 1 && from <= MaxPlayers && p.Length > 3)
+                    {
+                        long.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long clientTick);
+                        long.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out long clientMs);
+                        LiveLog.ClientLog(from, Slots[from - 1].Name, p[3], true, clientTick, clientMs);
+                    }
                     break;
-                }
+                case "S.FILE": // host: S.FILE|name|index|count|base64 (a gzipped recording file of a client; checked in LiveLog)
+                    if (IsHost && from > 1 && from <= MaxPlayers && p.Length > 4) LiveLog.FileChunk(from, Slots[from - 1].Name, p[1], p[2], p[3], p[4]);
+                    break;
                 case "S.READY":
                     if (IsHost && from > 1 && Current == Phase.Lobby) { Slots[from - 1].Ready = p.Length > 1 && p[1] == "1"; BroadcastLobby(); Notify(); }
                     break;
@@ -1525,6 +1522,7 @@ namespace TABMultiplayer.Net
             NewMapGame.Settings map = save.StartsWith("NEW:") ? NewMapGame.Settings.Parse(save.Substring(4)) : null;
             SaveName = map != null ? map.Name : save;
             GameZip.Begin(gameId, _gameStart, SaveName);
+            if (IsHost && !Replay.Playing && !_replayStarting) LiveLog.Begin(gameId, _gameStart, Slots[0].Name); // Replay.Playing is set after BeginReplay
             LeftGame = false;
             Current = Phase.Starting;
             _pendingLevel = true;
@@ -1641,6 +1639,7 @@ namespace TABMultiplayer.Net
             WatchMainMenu();
             CampaignGuard.Frame();
             LogShipper.Frame();
+            LiveLog.Frame();
             UI.PendingBuildGhosts.Frame();
             if (!_unpausePending && !_pendingLevel && Current == Phase.InGame && !Resyncing) { UI.LocalControlGroups.Frame(); Determinism.ReplayFeed.Frame(); }
             if (_unpausePending && !_pendingLevel) // after a resync the old level is still on screen until the new one loads

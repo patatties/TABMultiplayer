@@ -180,6 +180,34 @@ namespace TABMultiplayer.UI
             zipNote.Location = new PointF(x2, yz + u * 28f);
             c.AddObject(zipNote);
 
+            // Host: where the other players' logs go live during a game (user, 2026-12-06; Net.LiveLog). Saved as typed.
+            float yl = zipNote.Location.Y + zipNote.Height + u * 12f;
+            var liveLabel = new DXTextObject
+            {
+                TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.MiddleLeft),
+                Text = "Live logs to",
+                MouseClickInteractionEnabled = false,
+            };
+            liveLabel.Width = labelW;
+            liveLabel.Height = u * 22f;
+            liveLabel.Location = new PointF(x2, yl);
+            c.AddObject(liveLabel);
+            var liveField = new TextField(colW - labelW, u * 22f, Config.Load(ModEntry.DataPath).LiveLogFolder ?? "", "empty: zip folder or W:\\; off: none") { MaxLength = 120 };
+            liveField.Object.Location = new PointF(x2 + labelW, yl);
+            c.AddObject(liveField.Object);
+            liveField.ChangedText += f => Config.SetValue(ModEntry.DataPath, "LiveLogFolder", f.Value);
+            var liveNote = new DXTextObject
+            {
+                TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.TopLeft),
+                Text = "Host: the other players' logs and one merged log per game are written here while you play (local copy in client-logs).",
+                MouseClickInteractionEnabled = false,
+                ColorHue = Color.LightGray,
+            };
+            liveNote.Width = colW;
+            liveNote.SetHeightAutomatically();
+            liveNote.Location = new PointF(x2, yl + u * 28f);
+            c.AddObject(liveNote);
+
             Refresh();
         }
     }
