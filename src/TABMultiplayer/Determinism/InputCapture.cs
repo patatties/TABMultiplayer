@@ -111,6 +111,9 @@ namespace TABMultiplayer.Determinism
         public static int RecordedCount;
         public static int ReplayedCount;
 
+        /// <summary>A handler is being called by a replay or by lockstep applying an order (not live input of this PC).</summary>
+        internal static bool IsReplaying => _replaying;
+
         private static bool Active => SimRandom.Enabled && DXGame.IsIADeterministic;
 
         public static void Reset(string replayPath)

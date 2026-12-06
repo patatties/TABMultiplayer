@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-06
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Change | **Demolishing more than 3 buildings at once asks "Demolish N buildings?" first** ([UI/DemolishConfirm.cs](src/TABMultiplayer/UI/DemolishConfirm.cs)). Only on the PC of the player who demolishes; 1 to 3 buildings: no question, as before. A prefix on `OnSelectedTargetForCurrentCommand` (HarmonyPriority First, before InputCapture defers the order) catches the Demolish button and its hotkey (both go through `_CommandsManager_OnOptionActivated`); it counts the selected own buildings that this Demolish would take down. "Yes" selects the same buildings again and makes the same call, which InputCapture then sends through lockstep as a direct click would (with `Alert = false`, so the game's own "all of this type" question does not come on top); "No" does nothing. Never asked for replays, orders being applied, or test bots. Test: run-tests `-Actions "N:1:DemolishTest"` (open question, nothing demolished while open, No, Yes, 2 buildings without a question); ui-check `ui demolish` shows the question. | A misclick on Demolish with a big selection (a wall line, a district) took down many buildings at once, for the whole team. UI only: nothing goes over the network before "Yes", so the other players notice nothing. |
+
 ## 2026-12-05
 
 | Who | Kind | What | Why |
