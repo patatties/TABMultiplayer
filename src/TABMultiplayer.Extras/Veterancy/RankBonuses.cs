@@ -79,6 +79,9 @@ namespace TABMultiplayer.Extras.Veterancy
                 B(damage: 15, toughness: 50, move: 15) },                  // + Berserker: below half life +100% damage, +60% attack speed, +30% walk
         };
 
+        /// <summary>The stat bonus per rank (0..5) of a unit type, for the unit panel (read only).</summary>
+        internal static bool TryRanks(string type, out Bonus[] ranks) => Table.TryGetValue(type, out ranks);
+
         /// <summary>A ranked unit's stat bonus (from the rank snapshot, safe on any entity thread).</summary>
         internal static Bonus Of(ZXEntity e)
         {

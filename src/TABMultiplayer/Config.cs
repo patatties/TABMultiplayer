@@ -300,6 +300,8 @@ namespace TABMultiplayer
         public bool TestTraceLoadIds { get; private set; }
         /// <summary>Test only: "Lucifer*2,Thanatos,Mutant,Titan@200" spawns these units next to player 1's Command Center at that tick (Settlements.TestSpawn).</summary>
         public string TestSpawnUnits { get; private set; } = "";
+        /// <summary>Test only: "SoldierRegular,Ranger,Titan" selects one unit of each in turn and opens its rank tooltip (UI.RankTooltipTest).</summary>
+        public string TestRankTooltip { get; private set; } = "";
         /// <summary>Test only (AutoSession host): Expert Veterancy on.</summary>
         public bool AutoSessionVeterancy { get; private set; }
 
@@ -711,6 +713,7 @@ RestoreSaveOnStart =
                 config.TestStatsOnTick = GetBool(values, "TestStatsOnTick", true);
                 config.TestTraceLoadIds = GetBool(values, "TestTraceLoadIds", false);
                 if (values.TryGetValue("TestSpawnUnits", out var spawn)) config.TestSpawnUnits = spawn.Trim();
+                if (values.TryGetValue("TestRankTooltip", out var rankTip)) config.TestRankTooltip = rankTip.Trim();
                 config.AutoSessionVeterancy = GetBool(values, "AutoSessionVeterancy", false);
                 config.TestResyncAtTick = GetInt(values, "TestResyncAtTick", 0);
                 config.TestPhysicsOnTickThread = GetBool(values, "TestPhysicsOnTickThread", false);
