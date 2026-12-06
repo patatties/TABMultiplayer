@@ -596,8 +596,17 @@ namespace TABMultiplayer.Settlements
                 int before = _loaded;
                 try
                 {
-                    List<ZXEntity> players = DXGame.Current.Entities.OfType<ZXEntity>().Where(e => e != null && !e.Disposed && e._Team == ZXTeamType.Player).ToList();
-                    var owners = players.Select(Settlements.OwnerOf).ToArray();
+                    // Only the entity types UpdateResourcesStats reads (its loops: Building, Human, DeffensiveMachine; the
+                    // team check is the only thing hidden). It used to scan every entity of the level (75k on a late
+                    // co-op save, 2026-12-06: ~13% of the main thread and the logic task, at every frame and tick end).
+                    List<ZXEntity> players = _statsPlayers ?? (_statsPlayers = new List<ZXEntity>(1024));
+                    players.Clear();
+                    AddPlayers<Building>(players);
+                    AddPlayers<Human>(players);
+                    AddPlayers<DeffensiveMachine>(players);
+                    if (_statsOwners == null || _statsOwners.Length < players.Count) _statsOwners = new int[players.Count + 256];
+                    int[] owners = _statsOwners;
+                    Settlements.OwnersOf(players, owners);
                     for (int s = 1; s <= Settlements.Count; s++)
                     {
                         Ensure(s);
@@ -611,10 +620,21 @@ namespace TABMultiplayer.Settlements
                 {
                     Ensure(before);
                     _inStats = false;
+                    _statsPlayers?.Clear(); // no references kept to a level's entities
                 }
                 return false;
             }
+
+            private static void AddPlayers<T>(List<ZXEntity> into) where T : ZXEntity
+            {
+                foreach (T e in DXGame.Current.EntitiesOfType<T>())
+                    if (e != null && !e.Disposed && e._Team == ZXTeamType.Player) into.Add(e);
+            }
         }
+
+        // Per thread: the totals run on the main thread (the game's per-frame call) and on the logic task (tick end).
+        [ThreadStatic] private static List<ZXEntity> _statsPlayers;
+        [ThreadStatic] private static int[] _statsOwners;
 
         /// <summary>
         /// Phase C step 4: not enough energy switches off a settlement's own biggest consumers, judged by its own energy

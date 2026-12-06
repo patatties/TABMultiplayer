@@ -137,6 +137,15 @@ namespace TABMultiplayer.Settlements
             lock (Gate) return Owner.TryGetValue(e.ID, out int s) ? s : 0;
         }
 
+        /// <summary>OwnerOf for a whole list under one lock (into[i] for list[i]; 0 = no settlement).</summary>
+        public static void OwnersOf<T>(List<T> list, int[] into) where T : DXEntity
+        {
+            if (!Active) { Array.Clear(into, 0, list.Count); return; }
+            lock (Gate)
+                for (int i = 0; i < list.Count; i++)
+                    into[i] = list[i] != null && Owner.TryGetValue(list[i].ID, out int s) ? s : 0;
+        }
+
         /// <summary>Entities per settlement (for logs and tests).</summary>
         public static string Summary()
         {
