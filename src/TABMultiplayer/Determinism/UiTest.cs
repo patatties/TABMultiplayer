@@ -51,6 +51,7 @@ namespace TABMultiplayer.Determinism
             QueueFrame();
             BuildMenuFrame();
             EnergyAreaFrame();
+            EnergyOverlayFrame();
             GiftFrame();
             WallFrame();
             MercFrame();
@@ -65,6 +66,8 @@ namespace TABMultiplayer.Determinism
             if (File.Exists(buildMenuPath)) { File.Delete(buildMenuPath); _buildMenuStep = 1; }
             string energyAreaPath = Path.Combine(ModEntry.DataPath, "energyareatest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(energyAreaPath)) { File.Delete(energyAreaPath); _energyStep = 1; }
+            string energyOverlayPath = Path.Combine(ModEntry.DataPath, "energyoverlaytest" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(energyOverlayPath)) { File.Delete(energyOverlayPath); _overlayFrames = 1; }
             string giftPath = Path.Combine(ModEntry.DataPath, "gifttest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(giftPath)) { File.Delete(giftPath); GiftStart(); }
             string wallPath = Path.Combine(ModEntry.DataPath, "walltest" + Instance.FileSuffix + ".trigger");
@@ -265,6 +268,80 @@ namespace TABMultiplayer.Determinism
             if (valid > 0) Log.Info("UiTest: BuildMenu: " + valid + " of " + tried + " cells valid around the own Command Center " + cc.Cell + ", first " + first);
             // The same cell through the game's own per-frame cursor (user, 2026-12-05: the host's cursor said "no energy").
             if (valid > 0) QueueProbe("BuildMenu: G", build, first, true, null, cc);
+        }
+
+        // ---------------- EnergyOverlayTest ----------------
+        // run-tests.ps1 -Actions "N:1:EnergyOverlayTest,N+3:1:Shot" (co-op or versus, a new map): for ~8 s this window is in
+        // build mode (as after a click on a build tile; no order is given) with the camera between the own and another
+        // settlement's Command Center. The game then shows the own energy area, and UI.EnergyOverlays must show the other
+        // settlements' areas in their colour; once build mode ends, they must be hidden again. Display only.
+
+        private static int _overlayFrames;
+        private static Build _overlayBuild;
+        private static Point _overlayCamera;
+        private static int _overlayWidth;
+
+        private static void EnergyOverlayFrame()
+        {
+            if (_overlayFrames <= 0) return;
+            var level = ZXSystem_GameLevel.get_Current();
+            if (level == null) { _overlayFrames = 0; return; }
+            if (_overlayFrames == 1)
+            {
+                int own = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+                List<CommandCenter> ccs = DXGame.Current.Entities.OfType<CommandCenter>().Where(e => !e.Disposed && e.Team == ZXTeamType.Player).OrderBy(e => e.ID).ToList();
+                CommandCenter ownCc = ccs.FirstOrDefault(e => Settlements.Settlements.OwnerOf(e) == own);
+                CommandCenter otherCc = ccs.FirstOrDefault(e => Settlements.Settlements.OwnerOf(e) > 0 && Settlements.Settlements.OwnerOf(e) != own);
+                if (!Settlements.Settlements.Active || ownCc == null || otherCc == null)
+                {
+                    Log.Error("UiTest: FAIL energy overlay test: needs a game with two settlements (own CC " + ownCc?.Cell + ", other CC " + otherCc?.Cell + ")");
+                    _overlayFrames = 0;
+                    return;
+                }
+                CSelectable.UnSelectAll();
+                ownCc.get_CSelectable().Selected = true;
+                level.UpdateCommands();
+                _overlayBuild = ownCc.get_CCommandable()?.AvailableCommands?.OfType<Build>()
+                    .Where(b => b.Entity is Building && !(b.Entity is CommandCenter) && b.Entity.get_Params().BuildingTarget == ZXBuildingTargetType.EmptyArea)
+                    .OrderBy(b => b.ID).FirstOrDefault();
+                if (_overlayBuild == null) { Log.Error("UiTest: FAIL energy overlay test: the Command Center offers no building"); _overlayFrames = 0; return; }
+                _overlayCamera = new Point((ownCc.Cell.X + otherCc.Cell.X) / 2, (ownCc.Cell.Y + otherCc.Cell.Y) / 2);
+                int d = Math.Max(Math.Abs(ownCc.Cell.X - otherCc.Cell.X), Math.Abs(ownCc.Cell.Y - otherCc.Cell.Y));
+                _overlayWidth = Math.Max(40, d * 2);
+                Log.Info("UiTest: energy overlay test: build mode with " + _overlayBuild.Entity.GetType().Name + ", camera at " + _overlayCamera + " width " + _overlayWidth
+                         + " (own CC " + ownCc.Cell + ", other CC " + otherCc.Cell + ")");
+            }
+            _overlayFrames++;
+            if (_overlayFrames <= 480)
+            {
+                if (!ReferenceEquals(level._CurrentCommand, _overlayBuild))
+                {
+                    level._CurrentCommand = _overlayBuild; // as a click on the build tile
+                    level._WasCurrentCommandActivated = false;
+                }
+                level.CenterCameraAtCell(_overlayCamera, _overlayWidth);
+                if (_overlayFrames == 120)
+                {
+                    string what = UI.EnergyOverlays.Describe();
+                    bool gameShows = level._OMapEnergy != null && level._OMapEnergy.Visible;
+                    Check("EnergyOverlay: in build mode the game shows the own area (" + gameShows + ") and the other settlements' areas in their colour (" + what + ")",
+                        gameShows && UI.EnergyOverlays.VisibleCount >= 1 && what.Contains(" shown ") && !what.Contains(" shown 0 cells"), what);
+                    Log.Info("UiTest: energy overlay test: screenshot now");
+                }
+                return;
+            }
+            if (_overlayFrames == 481)
+            {
+                level._CurrentCommand = null;
+                level.CancelSelectingTarget();
+                CSelectable.UnSelectAll();
+                return;
+            }
+            if (_overlayFrames >= 541)
+            {
+                _overlayFrames = 0;
+                Check("EnergyOverlay: after build mode the other settlements' areas are hidden again", UI.EnergyOverlays.VisibleCount == 0, UI.EnergyOverlays.Describe());
+            }
         }
 
         // ---------------- EnergyAreaTest ----------------

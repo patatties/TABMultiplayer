@@ -43,6 +43,7 @@ namespace TABMultiplayer.Settlements
         private static SysMiniMapUpdater _owner;
         private static Grid[] _grids;   // index = settlement (0 unused)
         private static int _current;
+        private static int[] _versions; // per settlement: bumped whenever its grid changes (display only: EnergyOverlays)
         private static readonly List<long> Signature = new List<long>(512);
         private static readonly List<long> SignaturePrevious = new List<long>(512);
 
@@ -67,6 +68,7 @@ namespace TABMultiplayer.Settlements
                 _grids[s] = s == 1
                     ? new Grid { Layer = mm.LayerEnergy, Powered = Powered(mm), SupplyCells = SupplyCells(mm), SupplyRadii = SupplyRadii(mm) }
                     : new Grid { Layer = new uint[n, n], Powered = new List<int>(4096), SupplyCells = new List<Point>(256), SupplyRadii = new List<int>(256) };
+            _versions = new int[Settlements.Count + 1];
             _owner = mm;
             _current = 1;
             SignaturePrevious.Clear();
@@ -119,6 +121,22 @@ namespace TABMultiplayer.Settlements
         }
 
         public static int Current => _current;
+
+        private static void Bump(int s)
+        {
+            int[] v = _versions;
+            if (v != null && s > 0 && s < v.Length) v[s]++;
+        }
+
+        /// <summary>
+        /// Changes whenever settlement <paramref name="s"/>'s grid changed (display code rebuilds its picture only then).
+        /// Not simulation state: nothing in the tick reads it and it is not hashed.
+        /// </summary>
+        public static int VersionOf(int s)
+        {
+            int[] v = _versions;
+            return v != null && s > 0 && s < v.Length ? v[s] : 0;
+        }
 
         /// <summary>
         /// Settlement <paramref name="s"/>'s energy map (cell != 0 = powered), or null before the grids exist. Read only;
@@ -227,7 +245,9 @@ namespace TABMultiplayer.Settlements
                 foreach (CEnergyTransferer t in eligible) if (t._ReachableThisTick) supply.Add(t);
                 Use(s);
                 // A fallen settlement (no Command Center) gets an empty grid.
-                changed += mm.RebuildEnergyMap(supply, ccCells);
+                int c = mm.RebuildEnergyMap(supply, ccCells);
+                if (c > 0) Bump(s);
+                changed += c;
                 foreach (Entry e in all)
                     e.Building._ConnectedToEnergy = e.Building is CommandCenter
                         || (e.Transferer._ReachableThisTick && mm.HasRealCellEnergy(e.Building.Cell.X, e.Building.Cell.Y));
@@ -272,7 +292,7 @@ namespace TABMultiplayer.Settlements
                 int back = _current;
                 try
                 {
-                    for (int s = 1; s < _grids.Length; s++) { Use(s); __instance.ClearEnergyMap(); }
+                    for (int s = 1; s < _grids.Length; s++) { Use(s); __instance.ClearEnergyMap(); Bump(s); }
                     SignaturePrevious.Clear();
                     Use(back);
                     CEnergyTransferer.RecomputeWorldEnergy(force: true);
