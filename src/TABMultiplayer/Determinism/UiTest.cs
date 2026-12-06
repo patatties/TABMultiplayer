@@ -76,6 +76,8 @@ namespace TABMultiplayer.Determinism
             if (File.Exists(mercPath)) { File.Delete(mercPath); MercStart(); }
             string groupPath = Path.Combine(ModEntry.DataPath, "groupchasetest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(groupPath)) { File.Delete(groupPath); GroupChaseStart(); }
+            string armyPath = Path.Combine(ModEntry.DataPath, "armytest" + Instance.FileSuffix + ".trigger");
+            if (File.Exists(armyPath)) { File.Delete(armyPath); ArmyTest(); }
             string queuePath = Path.Combine(ModEntry.DataPath, "queuetest" + Instance.FileSuffix + ".trigger");
             if (File.Exists(queuePath))
             {
@@ -982,6 +984,102 @@ namespace TABMultiplayer.Determinism
             level._CurrentTarget.Clear();
             level.OnSelectedTargetForCurrentCommand(alertWhenAllSelected: true);
             Log.Info("UiTest: group chase test: " + units.Count + " unit(s) in control group 1 here only, Chase for " + chasers.Count + " spread unit(s)");
+        }
+
+        // ---------------- ArmyTest ----------------
+        // run-tests.ps1 -Actions "N:k:ArmyTest" (2 windows, two settlements, both with army units, e.g. TestSpawnUnits
+        // "Ranger*3,SoldierRegular*2#1|Ranger*2,SoldierRegular*3#2@60"): the army buttons at the bottom right, the F2 key
+        // (select the whole army) and the control groups take only this window's own units (user, 2026-12-06), and a
+        // wonder window of another settlement's building is not shown here. All local UI: the other window notices nothing.
+
+        private static string SelectionBySettlement(out int own, out int foreign)
+        {
+            int mine = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            var by = CSelectable.AllSelected.ToList().Select((CSelectable c) => Settlements.Settlements.OwnerOf(c.Entity)).GroupBy(s => s).OrderBy(g => g.Key).ToList();
+            own = by.Where(g => g.Key == mine).Sum(g => g.Count());
+            foreign = by.Where(g => g.Key != mine).Sum(g => g.Count());
+            return string.Join(" ", by.Select(g => "s" + g.Key + "=" + g.Count()));
+        }
+
+        private static string TextOf(DXObject o) =>
+            o is DXTextObject t ? t.Text : (o as DXObject_ProjectClip)?.Children.OfType<DXTextObject>().FirstOrDefault()?.Text;
+
+        private static void ArmyTest()
+        {
+            var level = ZXSystem_GameLevel.get_Current();
+            int mine = Settlements.Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            if (level == null || !Settlements.Settlements.Active || mine == 0) { Log.Error("UiTest: FAIL army test: needs a game with settlements (own " + mine + ")"); return; }
+            List<HumanArmyUnit> army = DXGame.Current.EntitiesOfType<HumanArmyUnit>().Where(u => !u.Disposed && u.Team == ZXTeamType.Player && (u.get_CLife()?.IsAlive ?? false)).ToList();
+            int ownArmy = army.Count(u => Settlements.Settlements.OwnerOf(u) == mine), foreignArmy = army.Count - ownArmy;
+            Log.Info("UiTest: army test (settlement " + mine + "): army units of the Player team: " + string.Join(" ",
+                army.GroupBy(u => Settlements.Settlements.OwnerOf(u)).OrderBy(g => g.Key).Select(g => "s" + g.Key + "=" + g.Count())));
+            if (ownArmy == 0 || foreignArmy == 0) { Log.Error("UiTest: FAIL army test: needs own and other army units (own " + ownArmy + ", other " + foreignArmy + ")"); return; }
+
+            // A: F2 (select the whole army), through the game's own key handler.
+            CSelectable.UnSelectAll();
+            level.OnKeyUp(ZXKeyboardManager.GetKey(ZXKeyboardCommand.SelectArmy));
+            string a = SelectionBySettlement(out int ownA, out int foreignA);
+            Log.Info("UiTest: army test A, the select-army key: selected " + a);
+            Check("army A: the select-army key selects no unit of another settlement", foreignA == 0, a);
+            Check("army A: the select-army key selects the own army", ownA > 0, a);
+
+            // B: the army buttons' numbers, and a click on each visible button (the game's own MouseLeftDown handler).
+            level.UpdateArmyButtons();
+            int buttons = 0;
+            foreach (DXObject_ProjectClip button in level._LArmyUnits)
+            {
+                if (!button.Visible) continue;
+                Type type = button["@Image"]?.Tag?.GetType();
+                if (type == null) continue;
+                buttons++;
+                int ownOfType = army.Count(u => u.GetType() == type && Settlements.Settlements.OwnerOf(u) == mine);
+                int allOfType = army.Count(u => u.GetType() == type);
+                string shown = TextOf(button["@Count"]);
+                Log.Info("UiTest: army test B, button " + type.Name + ": shows " + shown + " (own " + ownOfType + ", whole map " + allOfType + ")");
+                Check("army B: the " + type.Name + " button counts the own units only", shown == ownOfType.ToString(), "shows " + shown + ", own " + ownOfType + ", whole map " + allOfType);
+                var click = AccessTools.Field(typeof(DXObject), "MouseLeftDown").GetValue(button) as Action<DXObject>;
+                click?.Invoke(button);
+                string b = SelectionBySettlement(out int ownB, out int foreignB);
+                Log.Info("UiTest: army test B, a click on " + type.Name + ": selected " + b);
+                Check("army B: the " + type.Name + " button selects no unit of another settlement", foreignB == 0, b);
+                Check("army B: the " + type.Name + " button selects all own " + type.Name, ownB == ownOfType, b + ", own " + ownOfType);
+            }
+            Check("army B: an army button shows", buttons > 0, "no visible army button");
+            Check("army B: no button for a type only the other settlement has", level._LArmyUnits.Where(o => o.Visible).All(o => army.Any(u => u.GetType() == o["@Image"]?.Tag?.GetType() && Settlements.Settlements.OwnerOf(u) == mine)), "a button for another settlement's units");
+
+            // C: a control group with another settlement's unit in the selection (as a view-only selection could do).
+            CSelectable.UnSelectAll();
+            Settlements.Settlements.TestSelectAny = true;
+            try { foreach (HumanArmyUnit u in army.OrderBy(u => Settlements.Settlements.OwnerOf(u) == mine ? 1 : 0).ThenBy(u => u.ID)) u.get_CSelectable().Selected = true; }
+            finally { Settlements.Settlements.TestSelectAny = false; }
+            string before = SelectionBySettlement(out _, out int foreignBefore);
+            level.AssingSelectionGroup(8);
+            List<ZXEntity> group = ZXLevelState.get_Current().get_EntitySelectionGroups()[8];
+            int groupForeign = group.Count(e => Settlements.Settlements.OwnerOf(e) is int o && o > 0 && o != mine);
+            Log.Info("UiTest: army test C: selection " + before + " put into control group 9: " + group.Count + " unit(s), " + groupForeign + " of another settlement");
+            Check("army C: the selection held another settlement's units", foreignBefore > 0, before);
+            Check("army C: control group 9 holds no unit of another settlement", groupForeign == 0 && group.Count == ownArmy, group.Count + " unit(s), " + groupForeign + " foreign, own army " + ownArmy);
+            CSelectable.UnSelectAll();
+            level.ActiveSelectionGroup(8, false);
+            string c = SelectionBySettlement(out int ownC, out int foreignC);
+            Check("army C: pressing group 9 selects only the own units", foreignC == 0 && ownC == ownArmy, c);
+            group.Clear();
+            level.CheckSelectionGroups();
+            CSelectable.UnSelectAll();
+            level.UpdateSelection();
+
+            // D: the "Wonder Completed" window of another settlement's building is not shown here.
+            ZXEntity other = DXGame.Current.Entities.OfType<Building>().Where(e => !e.Disposed && Settlements.Settlements.OwnerOf(e) is int o && o > 0 && o != mine).OrderBy(e => e.ID).FirstOrDefault();
+            if (other == null) Log.Error("UiTest: FAIL army D: no building of another settlement");
+            else
+            {
+                bool modalBefore = DXVision.GUI.DXModalScreen.IsInModal;
+                int skippedBefore = Settlements.Alerts.WonderWindowsSkipped;
+                level.ShowWonderWindow(other);
+                Check("army D: no wonder window here for settlement " + Settlements.Settlements.OwnerOf(other) + "'s " + other.GetType().Name,
+                    Settlements.Alerts.WonderWindowsSkipped == skippedBefore + 1 && DXVision.GUI.DXModalScreen.IsInModal == modalBefore, "a window opened");
+            }
+            Log.Info("UiTest: army test done");
         }
 
         // ---------------- WallTest ----------------
