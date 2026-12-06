@@ -113,7 +113,8 @@ namespace TABMultiplayer.Extras.Veterancy
 
         private static void AddExperiencePrefix(Human __instance, out int __state) => __state = Rank(__instance);
 
-        /// <summary>Logic tick: a rank above the game's own veteran was reached (message and sound, as the game does for rank 1).</summary>
+        /// <summary>Logic tick: a rank above the game's own veteran was reached (message and sound, as the game does for rank 1),
+        /// shown only to the unit's owner.</summary>
         private static void AddExperiencePostfix(Human __instance, int __state)
         {
             try
@@ -121,6 +122,8 @@ namespace TABMultiplayer.Extras.Veterancy
                 int now = Rank(__instance);
                 if (now != __state) Abilities.OnRankChanged(__instance); // into the rank snapshot at the tick end
                 if (now <= __state || now < 2) return;
+                // Presentation only (everything above runs on every PC): the message and sound go to the unit's owner.
+                if (ExtrasEntry.Foreign(__instance)) return;
                 string name = __instance.get_Params()?.Name ?? __instance.GetType().Name;
                 ZXSystem_GameLevel.get_Current()?.ShowEventMessage(__instance.Cell, name + " reached rank " + now + (now == 5 ? " (elite)!" : "!"),
                     Color.Gold, __instance.GetPortraitImage());

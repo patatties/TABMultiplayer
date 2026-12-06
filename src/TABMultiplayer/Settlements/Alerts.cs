@@ -15,7 +15,8 @@ namespace TABMultiplayer.Settlements
     {
         private static int _logged;
 
-        private static bool Foreign(DXEntity entity)
+        /// <summary>The entity belongs to another player's settlement (its alerts are not shown here).</summary>
+        internal static bool Foreign(DXEntity entity)
         {
             if (!Settlements.Active || entity == null) return false;
             int owner = Settlements.OwnerOf(entity);
