@@ -73,6 +73,9 @@ namespace TABMultiplayer.UI
         /// selected and that is every entity of the current type in the game, or the first selected (lowest ID, the order the
         /// applied order sees) may exist only once.
         /// </summary>
+        /// <summary>The name for the game's question: the entity's own name is empty for buildings, the type's is not.</summary>
+        private static string TypeName(ZXEntity e) => !string.IsNullOrEmpty(e.Name) ? e.Name : e.get_Params()?.Name ?? e.GetType().Name;
+
         private static bool GameWouldAsk(ZXEntity current)
         {
             if (current == null) return false;
@@ -135,7 +138,7 @@ namespace TABMultiplayer.UI
                     };
                     Action onNo = () => Log.Info("DemolishConfirm: no, nothing demolished");
                     if (buildings.Count > AskAbove) Ask(buildings.Count, onYes, onNo);
-                    else Ask(destroy.GetName(current), string.Format(ZXSystem.W("QuestionDeleteAll"), destroy.GetName(current), current.Name), onYes, onNo);
+                    else Ask(destroy.GetName(current), string.Format(ZXSystem.W("QuestionDeleteAll"), destroy.GetName(current), TypeName(current)), onYes, onNo);
                     return false;
                 }
                 catch (Exception ex)
