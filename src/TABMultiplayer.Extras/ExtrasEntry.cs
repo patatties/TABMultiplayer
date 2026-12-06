@@ -15,13 +15,17 @@ namespace TABMultiplayer.Extras
         internal static Action<string> Info = _ => { };
         internal static Action<string, Exception> Error = (_, __) => { };
 
+        /// <summary>The entity belongs to another player's settlement (UI and sound only: never decide simulation with it).</summary>
+        internal static Func<object, bool> Foreign = _ => false;
+
         private static readonly Dictionary<string, Harmony> Active = new Dictionary<string, Harmony>();
 
-        /// <summary>Services of the core: "log" (Action&lt;string&gt;), "error" (Action&lt;string, Exception&gt;).</summary>
+        /// <summary>Services of the core: "log" (Action&lt;string&gt;), "error" (Action&lt;string, Exception&gt;), "foreign" (Func&lt;object, bool&gt;).</summary>
         public static void Init(IDictionary<string, object> services)
         {
             if (services.TryGetValue("log", out object log) && log is Action<string> l) Info = l;
             if (services.TryGetValue("error", out object err) && err is Action<string, Exception> e) Error = e;
+            if (services.TryGetValue("foreign", out object fo) && fo is Func<object, bool> f) Foreign = f;
         }
 
         /// <summary>Turn a rule on or off for the level about to load (main thread, no tick running).</summary>

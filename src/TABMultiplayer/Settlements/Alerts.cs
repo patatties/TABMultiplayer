@@ -15,10 +15,14 @@ namespace TABMultiplayer.Settlements
     {
         private static int _logged;
 
-        private static bool Foreign(DXEntity entity)
+        /// <summary>The entity belongs to another player's settlement (its alerts are not shown here).</summary>
+        internal static bool Foreign(DXEntity entity)
         {
             if (!Settlements.Active || entity == null) return false;
             int owner = Settlements.OwnerOf(entity);
+            // A player entity without an owner yet (still pending, e.g. just trained or built) works for the settlement
+            // whose update made it (Settlements.Context: the training building's own update).
+            if (owner == 0 && entity is ZX.Entities.ZXEntity z && z._Team == ZX.ZXTeamType.Player) owner = Settlements.Context;
             int own = Settlements.SettlementOfPlayer(Net.Lockstep.LocalPlayer);
             bool foreign = owner > 0 && own > 0 && owner != own;
             if (foreign && _logged++ < 3) Log.Info("Alerts: not shown here (settlement " + owner + "'s " + (entity.Template?.Name ?? entity.GetType().Name) + ", own settlement " + own + ")");
@@ -53,7 +57,7 @@ namespace TABMultiplayer.Settlements
             [HarmonyPrefix]
             private static bool Prefix(DXSound soundInfo, ref int __result)
             {
-                if (!Determinism.InputCapture.ApplyingRemote || soundInfo == null || soundInfo.Is3D) return true;
+                if (!(Determinism.InputCapture.ApplyingRemote || _foreignFeedback) || soundInfo == null || soundInfo.Is3D) return true;
                 __result = 0;
                 return false;
             }
@@ -64,6 +68,88 @@ namespace TABMultiplayer.Settlements
         {
             [HarmonyPrefix]
             private static bool Prefix() => !Determinism.InputCapture.ApplyingRemote;
+        }
+
+        // Feedback the game gives inline, not through a SysEventManager.Notify method (user, 2026-12-06: both players got the
+        // veterancy announcement, and the ally's trained units). While one of these runs for another settlement's entity,
+        // ShowEventMessage and the flat (not 3D) sounds are skipped here; everything else in them (experience, IsVeteran,
+        // the new unit, the sound selection) still runs identically on every PC. With one shared colony
+        // (Settlements.Active false) there is no owner, and nothing is filtered.
+        // - Human.AddExperience: "Unit is now veteran" + the Interface sound VeteranLevelUp (only when it turns veteran).
+        // - Train.OnFinish: the new unit's SoundsOnCreation voice, then NotifyEntityBuilt's "Unit trained" (the new unit may
+        //   still be pending without an owner there; the training building's owner is known).
+        [System.ThreadStatic] private static bool _foreignFeedback;
+        [System.ThreadStatic] private static string _foreignWhat;
+        private static int _feedbackLogged;
+
+        private static void Enter(bool foreign, string what, out bool previous)
+        {
+            previous = _foreignFeedback;
+            if (foreign) { _foreignFeedback = true; _foreignWhat = what; }
+        }
+
+        [HarmonyPatch(typeof(Human), nameof(Human.AddExperience))]
+        private static class VeteranPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(Human __instance, out bool __state) =>
+                Enter(Settlements.Active && !__instance.IsVeteran && Foreign(__instance), "veteran", out __state);
+
+            [HarmonyFinalizer]
+            private static void Finalizer(bool __state) => _foreignFeedback = __state;
+        }
+
+        [HarmonyPatch(typeof(ZX.Commands.Train), "OnFinish")]
+        private static class TrainedPatch
+        {
+            [HarmonyPrefix]
+            private static void Prefix(ZXEntity actor, out bool __state) =>
+                Enter(Settlements.Active && Foreign(actor), "trained", out __state);
+
+            [HarmonyFinalizer]
+            private static void Finalizer(bool __state) => _foreignFeedback = __state;
+        }
+
+        // The big overload every ShowEventMessage(cell, ...) ends in (the small one may be inlined into its caller).
+        [HarmonyPatch(typeof(ZX.ZXSystem_GameLevel), nameof(ZX.ZXSystem_GameLevel.ShowEventMessage),
+            new[] { typeof(string), typeof(System.Drawing.Color), typeof(DXProjectImage), typeof(System.Action) })]
+        private static class FeedbackMessagePatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(string message)
+            {
+                if (!_foreignFeedback) return true;
+                if (_feedbackLogged++ < 8) Log.Info("Alerts: not shown here (" + _foreignWhat + " message \"" + message + "\" of another settlement's unit)");
+                return false;
+            }
+        }
+
+        // A unit's own voice from its own update (user, 2026-12-06: "Sterf geluiden van mijn soldiers ... komen OOK door bij
+        // mijn coop partner"): CLife plays SoundsOnDie as a flat UnitVoices EntityVoice, heard on every PC wherever the camera
+        // is. Only the owner hears it now. World sounds at the unit (SoundsOnDestroy, shots: 3D) still play for everyone.
+        // The voice's pick uses DXRandom.Global inside SysSoundSystem, which SimRandom keeps off the simulation's generators.
+        [HarmonyPatch(typeof(SysSoundSystem), nameof(SysSoundSystem.PlayUniqueSound),
+            new[] { typeof(ZX.ZXSoundCategory), typeof(ZX.ZXUniqueSoundType), typeof(System.Collections.Generic.List<string>) })]
+        private static class OwnVoicePatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(ZX.ZXUniqueSoundType type, ref int __result)
+            {
+                if (type != ZX.ZXUniqueSoundType.EntityVoice || !Settlements.Active) return true;
+                DXEntity e = Settlements.Updating;
+                if (e == null || !Foreign(e)) return true;
+                if (_feedbackLogged++ < 8) Log.Info("Alerts: not heard here (voice of settlement " + Settlements.OwnerOf(e) + "'s " + (e.Template?.Name ?? e.GetType().Name) + ")");
+                __result = 0;
+                return false;
+            }
+        }
+
+        // Messages about an entity (the Inn's new mercenaries, the train arriving at a Command Center): only for its owner.
+        [HarmonyPatch(typeof(ZX.ZXSystem_GameLevel), nameof(ZX.ZXSystem_GameLevel.ShowEventMessageEntity))]
+        private static class EntityMessagePatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(DXEntity entity) => !Foreign(entity);
         }
 
         [HarmonyPatch(typeof(SysEventManager), nameof(SysEventManager.NotifyEntityAttacked))]
