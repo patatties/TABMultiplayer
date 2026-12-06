@@ -117,11 +117,12 @@ namespace TABMultiplayer.Extras.Veterancy
             string type = u.GetType().Name;
             string name = u.get_Params()?.Name ?? type;
             var sb = new StringBuilder();
+            string title;
             if (rank >= max)
             {
                 mode = ZXFeatureControl.TMode.Green;
                 text = "ELITE";
-                Help.Title = "Rank 5 of 5: elite";
+                title = "Rank 5 of 5: elite";
                 sb.Append(name).Append(" has reached the highest rank (").Append(xp).Append(" experience).");
             }
             else
@@ -130,7 +131,7 @@ namespace TABMultiplayer.Extras.Veterancy
                 int pct = to > from ? Math.Max(0, Math.Min(99, (xp - from) * 100 / (to - from))) : 0;
                 mode = rank == 0 ? ZXFeatureControl.TMode.Yellow : ZXFeatureControl.TMode.Green;
                 text = "R" + rank + " " + pct + "%";
-                Help.Title = rank == 0 ? "No rank yet (Expert veterancy)" : "Rank " + rank + " of 5";
+                title = rank == 0 ? "No rank yet (Expert veterancy)" : "Rank " + rank + " of 5";
                 sb.Append(name).Append(": ").Append(xp).Append(" / ").Append(to).Append(" experience to rank ").Append(rank + 1)
                   .Append(". Every killed zombie gives its strength as experience.");
             }
@@ -145,7 +146,12 @@ namespace TABMultiplayer.Extras.Veterancy
                 string now = Stats(all[Math.Min(rank, all.Length - 1)]);
                 if (now.Length > 0) sb.Append('\n').Append("Now: ").Append(now);
             }
-            Help.Description = sb.ToString();
+            string description = sb.ToString();
+            // The open tooltip holds this same ZXHelp object, and OToolTip only redraws when IsEqualTo fails: comparing
+            // the object with itself never does, so a new rank or another selected unit would keep the old text.
+            if (description != Help.Description || title != Help.Title) Help.Modified = true;
+            Help.Title = title;
+            Help.Description = description;
         }
     }
 }
