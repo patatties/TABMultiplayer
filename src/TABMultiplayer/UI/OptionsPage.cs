@@ -192,14 +192,14 @@ namespace TABMultiplayer.UI
             liveLabel.Height = u * 22f;
             liveLabel.Location = new PointF(x2, yl);
             c.AddObject(liveLabel);
-            var liveField = new TextField(colW - labelW, u * 22f, Config.Load(ModEntry.DataPath).LiveLogFolder ?? "", "empty: zip folder or W:\\; off: none") { MaxLength = 120 };
+            var liveField = new TextField(colW - labelW, u * 22f, Config.Load(ModEntry.DataPath).LiveLogFolder ?? "", "folder, or off (empty: auto)") { MaxLength = 120 };
             liveField.Object.Location = new PointF(x2 + labelW, yl);
             c.AddObject(liveField.Object);
             liveField.ChangedText += f => Config.SetValue(ModEntry.DataPath, "LiveLogFolder", f.Value);
             var liveNote = new DXTextObject
             {
                 TextRenderer = TextTemplates.Interface.get_Normal().GetNewStyle(null, ContentAlignment.TopLeft),
-                Text = "Host: the other players' logs and one merged log per game are written here while you play (local copy in client-logs).",
+                Text = "Host: the other players' logs and one merged log per game are written here while you play (local copy in client-logs). Empty: the zip folder above, else W:\\.",
                 MouseClickInteractionEnabled = false,
                 ColorHue = Color.LightGray,
             };
