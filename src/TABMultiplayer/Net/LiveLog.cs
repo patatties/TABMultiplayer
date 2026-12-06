@@ -325,7 +325,7 @@ namespace TABMultiplayer.Net
             var gz = new MemoryStream();
             try
             {
-                foreach (string chunk in chunks) { byte[] part = Convert.FromBase64String(chunk); gz.Write(part, 0, part.Length); }
+                foreach (string chunk in chunks) { byte[] bytes = Convert.FromBase64String(chunk); gz.Write(bytes, 0, bytes.Length); }
             }
             catch (Exception ex)
             {
