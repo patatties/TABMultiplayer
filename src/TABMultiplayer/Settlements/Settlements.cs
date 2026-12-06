@@ -531,7 +531,9 @@ namespace TABMultiplayer.Settlements
         [HarmonyPatch(typeof(ZXSystem_GameLevel), "GetStructuresToRepairButtonState")]
         private static class RepairButtonStatePatch
         {
-            [HarmonyPrefix]
+            // After Economy.UiMethodsPatch's prefix (normal priority), which loads the local player's own economy and
+            // energy grid for this call: Repair.IsEnabledFor (can we pay, energy) must see our own settlement.
+            [HarmonyPrefix, HarmonyPriority(Priority.Low)]
             private static bool Prefix(out bool anyAvailable, out int count)
             {
                 anyAvailable = false;
