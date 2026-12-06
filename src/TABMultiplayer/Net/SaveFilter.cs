@@ -41,6 +41,9 @@ namespace TABMultiplayer.Net
             typeof(string), typeof(decimal), typeof(DateTime), typeof(TimeSpan), typeof(Guid), typeof(DateTimeOffset),
             typeof(Version), typeof(object),
             typeof(Point), typeof(PointF), typeof(Size), typeof(SizeF), typeof(Rectangle), typeof(RectangleF), typeof(Color),
+            // Real saves hold Bitmap and Bitmap[] (seen in alphabeta12, 2026-12-06). DXVision's BinaryReaderTools reads a Bitmap as
+            // image bytes through Image.FromStream, never by creating an arbitrary type, so it is safe to allow.
+            typeof(Bitmap),
         };
 
         /// <summary>mscorlib, System and System.Core (HashSet lives there in .NET Framework): the only homes of the collection types.</summary>
