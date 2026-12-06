@@ -12,7 +12,7 @@ User, 2026-12-05 (later): "te intensief en te lang. Versimpel!" The default roun
 each; the old 9-batch `-Quick` (~30 min) is folded into them.
 
 ```powershell
-.\tools\test-programme.ps1                              # release gate: coop, replay-verify, features (~11 min)
+.\tools\test-programme.ps1                              # release gate: coop, replay-verify, features (~7 min)
 .\tools\test-programme.ps1 -Full                        # + the extra steps (~35 min), only after big simulation/network changes
 .\tools\test-programme.ps1 -Only coop,replay-verify
 .\tools\test-programme.ps1 -List                        # steps and checks, starts nothing

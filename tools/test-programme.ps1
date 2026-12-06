@@ -1,8 +1,8 @@
-﻿# Release-gate test programme (user, 2026-12-05): the features again in a network setting (two windows on this PC, a
+# Release-gate test programme (user, 2026-12-05): the features again in a network setting (two windows on this PC, a
 # real LAN lobby: AutoSessionAddress=lan), one batch at a time through run-tests.ps1, each step PASS/FAIL from log lines,
 # and canary single-player saves that must survive every step untouched.
 #
-#   .\tools\test-programme.ps1                           # release gate: 3 batches (coop, replay-verify, features), ~11 min
+#   .\tools\test-programme.ps1                           # release gate: 3 batches (coop, replay-verify, features), ~7 min
 #   .\tools\test-programme.ps1 -Full                     # + the extra steps (~35 min), after big simulation/network changes
 #   .\tools\test-programme.ps1 -Only coop,replay-verify
 #   .\tools\test-programme.ps1 -List                     # the steps and what they check; starts nothing
@@ -62,8 +62,12 @@ $steps = @(
         Extra = ""; Actions = "" }
     [pscustomobject]@{ Name = "features"; Core = $true; Parallel = 2; Save = "alphabeta12"; Timeout = 600
         What = "alphabeta12 session: QueueTest + UiTest, ChatTest, PingTest both ways, pause vote, EscTest, host SaveTest; then the client leaves with Exit (no save) (ExitTest) and the host plays on"
-        Extra = "$net;AutoSessionSave=alphabeta12;RecordTicks=4200;TestMaxRunSeconds=420"
-        Actions = "20:1:QueueTest,32:2:QueueTest,44:1:UiTest,48:2:UiTest,56:1:ChatTest,60:2:ChatTest,66:1:PingTest,68:2:PingTest,74:2:PauseKey,77:1:PauseKey,84:2:PauseKey,92:1:EscTest,110:1:SaveTest,122:2:ExitTest" }
+        # Tight schedule (2026-12-06; the old one took 7.4 min): each test needs 1-3 s (EscTest 10 s, ExitTest ~10 s until
+        # the host sees player 2 leave). After its ExitTest window 2 sits on the main menu until TestMaxRunSeconds (counted
+        # from the mod's load, ~40 s before "all running"), so that limit ends the step: the host must finish RecordTicks
+        # (~28 ticks/s, player 2 leaves near tick 2300) well before it. Only window 1's AutoRun result is checked.
+        Extra = "$net;AutoSessionSave=alphabeta12;RecordTicks=2800;TestMaxRunSeconds=190"
+        Actions = "12:1:QueueTest,16:2:QueueTest,20:1:UiTest,24:2:UiTest,28:1:ChatTest,32:2:ChatTest,37:1:PingTest,39:2:PingTest,42:2:PauseKey,45:1:PauseKey,50:2:PauseKey,54:1:EscTest,67:1:SaveTest,75:2:ExitTest" }
 
     # ---- -Full only ----
     [pscustomobject]@{ Name = "one-fuzz"; Core = $false; Parallel = 2; Save = "alphabeta12"; Timeout = 420
