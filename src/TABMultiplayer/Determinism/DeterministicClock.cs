@@ -579,6 +579,7 @@ namespace TABMultiplayer.Determinism
                 if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || DXGame.LastGameTimeIAUpdate == 0.0) return;
                 try
                 {
+                    TelescopeReveal.CheckBetweenTicks(); // between two ticks, the same moment on every PC
                     Settlements.Settlements.ProcessPending(); // between two ticks, before this boundary's orders
                     if (InputCapture.HasPendingReplay) InputCapture.RunReplay();
                     if (Net.Lockstep.Active) Net.Lockstep.ApplyAtFrameStart(null);
@@ -621,6 +622,7 @@ namespace TABMultiplayer.Determinism
                 if (!(DXScene.Current?.RootObject is DXIsometricGridObject) || DXGame.LastGameTimeIAUpdate == 0.0) return;
                 try
                 {
+                    TelescopeReveal.CheckBetweenTicks(); // between two ticks, after the queue, the same moment on every PC
                     Settlements.Settlements.ProcessPending(); // between two ticks, after the queue, before this boundary's orders
                     if (InputCapture.HasPendingReplay) InputCapture.RunReplay();
                     if (Net.Lockstep.Active) Net.Lockstep.ApplyAtFrameStart(BeforeOrders);

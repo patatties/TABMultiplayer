@@ -60,6 +60,7 @@ suspects are under Now. Most valuable first:
 
 ## Next friend game (things to try for real)
 
+- [ ] Build **The Great Telescope ("The Silent Beholder")** in co-op: both players get the whole map at once and the game stays in sync (fixed 2026-12-06; in versus only the builder sees it).
 - [ ] Start on a **new map** from the lobby (theme, duration, infected).
 - [ ] **Save and Exit**, then continue the game later from the lobby.
 - [ ] Deliberately **cancel a training** through the queue icon (fixed; check over Steam).

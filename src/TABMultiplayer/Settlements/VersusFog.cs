@@ -66,10 +66,12 @@ namespace TABMultiplayer.Settlements
             if (!Ready(mm)) return;
             int own = OwnSettlement;
             int[] work = _work;
-            bool full = ZXLevelState.get_Current()?.ShowFullMap == true || Spectating;
+            // The whole map: a spectator, the level's own reveal, or the own settlement's finished Great Telescope (versus:
+            // only the builder's screen; the simulation's flag stays off, Determinism.TelescopeReveal).
+            bool full = ZXLevelState.get_Current()?.ShowFullMap == true || Spectating || Determinism.TelescopeReveal.Finished(own);
             int fill = full ? 0 : SysMiniMapUpdater._ColorShadow;
             for (int i = 0; i < work.Length; i++) work[i] = fill;
-            if (Spectating) for (int i = 0; i < _fog.Length; i++) _fog[i] = 0;
+            if (full) for (int i = 0; i < _fog.Length; i++) _fog[i] = 0;
             if (!full)
             {
                 foreach (CMapWatcher w in DXGame.Current.ComponentsOfType<CMapWatcher>())
