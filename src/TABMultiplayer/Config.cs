@@ -127,6 +127,11 @@ namespace TABMultiplayer
         public bool TestGameZips { get; private set; }
         /// <summary>Also copy every game zip to this folder (e.g. a network drive); empty: only Mods\TABMultiplayer\game-zips.</summary>
         public string GameZipFolder { get; private set; } = "";
+        /// <summary>
+        /// Host: where the clients' logs and merged.log of each game are also written live (Net.LiveLog). Empty: GameZipFolder\
+        /// TABMultiplayer-logs, else W:\TABMultiplayer-logs when W: exists (not in test windows); "off": only the local client-logs.
+        /// </summary>
+        public string LiveLogFolder { get; private set; } = "";
 
         /// <summary>Unattended lobby test (Net.AutoSession): off / auto / host / join.</summary>
         public string AutoSession { get; private set; } = "";
@@ -643,6 +648,7 @@ RestoreSaveOnStart =
                 config.GameZips = GetBool(values, "GameZips", true);
                 config.TestGameZips = GetBool(values, "TestGameZips", false);
                 if (values.TryGetValue("GameZipFolder", out var zipFolder)) config.GameZipFolder = zipFolder.Trim();
+                if (values.TryGetValue("LiveLogFolder", out var liveLogFolder)) config.LiveLogFolder = liveLogFolder.Trim();
                 config.NetPlayers = Math.Max(1, Math.Min(4, GetInt(values, "NetPlayers", 2)));
                 if (values.TryGetValue("AutoSession", out var autoSession) && autoSession.Trim().ToLowerInvariant() != "off") config.AutoSession = autoSession.Trim();
                 config.AutoSessionPlayers = Math.Max(1, Math.Min(4, GetInt(values, "AutoSessionPlayers", 2)));

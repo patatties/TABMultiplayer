@@ -39,6 +39,7 @@ Last updated: 2026-12-01 (phase C decisions).
 - [ ] **Old PC: Steam Cloud conflict.** Steam waited on a "cloudconflict" dialog there (test saves). Tests now save into `Saves.tests` (not synced), so it should not come back. On the old PC, keep the local files if Steam asks.
 
 - [ ] **Multiplayer menu, Find page: the hint next to Refresh/Join is cut off** ("No games found yet. Host one (Steam lobby: Public, so a", screenshot 2026-12-04, 1920x1080). Wrap it or shorten it.
+- [ ] **Test the live client logs** (Claude, 2026-12-06; [Net/LiveLog.cs](src/TABMultiplayer/Net/LiveLog.cs), not built or tested yet): build; two windows over LAN with `LiveLogFolder=<a temp folder>` in window 1's ini: `merged.log` and `player2-*\TABMultiplayer.log` grow every ~5 s during the game, merged.log is in the host's game zip, a killed client window (`Kill`) leaves its log up to the last 5 s; a desync sends the recording into the player folder. Screenshot Options > Multiplayer: the new "Live logs to" field must fit under "Copy game zips to". Then with W: on the user's PCs.
 
 ## Ideas from the comparison with other mods (2026-12-04)
 
