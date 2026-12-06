@@ -454,9 +454,43 @@ namespace TABMultiplayer.Settlements
         /// <summary>
         /// "Repair all" repairs only the own settlement's buildings: the ordering player's while an order is applied
         /// (the same on every PC), the local player's for the button on screen.
+        /// 2026-12-06 (user: "mijn repair all knop neemt ook gebouwen van mijn bondgenoot mee"): the postfix on
+        /// GetStructuresToRepairAvailable alone did not hold. That method is 41 bytes of IL, and RepairAll is re-jitted
+        /// by Harmony (InputCapture patches it), so the JIT can inline the original into it and skip the postfix. Now
+        /// RepairAll's call itself is rewritten to <see cref="RepairAllTargets"/> (patch the caller, not the small callee).
+        /// The filter stays lazy, like vanilla: each building's IsEnabledFor (can we still pay?) is checked right before
+        /// it is repaired, after the earlier ones have paid.
         /// </summary>
+        public static IEnumerable<Structure> RepairAllTargets(ZXSystem_GameLevel level)
+        {
+            int s = !Active ? 0 : _context != 0 ? _context : SettlementOfPlayer(Net.Lockstep.LocalPlayer);
+            if (s == 0) return level.GetStructuresToRepairAvailable();
+            ZX.Commands.Repair repair = ZX.Commands.ZXCommand.Get<ZX.Commands.Repair>();
+            List<Structure> damaged = level.GetStructuresToRepair().ToList();
+            List<Structure> own = damaged.Where(b => OwnerOf(b) == s).ToList();
+            Log.Info("Settlements: repair all for settlement " + s + ": " + own.Count + " of " + damaged.Count + " damaged buildings are its own");
+            return own.Where(b => repair.IsEnabledFor(b));
+        }
+
+        [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.RepairAll))]
+        private static class RepairAllCallPatch
+        {
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                System.Reflection.MethodInfo available = AccessTools.Method(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.GetStructuresToRepairAvailable));
+                int n = 0;
+                foreach (CodeInstruction ins in instructions)
+                {
+                    if (ins.Calls(available)) { ins.opcode = System.Reflection.Emit.OpCodes.Call; ins.operand = AccessTools.Method(typeof(Settlements), nameof(RepairAllTargets)); n++; }
+                    yield return ins;
+                }
+                if (n == 0) Log.Error("Settlements: no GetStructuresToRepairAvailable call found in ZXSystem_GameLevel.RepairAll");
+            }
+        }
+
+        /// <summary>The button's tooltip (where the call is not inlined): own buildings only. Lazy, like vanilla.</summary>
         [HarmonyPatch(typeof(ZXSystem_GameLevel), nameof(ZXSystem_GameLevel.GetStructuresToRepairAvailable))]
-        private static class RepairAllPatch
+        private static class RepairAvailablePatch
         {
             [HarmonyPostfix]
             private static void Postfix(ref IEnumerable<Structure> __result)
@@ -464,7 +498,22 @@ namespace TABMultiplayer.Settlements
                 if (!Active || __result == null) return;
                 int s = _context != 0 ? _context : SettlementOfPlayer(Net.Lockstep.LocalPlayer);
                 if (s == 0) return;
-                __result = __result.Where(b => OwnerOf(b) == s).ToList();
+                __result = __result.Where(b => OwnerOf(b) == s);
+            }
+        }
+
+        /// <summary>
+        /// Safety net: while an order is applied, a repair of a building of another settlement is not enabled (the same on
+        /// every PC: the owner table and the order's settlement are the same everywhere).
+        /// </summary>
+        [HarmonyPatch(typeof(ZX.Commands.Repair), nameof(ZX.Commands.Repair.IsEnabledFor))]
+        private static class RepairEnabledPatch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(object __0, ref bool __result)
+            {
+                if (!__result || !Active || !ApplyingOrder || _context == 0 || !(__0 is DXEntity e)) return;
+                if (OwnerOf(e) != _context) __result = false;
             }
         }
 

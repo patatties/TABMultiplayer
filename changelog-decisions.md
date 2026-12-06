@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-06
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Change | **Repair all repairs only the own settlement's buildings** ("mijn repair all knop neem ook gebouwen van mijn bondgenoot mee in coop! Dat moet ook niet", build-20261206-1135). The old postfix on `GetStructuresToRepairAvailable` did not hold: that method is 41 bytes of IL and RepairAll is re-jitted by Harmony, so the JIT can inline it and skip the postfix. Now a transpiler rewrites RepairAll's call to `Settlements.RepairAllTargets` (own buildings by the owner table, lazy IsEnabledFor as in vanilla, so payments stay as before), plus a safety net: `Repair.IsEnabledFor` is false for another settlement's building while an order is applied. Captured neutral buildings count as soon as they are in the owner table (tower thread). Log: `Settlements: repair all for settlement N: x of y damaged buildings are its own`. Not yet: the button's count and enabled state (static `GetStructuresToRepairButtonState`) still count the ally's buildings (display only). | Each player pays for and repairs their own colony; the same on every PC (owner table and order settlement are identical everywhere). |
+
 ## 2026-12-05
 
 | Who | Kind | What | Why |
