@@ -108,6 +108,11 @@ public struct RECT { public int L, T, R, B; }
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "energyareatest$suffix.trigger") ""
             }
+            "EnergyOverlayTest" { # file trigger (Determinism/UiTest.cs): ~8 s in build mode with the camera between the
+                # starts; the other settlements' energy areas must show in their colour (UI.EnergyOverlays): add a Shot ~3 s later
+                $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
+                Set-Content (Join-Path $mod "energyoverlaytest$suffix.trigger") ""
+            }
             "MercTest" { # file trigger read by the mod (Determinism/UiTest.cs): the Inn hires the clicked mercenary
                 $suffix = if ($a.Instance -eq 1) { "" } else { ".i$($a.Instance)" }
                 Set-Content (Join-Path $mod "merctest$suffix.trigger") ""
