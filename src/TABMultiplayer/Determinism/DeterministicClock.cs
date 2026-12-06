@@ -640,7 +640,12 @@ namespace TABMultiplayer.Determinism
         {
             try
             {
-                if (ZX.ZXLevelState.get_EnableUpdateResourceStats()) ZX.ZXLevelState.get_Current()?.UpdateResourcesStats();
+                if (ZX.ZXLevelState.get_EnableUpdateResourceStats())
+                {
+                    EnhancerCache.SimStats++; // simulation order: may rebuild the enhancer lists
+                    try { ZX.ZXLevelState.get_Current()?.UpdateResourcesStats(); }
+                    finally { EnhancerCache.SimStats--; }
+                }
             }
             catch (Exception ex) { Log.Error("Economy totals before the orders failed", ex); }
         }

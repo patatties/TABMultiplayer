@@ -46,6 +46,33 @@ namespace TABMultiplayer.Determinism
             [HarmonyFinalizer] private static void Finalizer() { if (_frameQueue > 0) _frameQueue--; }
         }
 
+        /// <summary>
+        /// 2026-12-05: MachineWeaponPortable.OnUpdate (logic tick) skips its CheckIfIsEnabled while
+        /// ZXSystem_GameLevel.InBuildingModeExtraEnergyEnabled is true: the LOCAL player's build cursor over an energy
+        /// transfer. So a portable machine gun switched on or off a tick later, or not at all, on the PC whose player was
+        /// placing a building. In simulation code that read is now false.
+        /// (Other build-mode reads checked: IsInBuildingMode / CurrentEntityInBuildMode are read by the energy map
+        /// overlay, the camera key, CTransparentIfNearUnits and the CBuildingEnhanced label: display only.)
+        /// </summary>
+        public static bool BuildCursorExtraEnergy(ZX.ZXSystem_GameLevel level) =>
+            !InSimulation && level.InBuildingModeExtraEnergyEnabled;
+
+        [HarmonyPatch(typeof(ZX.Entities.MachineWeaponPortable), "OnUpdate")]
+        private static class PortableBuildCursorPatch
+        {
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                MethodInfo getter = AccessTools.PropertyGetter(typeof(ZX.ZXSystem_GameLevel), nameof(ZX.ZXSystem_GameLevel.InBuildingModeExtraEnergyEnabled));
+                int n = 0;
+                foreach (CodeInstruction ins in instructions)
+                {
+                    if (ins.Calls(getter)) { ins.opcode = OpCodes.Call; ins.operand = AccessTools.Method(typeof(EnergyPreviewGuard), nameof(BuildCursorExtraEnergy)); n++; }
+                    yield return ins;
+                }
+                if (n == 0) Log.Error("EnergyPreviewGuard: no build-cursor read found in MachineWeaponPortable.OnUpdate");
+            }
+        }
+
         [HarmonyPatch]
         private static class CallersPatch
         {

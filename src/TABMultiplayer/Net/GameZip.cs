@@ -225,6 +225,18 @@ namespace TABMultiplayer.Net
             [HarmonyLib.HarmonyPrefix]
             private static void Prefix()
             {
+                // The state recording (ticks.csv, dumps.csv) was never finished on a window close, so everything after the last
+                // 300-tick write was lost (2026-12-05). Finish it first, after the running tick, so the zip below holds it whole.
+                try
+                {
+                    Determinism.StateRecorder recorder = Determinism.DeterminismTest.CurrentRecorder;
+                    if (recorder != null)
+                    {
+                        Determinism.DeterministicClock.WaitForPendingTick();
+                        recorder.Finish("the game window was closed");
+                    }
+                }
+                catch (Exception ex) { Log.Error("GameZip: could not finish the recording on close", ex); }
                 try
                 {
                     if (!_open) return;
