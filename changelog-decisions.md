@@ -8,6 +8,11 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-06
+
+| Who | Kind | What | Why |
+| Claude | Change | **Rank ladder in the tooltip** (Extras, Veterancy/RankPanel.cs): the rank field's tooltip lists ranks 1-5 with their xp threshold and what each adds (stats and ability), the reached ones marked [x], and the current total. Checked in the game (OToolTip, ZXGame.OnStartFrame): '\n' breaks lines and long lines wrap at the tooltip width (200 px at 1280x720); the tooltip (7 lines, about 215 px high) stays inside the window for Soldier, Ranger, Sniper, Titan, Mutant and Lucifer. Fixed: the tooltip kept the old text after a rank-up or another selected unit (OToolTip compares the help object with itself), now marked Modified when the text changes. The field stays "R2 34%": it is 34 px wide, "R2 0%" needs 29 px and "Rank 2 0%" 46 px. New test switch `TestRankTooltip=SoldierRegular,Ranger,...` (UI/RankTooltipTest.cs) selects one unit of each type in turn and opens the tooltip for screenshots. | User request |
+
 ## 2026-12-05
 
 | Who | Kind | What | Why |
