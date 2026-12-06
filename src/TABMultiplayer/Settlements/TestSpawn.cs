@@ -53,14 +53,30 @@ namespace TABMultiplayer.Settlements
             {
                 string list = group;
                 int settlement = 0, hash = group.LastIndexOf('#');
-                if (hash >= 0) { int.TryParse(group.Substring(hash + 1).Trim(), out settlement); list = group.Substring(0, hash); }
-                SpawnGroup(list, settlement, tick);
+                bool neutral = false;
+                if (hash >= 0)
+                {
+                    string where = group.Substring(hash + 1).Trim();
+                    neutral = where.Equals("neutral", StringComparison.OrdinalIgnoreCase);
+                    if (!neutral) int.TryParse(where, out settlement);
+                    list = group.Substring(0, hash);
+                }
+                SpawnGroup(list, settlement, tick, neutral);
             }
         }
 
-        private static void SpawnGroup(string list, int settlement, long tick)
+        private static void SpawnGroup(string list, int settlement, long tick, bool neutral = false)
         {
-            DXEntity cc = settlement > 0 ? CommandCenterOfSettlement(settlement) : CommandCenterOfPlayer1();
+            DXEntity cc;
+            if (neutral)
+            {
+                // "#neutral": next to the lowest-ID neutral joinable building (NeutralJoin test: the unit makes it join).
+                var all = DXGame.Current.Entities.OfType<ZXEntity>().Where(e => !e.Disposed && e._Team == ZXTeamType.NeutralJoinable).OrderBy(e => e.ID).ToList();
+                Log.Info("TestSpawn: " + all.Count + " neutral joinable building(s): " + string.Join(", ", all.Take(10).Select(e => (e.Template?.Name ?? e.GetType().Name) + " #" + e.ID + " at " + e.Cell)));
+                cc = all.FirstOrDefault();
+                if (cc == null) return;
+            }
+            else cc = settlement > 0 ? CommandCenterOfSettlement(settlement) : CommandCenterOfPlayer1();
             if (cc == null) { Log.Info("TestSpawn: no Command Center found at tick " + tick + (settlement > 0 ? " for settlement " + settlement : "")); return; }
             var cells = FreeCellsAround(cc).GetEnumerator();
             var made = new List<DXEntity>();

@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-06
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| Claude | Change | **A captured neutral building joins the settlement of the unit that took it** ([Settlements/NeutralJoin.cs](src/TABMultiplayer/Settlements/NeutralJoin.cs)). New maps place 0-3 old towers (Executor, RadarTower, ShockingTower) as `NeutralJoinable`; the game's `CNeutralJoinable.OnUpdate` only flips their Team field to Player when any unit stands within 1 cell, with no event and without noting whose unit it was. Our owner table only fills when an entity is added, so a taken tower had no settlement: view only for everyone, and MayCommand refused its orders (Destroy for resources too) on every PC. Now a postfix gives it the settlement of the nearest player unit in the area the game checked (ties by ID), else the nearest start; owner-less player buildings in older saves get the nearest start at load. Test hook: a `TestSpawnUnits` group ending in `#neutral` spawns next to a neutral building. Tested: 2 windows, co-op new map, both log "ShockingTower ... joined -> settlement 1 (tick 63)", identical for 600 ticks; test programme ALL PASS (runs\_programme\20261206-155443). Not tested: an actual Destroy click on the tower. | User, 2026-12-06: "We konden nu een gecapturde tower niet slopen voor resources." |
+
 ## 2026-12-05
 
 | Who | Kind | What | Why |
