@@ -61,6 +61,9 @@ namespace TABMultiplayer
         /// <summary>Diagnostics: entity IDs whose Angle/TargetAngle changes are logged to angle-watch.csv (AngleWatch).</summary>
         public string WatchEntities { get; private set; } = "";
 
+        /// <summary>Security: a client loads the host's save only with the game's own types and a few safe framework types (Net/SaveFilter). Default true.</summary>
+        public bool SaveTypeFilter { get; private set; } = true;
+
         /// <summary>Diagnostics (HiddenStateProbe): every zombie's turn/walk state per tick of the first 60 into hidden.csv, and writes to it from outside the simulation into the log.</summary>
         public bool RecordHiddenState { get; private set; }
 
@@ -613,6 +616,7 @@ RestoreSaveOnStart =
                 config.TestCameraFollowSelection = GetBool(values, "TestCameraFollowSelection", false);
                 if (values.TryGetValue("WatchEntities", out var watch)) config.WatchEntities = watch;
                 config.RecordHiddenState = GetBool(values, "RecordHiddenState", false);
+                config.SaveTypeFilter = GetBool(values, "SaveTypeFilter", true);
                 config.TestRenderNoDisplayPosition = GetBool(values, "TestRenderNoDisplayPosition", false);
                 if (values.TryGetValue("TestGrassQualityInstance2", out var tg)) config.TestGrassQualityInstance2 = tg.Trim();
                 config.EnforceGrassQuality = GetBool(values, "EnforceGrassQuality", true);
