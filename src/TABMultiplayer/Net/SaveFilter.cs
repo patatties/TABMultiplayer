@@ -12,7 +12,8 @@ namespace TABMultiplayer.Net
     /// joiner's game create arbitrary types (a classic deserialization attack). Since the lobby browser lists public
     /// Steam lobbies, a stranger can be the host. While <see cref="Enforced"/> (a client loading the save the host sent,
     /// also on a resync or rejoin), only the game's own types, primitives and a short list of safe framework types are
-    /// allowed; any other type stops the load. Local saves are never blocked: a type outside the list is only logged
+    /// allowed. Any other type is refused (the reader skips that property: its catch per property swallows our
+    /// exception, so the dangerous object is never created), and Session leaves the game once the level shows. Local saves are never blocked: a type outside the list is only logged
     /// once, so the list can be checked against real saves.
     ///
     /// Adapted from TABMP (https://github.com/Tanaille/TABMultiplayer, TABMP.Net/SaveFilter.cs, MIT, Copyright (c) 2026
@@ -85,7 +86,7 @@ namespace TABMultiplayer.Net
             if (enforced)
             {
                 Blocked++;
-                if (first) Log.Error("SaveFilter: BLOCKED the type " + __result.FullName + " (" + __result.Assembly.GetName().Name + ") in the host's save: the load stops");
+                if (first) Log.Error("SaveFilter: BLOCKED the type " + __result.FullName + " (" + __result.Assembly.GetName().Name + ") in the host's save: that data is skipped and this client leaves the game");
                 throw new InvalidOperationException("TABMultiplayer: the host's save names a type that is not allowed: " + __result.FullName);
             }
             if (first)

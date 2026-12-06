@@ -1649,6 +1649,20 @@ namespace TABMultiplayer.Net
                 bool levelShown = DXScene.Current?.RootObject is DXIsometricGridObject && zx != null && !zx.IsLoading && !zx.ChangingScene;
                 if (!levelShown) LevelVisible.Reset();
                 else if (!LevelVisible.IsRunning) LevelVisible.Start();
+                if (LevelVisible.Elapsed.TotalSeconds > 1 && !IsHost && !Replay.Playing && SaveFilter.Blocked > _blockedAtStart)
+                {
+                    // Security: the game's save reader skips a property whose type SaveFilter refused (an empty catch per
+                    // property), so the level loads anyway, without that data. Never play on with it: leave and go back.
+                    _unpausePending = false;
+                    Resyncing = false;
+                    string save = SaveName;
+                    Log.Error("Session: the host's save '" + save + "' held " + (SaveFilter.Blocked - _blockedAtStart) + " type(s) that are not allowed: leaving the game");
+                    Lockstep.Stop();
+                    Leave("the host's save holds types that are not allowed");
+                    Notify("The host's save '" + save + "' holds data this mod does not allow (a possibly unsafe save): you left the game.");
+                    game.InvokeOnStartFrame(() => ZXGame.get_Current().ShowStartScreen(null, showLoadScreen: true));
+                    return;
+                }
                 if (LevelVisible.Elapsed.TotalSeconds > 1)
                 {
                     _unpausePending = false;
