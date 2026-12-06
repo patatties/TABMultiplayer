@@ -152,6 +152,29 @@ namespace TABMultiplayer.Settlements
             private static bool Prefix(DXEntity entity) => !Foreign(entity);
         }
 
+        // The big "Wonder Completed" window (user, 2026-12-06: "Als ik een wonder bouw dan krijg ik die met een grote melding
+        // in beeld", the ally got it too): Wonder.OnEnabledChanged sets WonderWindowShown and queues ShowWonderWindow for
+        // the next frame start on every PC (not through NotifyEntityBuilt, so BuiltPatch never saw it). The window, its
+        // WonderCompleted sound and its pause-like modal are now only for the wonder's owner. The flag and the entity's
+        // SetParams (the first thing the window does) still run on every PC, so nothing of the simulation differs.
+        // The Great Telescope's window comes from NotifyEntityBuilt (a Command Center), which BuiltPatch already filters.
+        /// <summary>Wonder windows of another settlement not shown here (test: UiTest's ArmyTest).</summary>
+        internal static int WonderWindowsSkipped;
+
+        [HarmonyPatch(typeof(ZX.ZXSystem_GameLevel), nameof(ZX.ZXSystem_GameLevel.ShowWonderWindow))]
+        private static class WonderWindowPatch
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(ZXEntity entity)
+            {
+                if (entity == null || !Foreign(entity)) return true;
+                WonderWindowsSkipped++;
+                Log.Info("Alerts: wonder window not shown here (settlement " + Settlements.OwnerOf(entity) + "'s " + (entity.Template?.Name ?? entity.GetType().Name) + ")");
+                entity.SetParams();
+                return false;
+            }
+        }
+
         [HarmonyPatch(typeof(SysEventManager), nameof(SysEventManager.NotifyEntityAttacked))]
         private static class AttackedPatch
         {
