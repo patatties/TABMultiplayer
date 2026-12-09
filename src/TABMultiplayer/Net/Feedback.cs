@@ -59,14 +59,14 @@ namespace TABMultiplayer.Net
         {
             text = (text ?? "").Trim();
             if (_busy) { _status = "Still sending the last feedback..."; return false; }
-            if (text.Length < 3) { _status = "Type your feedback first."; return false; }
-            if (text.Length > MaxTextChars) text = text.Substring(0, MaxTextChars);
-            if (_sent >= MaxPerRun) { _status = "You sent " + MaxPerRun + " messages already. Restart the game to send more."; return false; }
             if (SinceLast.IsRunning && SinceLast.Elapsed.TotalSeconds < CooldownSec)
             {
                 _status = "Please wait " + (int)Math.Ceiling(CooldownSec - SinceLast.Elapsed.TotalSeconds) + " s before sending again.";
                 return false;
             }
+            if (text.Length < 3) { _status = "Type your feedback first."; return false; }
+            if (text.Length > MaxTextChars) text = text.Substring(0, MaxTextChars);
+            if (_sent >= MaxPerRun) { _status = "You sent " + MaxPerRun + " messages already. Restart the game to send more."; return false; }
             _busy = true;
             _status = attachLogs ? "Packing the logs and sending..." : "Sending...";
             string build = BuildInfo.Display();

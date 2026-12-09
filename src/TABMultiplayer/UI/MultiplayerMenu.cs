@@ -145,7 +145,6 @@ namespace TABMultiplayer.UI
                 OptionsPage.Build(_window.AddPage("Options").Panel); // the same rows as Options > Multiplayer (user, 2026-12-02)
                 CreateFeedbackPage(_window.AddPage("Feedback").Panel); // user, 2026-12-09
                 _window.AddButton(ZXWindow.TButtonPosition.Left, "Close", null, DXKeys.Escape, -120).Activated += _ => Close(leave: true);
-                _window.AddButton(ZXWindow.TButtonPosition.Left, "Feedback", null, DXKeys.None, 0).Activated += _ => SelectPage(PageFeedback);
                 // Lobby: Ready / Start and Leave in the window's button bar, so they never scroll away (user, 2026-12-02).
                 _leaveButton = _window.AddButton(ZXWindow.TButtonPosition.Center, "Leave", null, DXKeys.None, 0);
                 _leaveButton.Activated += _ => Session.Leave("left the lobby");
@@ -842,7 +841,7 @@ namespace TABMultiplayer.UI
                 case "demolish": DemolishConfirm.Ask(4, () => Log.Info("UI: demolish question answered yes"), () => Log.Info("UI: demolish question answered no")); break;
                 case "exitdesktop": Log.Info("UI: test exit to desktop (as the main menu button)"); DXGame.Current.Dispose(); break;
                 case "pw": _joinPasswordField?.SetValue(arg); break;
-                case "feedbacktext": _feedbackField?.SetValue(arg); break; // then "page 4" / "feedbacksend"
+                case "feedbacktext": if (_window != null) SelectPage(PageFeedback); _feedbackField?.SetValue(arg); break;
                 case "feedbacklogs": _feedbackLogs = arg != "off"; RefreshFeedback(); break;
                 case "feedbacksend": SendFeedback(); break;
                 case "probe":
