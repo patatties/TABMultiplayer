@@ -22,6 +22,8 @@ namespace TABMultiplayer.UI
         public Func<char, bool> Allowed = c => true;
         /// <summary>Show * instead of the characters (passwords).</summary>
         public bool Masked;
+        /// <summary>When above 0 and the text is longer, show only its last this many characters (long one-line texts).</summary>
+        public int ShowLastChars;
         public event Action<TextField> Submitted;
         public event Action<TextField> ChangedText;
         private readonly string _placeholder;
@@ -94,7 +96,9 @@ namespace TABMultiplayer.UI
             }
             else
             {
-                Object.Text = " " + (Masked ? new string('*', Value.Length) : Value) + (focused ? "_" : "");
+                string shown = Masked ? new string('*', Value.Length) : Value;
+                if (ShowLastChars > 0 && shown.Length > ShowLastChars) shown = "..." + shown.Substring(shown.Length - ShowLastChars);
+                Object.Text = " " + shown + (focused ? "_" : "");
                 Object.ColorHue = focused ? Color.White : Color.LightGray;
             }
         }

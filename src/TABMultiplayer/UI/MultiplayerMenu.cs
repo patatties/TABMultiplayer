@@ -25,7 +25,7 @@ namespace TABMultiplayer.UI
     /// </summary>
     internal static class MultiplayerMenu
     {
-        private const int PageFind = 0, PageHost = 1, PageLobby = 2;
+        private const int PageFind = 0, PageHost = 1, PageLobby = 2, PageFeedback = 4;
 
         private static ZXWindowTab _window;
         private static Session.Phase _lastPhase = Session.Phase.Idle;
@@ -87,6 +87,13 @@ namespace TABMultiplayer.UI
         private static TextField _chatField;
         private static ZXButtonSteam _readyStartButton, _leaveButton; // in the window's own button bar: always visible
 
+        // Feedback
+        private static TextField _feedbackField;
+        private static OptionBox _feedbackLogsBox;
+        private static DXTextObject _feedbackStatus;
+        private static ZXButtonScreen _feedbackSend;
+        private static bool _feedbackLogs = true;
+
         // ================= main menu button =================
 
         [HarmonyPatch(typeof(ZXSystem_StartScreen), nameof(ZXSystem_StartScreen.OnLoad))]
@@ -136,7 +143,9 @@ namespace TABMultiplayer.UI
                 CreateHostPage(_window.AddPage("Host game").Panel);
                 CreateLobbyPage(_window.AddPage("Lobby").Panel);
                 OptionsPage.Build(_window.AddPage("Options").Panel); // the same rows as Options > Multiplayer (user, 2026-12-02)
+                CreateFeedbackPage(_window.AddPage("Feedback").Panel); // user, 2026-12-09
                 _window.AddButton(ZXWindow.TButtonPosition.Left, "Close", null, DXKeys.Escape, -120).Activated += _ => Close(leave: true);
+                _window.AddButton(ZXWindow.TButtonPosition.Left, "Feedback", null, DXKeys.None, 0).Activated += _ => SelectPage(PageFeedback);
                 // Lobby: Ready / Start and Leave in the window's button bar, so they never scroll away (user, 2026-12-02).
                 _leaveButton = _window.AddButton(ZXWindow.TButtonPosition.Center, "Leave", null, DXKeys.None, 0);
                 _leaveButton.Activated += _ => Session.Leave("left the lobby");
@@ -333,6 +342,57 @@ namespace TABMultiplayer.UI
             _joinPasswordField.MaxLength = 32;
             _joinPasswordField.Masked = true;
             _joinPasswordField.Submitted += _ => ConnectDirect();
+        }
+
+        // ================= Feedback =================
+
+        /// <summary>
+        /// Feedback to the developer (user, 2026-12-09): a line of text and, by default, the logs, sent to Discord (Net/Feedback).
+        /// </summary>
+        private static void CreateFeedbackPage(DXScrollablePanel panel)
+        {
+            DXObject c = panel.Content;
+            float w = panel.ContentWidth, y = U * 5f;
+            Label(c, 0, y, w, "Send feedback", title: true);
+            y += U * 30f;
+            Label(c, 0, y, w, "Found a bug, or have an idea? Tell the developer. Your message goes to the mod's Discord.");
+            y += U * 26f;
+            Label(c, 0, y, w, "Describe what happened and what you expected (at most " + Feedback.MaxTextChars + " characters).");
+            y += U * 30f;
+            _feedbackField = Field(c, 0, y, w, "", "Type your feedback here, then click Send");
+            _feedbackField.MaxLength = Feedback.MaxTextChars;
+            _feedbackField.ShowLastChars = Math.Max(20, (int)(w / (U * 8f)) - 6);
+            _feedbackField.Submitted += _ => SendFeedback();
+            y += U * 36f;
+            _feedbackLogsBox = new OptionBox(c, 0, y, U * 410f, U * 160f, U * 22f, "Attach logs", i => { _feedbackLogs = i == 0; RefreshFeedback(); }, descriptionHeight: U * 40f);
+            y += U * 70f;
+            _feedbackSend = Button(c, 0, y, U * 120f, "Send", SendFeedback);
+            _feedbackStatus = Label(c, U * 130f, y, w - U * 130f, "");
+            RefreshFeedback();
+        }
+
+        private static void SendFeedback()
+        {
+            if (_feedbackField == null) return;
+            Feedback.Send(_feedbackField.Value, PlayerName(), _feedbackLogs);
+            RefreshFeedback();
+        }
+
+        /// <summary>Main thread: the status of a send on its background thread (from the test poll, every 300 ms).</summary>
+        private static void RefreshFeedback()
+        {
+            if (_window == null || _feedbackStatus == null) return;
+            try
+            {
+                _feedbackLogsBox.Set(new[] { "Yes (recommended)", "No" }, _feedbackLogs ? 0 : 1, true, true,
+                    _feedbackLogs ? "Attached: your mod log, the game's log (ZXLog.txt) and your last game zip. They show your Steam name and those of your fellow players."
+                                  : "Only your message and your player name are sent.");
+                if (Feedback.TakeSentOk()) _feedbackField.SetValue("");
+                string status = Feedback.Status;
+                if (_feedbackStatus.Text != status) _feedbackStatus.Text = status;
+                SetText(_feedbackSend, Feedback.Busy ? "Sending..." : "Send");
+            }
+            catch (Exception ex) { Log.Error("UI: feedback page refresh failed", ex); }
         }
 
         /// <summary>LAN and Steam searches run at the same time; the list fills when both answered.</summary>
@@ -704,7 +764,7 @@ namespace TABMultiplayer.UI
 
         /// <summary>
         /// Test hook: uicmd[.iN].trigger in the mod folder holds one command per line, run as if the player clicked:
-        /// show | close | page N | refresh | host [name] | hostlocal [name] | join address[:port] | ready | start | chat text.
+        /// show | close | page N | refresh | feedbacktext text | feedbacklogs on/off | feedbacksend | host [name] | hostlocal [name] | join address[:port] | ready | start | chat text.
         /// </summary>
         [HarmonyPatch(typeof(DXGame), "SetCamera")]
         private static class TestPatch
@@ -717,6 +777,7 @@ namespace TABMultiplayer.UI
                 try
                 {
                     AutoRefresh();
+                    RefreshFeedback();
                     string path = Path.Combine(ModEntry.DataPath, "uicmd" + Instance.FileSuffix + ".trigger");
                     if (!File.Exists(path)) return;
                     string[] lines = File.ReadAllLines(path);
@@ -781,6 +842,9 @@ namespace TABMultiplayer.UI
                 case "demolish": DemolishConfirm.Ask(4, () => Log.Info("UI: demolish question answered yes"), () => Log.Info("UI: demolish question answered no")); break;
                 case "exitdesktop": Log.Info("UI: test exit to desktop (as the main menu button)"); DXGame.Current.Dispose(); break;
                 case "pw": _joinPasswordField?.SetValue(arg); break;
+                case "feedbacktext": _feedbackField?.SetValue(arg); break; // then "page 4" / "feedbacksend"
+                case "feedbacklogs": _feedbackLogs = arg != "off"; RefreshFeedback(); break;
+                case "feedbacksend": SendFeedback(); break;
                 case "probe":
                 case "click":
                 case "tap":
