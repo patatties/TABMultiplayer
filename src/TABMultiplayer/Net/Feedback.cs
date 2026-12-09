@@ -131,6 +131,9 @@ namespace TABMultiplayer.Net
                 AddBytes(zip, "feedback.txt", Encoding.UTF8.GetBytes(text));
                 byte[] log = Tail(Log.FilePath, smallLogs ? ModLogTailBytes / 4 : ModLogTailBytes);
                 if (log != null) AddBytes(zip, "TABMultiplayer.log", log);
+                // The previous run's log: how it ended (the "Exit:" lines of a hang on Exit to desktop, 2026-12-10).
+                byte[] prev = Tail(Log.PreviousPath, ModLogTailBytes / 8);
+                if (prev != null) AddBytes(zip, "TABMultiplayer.previous.log", prev);
                 string zxLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games", "They Are Billions", "ZXLog.txt");
                 byte[] zx = Tail(zxLog, smallLogs ? ZxLogTailBytes / 4 : ZxLogTailBytes);
                 if (zx != null) AddBytes(zip, "ZXLog.txt", zx);

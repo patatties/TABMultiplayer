@@ -64,12 +64,6 @@ namespace TABMultiplayer.Net
         private static Thread _receiveThread;
         private static readonly HashSet<ulong> P2PPeers = new HashSet<ulong>(); // everyone we had a P2P session with
 
-        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
-        private static extern IntPtr GetCurrentProcess();
-
-        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
-        private static extern bool TerminateProcess(IntPtr process, uint exitCode);
-
         public static string MyName
         {
             get
@@ -149,8 +143,8 @@ namespace TABMultiplayer.Net
         /// back into .NET after .NET had shut down, which the CLR answers by blocking that thread forever. Closing
         /// on the menu, with only a lobby, or in a TCP game did not hang.
         /// So: stop our receive thread, close every P2P session, leave the lobby and unregister our callbacks while
-        /// .NET still runs. And if this process ever had a P2P session, end it right here (TerminateProcess skips the
-        /// DLL teardown that hung). The game has already saved its settings in Dispose, and the mod loader's own
+        /// .NET still runs. Then end the process right here (TerminateProcess skips the DLL teardown that hung); since
+        /// 2026-12-10 always, not only after a P2P session. The game has already saved its settings in Dispose, and the mod loader's own
         /// ProcessExit handler (registered before ours) has already marked the exit as normal.
         /// </summary>
         private static void ShutdownAtExit()
@@ -183,11 +177,9 @@ namespace TABMultiplayer.Net
                 Log.Error("SteamNet: closing Steam networking at exit failed", ex);
                 hadP2P = true;
             }
-            if (hadP2P)
-            {
-                Log.Info("SteamNet: had a Steam P2P session, ending the process now (skips the teardown that could hang)");
-                TerminateProcess(GetCurrentProcess(), 0);
-            }
+            // Always (2026-12-10): "Exit to desktop" on the main menu still hung after only a Steam lobby search, and
+            // Steam's native teardown is the part that hangs. See ExitWatchdog.
+            ExitWatchdog.EndProcess(hadP2P ? "Steam networking closed after a P2P session" : "Steam networking closed");
         }
 
         private static void ParseConnect(string connect)

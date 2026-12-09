@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-10
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Change | **Exit to desktop: the window disappears at once and the process always ends with TerminateProcess** ([ExitWatchdog.cs](src/TABMultiplayer/ExitWatchdog.cs), [Net/SteamNet.cs](src/TABMultiplayer/Net/SteamNet.cs)). `DXGame.Dispose` hides the game window; the last ProcessExit handler (SteamNet's after closing Steam networking, else ExitWatchdog's, registered at the first exit step) ends the process, so the native DLL teardown never runs. Before, that only happened after a Steam P2P session, and the 15 s watchdog thread cannot help there because ExitProcess kills it first. Also: the previous run's log is kept as `TABMultiplayer.previous.log` and Feedback attaches its end. | User via Feedback (build-20261210-0008): "Nog steeds krijg ik dat de game hangt wanneer ik op exit to desktop klik". No "Exit:" lines came with it (the log restarts at every start), so the cause is from the code and the 2026-11-29 dump: Steam's native teardown, now also reached after only a lobby search. |
+
 ## 2026-12-09
 
 | Who | Kind | What | Why |

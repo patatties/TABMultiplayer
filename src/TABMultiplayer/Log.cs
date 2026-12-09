@@ -17,11 +17,17 @@ namespace TABMultiplayer
         /// <summary>Full path of this instance's log file (LogShipper sends it to the host).</summary>
         public static string FilePath => _path;
 
+        /// <summary>The previous run's log (copied at start), or null before Init.</summary>
+        public static string PreviousPath { get; private set; }
+
         public static void Init(string modPath)
         {
             _path = Path.Combine(modPath, "TABMultiplayer" + Instance.FileSuffix + ".log");
+            PreviousPath = Path.Combine(modPath, "TABMultiplayer" + Instance.FileSuffix + ".previous.log");
             lock (Gate)
             {
+                // Keep the previous run's log: it shows how that run ended (a hang on exit, a crash).
+                try { if (File.Exists(_path)) File.Copy(_path, PreviousPath, true); } catch { }
                 File.WriteAllText(_path, string.Empty, Encoding.UTF8);
             }
         }
