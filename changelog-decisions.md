@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-11
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Decision | **Requests between game projects live in the private tracker `patatties/gamesdev-tracker`, label `tab`** (CLAUDE.md, start of every session step 3). Pick up open `tab` issues, release only after the user's yes, then close each with what now works (switches, example command line, release). The first one (#11) was a test that the project can read the tracker: closed. | User: "alle taken voor mijn games staan als issues in de privé repo patatties/gamesdev-tracker". Keeps cross-project requests out of this public repo. |
+
 ## 2026-12-10
 
 | Who | Kind | What | Why |

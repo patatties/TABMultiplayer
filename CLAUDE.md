@@ -22,7 +22,13 @@ These are the user's programming rules for all his projects (also in his general
 
 1. Read [to-do.md](to-do.md). It lists all open work, most urgent first.
 2. Read the top of [changelog-decisions.md](changelog-decisions.md). It records what was decided recently, by whom, and why.
-3. Continue with the first open item in to-do.md. Ask the user first if the item needs them.
+3. Check the private tracker `patatties/gamesdev-tracker` for open issues with label `tab` (user, 2026-12-11):
+   `gh api "repos/patatties/gamesdev-tracker/issues?labels=tab&state=open"`. Add each to to-do.md and do it
+   by the rules here. Release through `tools/release.ps1` only after the user's explicit yes. Then comment on the
+   issue with what now works (exact switch names, an example command line, the release it shipped in, anything
+   that differs from the request) and close it; partly done: comment what is left and leave it open. Questions
+   for the requesting project go in an issue comment. Never paste personal data there (Steam IDs, names).
+4. Continue with the first open item in to-do.md. Ask the user first if the item needs them.
 
 ## Working rules (agreed with the user)
 
