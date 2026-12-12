@@ -42,21 +42,13 @@ namespace TABMultiplayer.Extras.Veterancy
         /// </summary>
         private static readonly Dictionary<string, Bonus[]> Table = new Dictionary<string, Bonus[]>(StringComparer.Ordinal)
         {
-            ["Ranger"] = new[] { B(), B(),
-                B(damage: 30, move: 20),
-                B(damage: 30, move: 20),                                   // + Ghost: 30% of zombie hits only graze (1 damage)
-                B(damage: 30, move: 20),                                   // + Double shot: every shot hits twice
-                B(damage: 30, move: 20, range: 2, speed: 25) },            // + Deadeye: 15% of shots kill a small zombie outright
-            ["SoldierRegular"] = new[] { B(), B(),
-                B(speed: 35),
-                B(speed: 35, toughness: 33, regen: 4),
-                B(speed: 35, toughness: 33, regen: 4),                     // + Piercing: bullets go through to 1 zombie behind
-                B(speed: 35, toughness: 33, regen: 4, damage: 25) },       // + Grenade launcher
-            ["Sniper"] = new[] { B(), B(),
-                B(damage: 50),
-                B(damage: 50, range: 3),
-                B(damage: 80, range: 3),                                   // + Piercing: through up to 3 zombies behind
-                B(damage: 80, range: 3, speed: 30) },                      // + Executioner: a kill gives a free shot at once
+            // Ranger, Soldier, Sniper and Titan (user, 2026-12-12): only small steps on damage, fire rate, healing and range,
+            // never more life or less damage taken ("dan blijven ze kwetsbaar, en dat is lachen"), and no abilities ("geen
+            // extra functies"). Rank 1 of the small units stays the game's own veteran step exactly as it is.
+            ["Ranger"] = Light(),
+            ["SoldierRegular"] = Light(),
+            ["Sniper"] = Light(),
+            ["Titan"] = TitanLadder(),
             ["Lucifer"] = new[] { B(), B(damage: 15, toughness: 10),
                 B(damage: 40, toughness: 10),
                 B(damage: 40, toughness: 10),                              // + Burning ground
@@ -67,17 +59,29 @@ namespace TABMultiplayer.Extras.Veterancy
                 B(damage: 30, toughness: 10, speed: 100),                  // double salvo
                 B(damage: 30, toughness: 10, speed: 100, range: 3),
                 B(damage: 30, toughness: 10, speed: 100, range: 3) },      // + Bombardment
-            ["Titan"] = new[] { B(), B(damage: 15, toughness: 10),
-                B(damage: 15, toughness: 33),
-                B(damage: 15, toughness: 33, regen: 25),                   // self repair
-                B(damage: 50, toughness: 33, regen: 25),                   // heavy cannons
-                B(damage: 50, toughness: 33, regen: 25, speed: 25) },      // + Earthshaker
             ["Mutant"] = new[] { B(), B(damage: 15, toughness: 10),
                 B(damage: 15, toughness: 10),                              // + Life steal (a quarter of its damage)
                 B(damage: 15, toughness: 10),                              // + Cleave: up to 3 zombies next to the target
                 B(damage: 15, toughness: 50),                              // +100% life
                 B(damage: 15, toughness: 50, move: 15) },                  // + Berserker: below half life +100% damage, +60% attack speed, +30% walk
         };
+
+        /// <summary>The ladder of the small units: rank 0 and 1 nothing extra (rank 1 is the game's own veteran), then per rank
+        /// +10% damage, +10% fire rate and +1 life/s healing, and +1 cell range at rank 3 and 5.</summary>
+        private static Bonus[] Light() => new[] { B(), B(),
+            B(damage: 10, speed: 10, regen: 1),
+            B(damage: 20, speed: 20, regen: 2, range: 1),
+            B(damage: 30, speed: 30, regen: 3, range: 1),
+            B(damage: 40, speed: 40, regen: 4, range: 2) };
+
+        /// <summary>The Titan has no veteran step of its own, so it steps from rank 1: +10% damage and fire rate per rank,
+        /// healing 5 life/s per rank (it has far more life), +1 cell range at rank 3 and 5.</summary>
+        private static Bonus[] TitanLadder() => new[] { B(),
+            B(damage: 10, speed: 10, regen: 5),
+            B(damage: 20, speed: 20, regen: 10),
+            B(damage: 30, speed: 30, regen: 15, range: 1),
+            B(damage: 40, speed: 40, regen: 20, range: 1),
+            B(damage: 50, speed: 50, regen: 25, range: 2) };
 
         /// <summary>The stat bonus per rank (0..5) of a unit type, for the unit panel (read only).</summary>
         internal static bool TryRanks(string type, out Bonus[] ranks) => Table.TryGetValue(type, out ranks);
@@ -115,18 +119,10 @@ namespace TABMultiplayer.Extras.Veterancy
             return (int)(h % 100);
         }
 
-        /// <summary>Every hit: rank damage, Deadeye, life steal, Ghost (a Ranger dodging a zombie), and queued follow-ups.</summary>
+        /// <summary>Every hit: rank damage, life steal, and queued follow-ups (Mutant, Lucifer).</summary>
         private static void DamagePrefix(ZXEntity actor, ZXEntity zxEntity, ref int damage)
         {
             if (damage <= 0 || actor == null || zxEntity == null) return;
-
-            // Ranger rank 3+, Ghost: 30% of zombie hits only graze it (1 damage). Decided from the zombie, the Ranger and the
-            // game time (the same tick on every PC), never from life values that other threads change.
-            if (zxEntity is Ranger && actor is Zombie && Abilities.RankNow(zxEntity.ID) >= 3)
-            {
-                if (Roll(actor.ID, zxEntity.ID, (ulong)(DXVision.DXGame.Current?.GameTimeInt ?? 0)) < 30) damage = 1;
-                return;
-            }
 
             if (!(actor is HumanArmyUnit unit) || Abilities.Dealing) return; // an ability's damage is fixed
             int extra = Of(actor).Damage;
@@ -134,24 +130,12 @@ namespace TABMultiplayer.Extras.Veterancy
             int rank = Abilities.RankNow(unit.ID);
             if (rank <= 0 || !(zxEntity is Zombie)) return;
 
-            // Ranger rank 5, Deadeye: 15% of its shots kill a small zombie (Power 5 or less) outright. A hash of the shooter,
-            // the target and the shooter's own experience (its own state, on its own thread).
-            if (unit is Ranger && rank >= 5 && (zxEntity.get_Params()?.Power ?? 99) <= 5
-                && Roll(actor.ID, zxEntity.ID, (ulong)unit.Experience) < 15)
-                damage = Math.Max(damage, 100000); // through any armour
-
             // Mutant rank 2+, life steal: a quarter of the damage dealt comes back as its own life (its own state).
             if (unit is Mutant && rank >= 2) unit.get_CLife()?.AddLife(Math.Max(1, damage / 4));
 
             // Follow-ups that touch other zombies: done at the end of the tick, sorted (Abilities.Flush).
-            if (unit is Sniper)
-            {
-                if (rank >= 4) Abilities.Queue(Abilities.Kind.SniperPierce, unit, zxEntity, damage);
-                if (rank >= 5) Abilities.Queue(Abilities.Kind.Executioner, unit, zxEntity, damage);
-            }
-            else if (unit is SoldierRegular) { if (rank >= 4) Abilities.Queue(Abilities.Kind.SoldierPierce, unit, zxEntity, damage); }
-            else if (unit is Ranger) { if (rank >= 4) Abilities.Queue(Abilities.Kind.DoubleShot, unit, zxEntity, damage); }
-            else if (unit is Mutant) { if (rank >= 3) Abilities.Queue(Abilities.Kind.Cleave, unit, zxEntity, damage); }
+            // (Ranger, Soldier, Sniper and Titan: stats only since 2026-12-12, no Ghost, Deadeye, Double shot, Piercing or Executioner.)
+            if (unit is Mutant) { if (rank >= 3) Abilities.Queue(Abilities.Kind.Cleave, unit, zxEntity, damage); }
             else if (unit is Lucifer) { if (rank >= 3) Abilities.Queue(rank >= 5 ? Abilities.Kind.Napalm : Abilities.Kind.BurningGround, unit, zxEntity, damage); }
         }
 

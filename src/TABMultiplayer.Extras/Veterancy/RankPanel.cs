@@ -69,12 +69,11 @@ namespace TABMultiplayer.Extras.Veterancy
         /// </summary>
         private static readonly Dictionary<string, string[]> AbilityText = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            ["Ranger"] = new[] { "Veteran attack", null, "Ghost: 30% of zombie hits only graze it", "Double shot: every shot hits twice", "Deadeye: 15% of its shots kill a small zombie outright" },
-            ["SoldierRegular"] = new[] { "Veteran attack", null, null, "Piercing: bullets go on to 1 zombie behind (60%)", "Grenade launcher: 60 damage around a zombie within 6 cells, every 6 s" },
-            ["Sniper"] = new[] { "Veteran attack", null, null, "Piercing: through up to 3 zombies behind (75%)", "Executioner: a kill gives a free shot at once" },
+            ["Ranger"] = new[] { "Veteran attack", null, null, null, null },
+            ["SoldierRegular"] = new[] { "Veteran attack", null, null, null, null },
+            ["Sniper"] = new[] { "Veteran attack", null, null, null, null },
             ["Lucifer"] = new[] { null, null, "Burning ground: its flames leave fire for 5 s", null, "Napalm: bigger fire for 10 s, everything hit burns" },
             ["Thanatos"] = new[] { null, null, "Double salvo", null, "Bombardment: 6 rockets on the densest group, every 10 s" },
-            ["Titan"] = new[] { null, null, "Self repair", "Heavy cannons", "Earthshaker: 150 damage to all zombies within 5 cells, every 8 s" },
             ["Mutant"] = new[] { null, "Life steal: a quarter of its damage heals it", "Cleave: also hits up to 3 zombies next to the target (60%)", null, "Berserker: below half life +100% damage, +60% attack speed" },
         };
 
