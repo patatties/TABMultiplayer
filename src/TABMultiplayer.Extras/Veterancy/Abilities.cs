@@ -112,9 +112,8 @@ namespace TABMultiplayer.Extras.Veterancy
                     int cooldown = 0;
                     try
                     {
-                        if (u is Titan) cooldown = Earthshaker(u);
-                        else if (u is SoldierRegular) cooldown = Grenade(u);
-                        else if (u is Thanatos) cooldown = Bombardment(u);
+                        // Titan Earthshaker and Soldier grenade launcher: off since 2026-12-12 (user: stats only, "geen extra functies").
+                        if (u is Thanatos) cooldown = Bombardment(u);
                     }
                     catch (Exception ex) { ExtrasEntry.Error("Abilities: " + u.GetType().Name + " " + u.ID + " failed", ex); cooldown = 300; }
                     if (cooldown > 0) { ReadyAt[u.ID] = tick + cooldown; Count(u.GetType().Name); }
