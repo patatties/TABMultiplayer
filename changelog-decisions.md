@@ -8,6 +8,12 @@ Decisions and bigger changes, newest first. Small fixes stay in the git history 
 
 ---
 
+## 2026-12-12
+
+| Who | Kind | What | Why |
+|---|---|---|---|
+| user | Decision | **Expert Veterancy: Ranger, Soldier and Sniper get simple step-by-step upgrades in the extra ranks, never more life** ([RankBonuses.cs](src/TABMultiplayer.Extras/Veterancy/RankBonuses.cs)). Rank 1 stays the game's own veteran step exactly as it is. Ranks 2-5 per rank: +10/20/30/40% damage, +10/20/30/40% attack speed, +1/2/3/4 life/s healing, +1 range at rank 3 and +2 at rank 5. Claude's defaults: one ladder for all three; the old extras outside these four stats (Soldier -33% damage taken, Ranger +20% walk speed) are gone; the rank 3-5 abilities (Ghost, Double shot, Deadeye, Piercing, Grenade launcher, Executioner) stay. The tooltip reads the table, so it follows. | User: "higher damage, higher fire rate, higher healing, higher range, maar geen higher HP bovenop de eerste keer", so they stay vulnerable. |
+
 ## 2026-12-11
 
 | Who | Kind | What | Why |

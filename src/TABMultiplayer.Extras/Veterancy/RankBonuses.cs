@@ -42,21 +42,12 @@ namespace TABMultiplayer.Extras.Veterancy
         /// </summary>
         private static readonly Dictionary<string, Bonus[]> Table = new Dictionary<string, Bonus[]>(StringComparer.Ordinal)
         {
-            ["Ranger"] = new[] { B(), B(),
-                B(damage: 30, move: 20),
-                B(damage: 30, move: 20),                                   // + Ghost: 30% of zombie hits only graze (1 damage)
-                B(damage: 30, move: 20),                                   // + Double shot: every shot hits twice
-                B(damage: 30, move: 20, range: 2, speed: 25) },            // + Deadeye: 15% of shots kill a small zombie outright
-            ["SoldierRegular"] = new[] { B(), B(),
-                B(speed: 35),
-                B(speed: 35, toughness: 33, regen: 4),
-                B(speed: 35, toughness: 33, regen: 4),                     // + Piercing: bullets go through to 1 zombie behind
-                B(speed: 35, toughness: 33, regen: 4, damage: 25) },       // + Grenade launcher
-            ["Sniper"] = new[] { B(), B(),
-                B(damage: 50),
-                B(damage: 50, range: 3),
-                B(damage: 80, range: 3),                                   // + Piercing: through up to 3 zombies behind
-                B(damage: 80, range: 3, speed: 30) },                      // + Executioner: a kill gives a free shot at once
+            // Ranger, Soldier and Sniper (user, 2026-12-12): small steps on damage, fire rate, healing and range in the
+            // extra ranks, never more life or less damage taken ("dan blijven ze kwetsbaar, en dat is lachen"). Rank 1 stays
+            // the game's own veteran step exactly as it is.
+            ["Ranger"] = Light(),                                          // + Ghost (3), Double shot (4), Deadeye (5)
+            ["SoldierRegular"] = Light(),                                  // + Piercing (4), Grenade launcher (5)
+            ["Sniper"] = Light(),                                          // + Piercing (4), Executioner (5)
             ["Lucifer"] = new[] { B(), B(damage: 15, toughness: 10),
                 B(damage: 40, toughness: 10),
                 B(damage: 40, toughness: 10),                              // + Burning ground
@@ -78,6 +69,14 @@ namespace TABMultiplayer.Extras.Veterancy
                 B(damage: 15, toughness: 50),                              // +100% life
                 B(damage: 15, toughness: 50, move: 15) },                  // + Berserker: below half life +100% damage, +60% attack speed, +30% walk
         };
+
+        /// <summary>The ladder of the small units: rank 0 and 1 nothing extra (rank 1 is the game's own veteran), then per rank
+        /// +10% damage, +10% fire rate and +1 life/s healing, and +1 cell range at rank 3 and 5.</summary>
+        private static Bonus[] Light() => new[] { B(), B(),
+            B(damage: 10, speed: 10, regen: 1),
+            B(damage: 20, speed: 20, regen: 2, range: 1),
+            B(damage: 30, speed: 30, regen: 3, range: 1),
+            B(damage: 40, speed: 40, regen: 4, range: 2) };
 
         /// <summary>The stat bonus per rank (0..5) of a unit type, for the unit panel (read only).</summary>
         internal static bool TryRanks(string type, out Bonus[] ranks) => Table.TryGetValue(type, out ranks);
