@@ -36,7 +36,7 @@ If Windows says "Windows protected your PC", click **More info** > **Run anyway*
 
 ## 4. Install the mod
 
-1. Download `TABMultiplayer.zip` from the latest release: <https://github.com/patatties/TABMultiplayer/releases/latest>
+1. Download `TABMultiplayer.zip` from the latest release: <https://github.com/patatties/they-are-billions-online/releases/latest>
 2. Unzip it. You get a folder `TABMultiplayer` with `TABMultiplayer.dll` and `ModInfos.json`.
 3. Copy that whole folder into `Mods` in the game folder, so you end up with:
    ```

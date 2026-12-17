@@ -77,7 +77,7 @@ You need *They Are Billions* from Steam. Close the game, then:
 2. Copy this line, paste it into that window (right-click pastes) and press **Enter**:
 
    ```powershell
-   irm https://raw.githubusercontent.com/patatties/TABMultiplayer/master/install.ps1 | iex
+   irm https://raw.githubusercontent.com/patatties/they-are-billions-online/master/install.ps1 | iex
    ```
 
 3. Wait until it says **All done!**
@@ -109,7 +109,7 @@ working on signing the mod so this is no longer needed.
 - **Uninstall** (puts the original game back):
 
   ```powershell
-  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/patatties/TABMultiplayer/master/install.ps1))) -Uninstall
+  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/patatties/they-are-billions-online/master/install.ps1))) -Uninstall
   ```
 
 Rather do it by hand, or is your game not in Steam's library? See [docs/install.md](docs/install.md).
@@ -140,7 +140,7 @@ care of the mod.
 
 After every game the mod writes one zip file into `Mods\TABMultiplayer\game-zips` in the game folder: the replay and
 all logs of that game (on the host also the logs of the other players). Send us that one file with a short
-description of what happened, or [open an issue](https://github.com/patatties/TABMultiplayer/issues).
+description of what happened, or [open an issue](https://github.com/patatties/they-are-billions-online/issues).
 
 **Lost a save or campaign progress?** Older versions of the mod could make the game save into another folder for a
 while, so a save seemed gone. The mod now looks there once and puts such saves and campaigns back into your save

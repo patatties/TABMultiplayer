@@ -32,7 +32,7 @@ Check each tool and install it only if it is missing:
 
 1. **Check for an existing copy first.** The old PC kept the repo in OneDrive under `VSCode\MP-MOD-TAB`, so it may already be on this PC.
    - If it is there, run `git status` and `git pull` in it.
-   - If not, clone it: `gh repo clone patatties/TABMultiplayer "$env:USERPROFILE\OneDrive\VSCode\MP-MOD-TAB"`. If there is no OneDrive, use another folder you choose.
+   - If not, clone it: `gh repo clone patatties/they-are-billions-online "$env:USERPROFILE\OneDrive\VSCode\MP-MOD-TAB"`. If there is no OneDrive, use another folder you choose.
 2. Tell the user to open this folder in VS Code as the workspace. The old sessions had it only as an extra folder.
 3. **Warning about OneDrive:** don't work on this repo on both PCs at the same time. OneDrive syncs the `.git` folder too.
 

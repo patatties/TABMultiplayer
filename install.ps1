@@ -1,7 +1,7 @@
 # TAB Multiplayer installer: installs TABModLoader 1.1.9 and the latest TAB Multiplayer mod into They Are Billions.
 #
 # One line in PowerShell (no admin needed in most cases):
-#   irm https://raw.githubusercontent.com/patatties/TABMultiplayer/master/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/patatties/they-are-billions-online/master/install.ps1 | iex
 #
 # Or with options, after downloading this file:
 #   powershell -ExecutionPolicy Bypass -File install.ps1 [-GameDir "D:\Games\They Are Billions"] [-Uninstall] [-Force]
@@ -10,8 +10,9 @@
 #   1. finds the game through Steam (all Steam library folders), or uses -GameDir;
 #   2. installs the mod loader: downloads TABModLoader 1.1.9 from Codeberg, checks its SHA256, keeps the original game
 #      program as TheyAreBillions.original.exe and puts the loader in its place (skipped when already installed);
-#   3. installs the mod: the latest TABMultiplayer.zip from GitHub into Mods\TABMultiplayer (your settings, logs and
-#      recordings stay). After that the mod updates itself at every game start.
+#   3. installs the mod: the latest TABMultiplayer.zip from GitHub into Mods\TABMultiplayer, verifying the zip and the
+#      DLL against checksums.txt of the same release and the release's build id (your settings, logs and recordings
+#      stay). After that the mod updates itself at every game start.
 # -Uninstall puts the original game program back and removes Mods\TABMultiplayer.
 param(
     [string]$GameDir = "",
@@ -27,7 +28,7 @@ $ProgressPreference = "SilentlyContinue" # much faster downloads in Windows Powe
 $LoaderUrl = "https://codeberg.org/JKstring/TABModLoader/releases/download/v1.1.9/ModLoaderUpdate.zip"
 $LoaderZipSha256 = "3B4A08605163AE4E5FEBB4726F98761A09CD05EB3148CF5ABFD56F7F2405C12B"
 $GameVersion = "1.0.14.29"
-$ReleaseApi = "https://api.github.com/repos/patatties/TABMultiplayer/releases/latest"
+$ReleaseApi = "https://api.github.com/repos/patatties/they-are-billions-online/releases/latest"
 
 function Say([string]$text, [string]$color = "Gray") { Write-Host $text -ForegroundColor $color }
 function Fail([string]$text) { Say ""; Say "STOPPED: $text" "Red"; Say ""; throw "TAB Multiplayer installer: $text" }
@@ -53,7 +54,16 @@ function Find-GameDir {
     return $null
 }
 
-function Get-Sha256([string]$path) { (Get-FileHash $path -Algorithm SHA256).Hash }
+function Get-Sha256([string]$path) { (Get-FileHash $path -Algorithm SHA256).Hash.ToUpperInvariant() }
+
+function Get-Checksum([string]$checksumsPath, [string]$name) {
+    foreach ($line in (Get-Content $checksumsPath)) {
+        if ($line -match '^\s*([0-9A-Fa-f]{64})\s+\*?(.+?)\s*$') {
+            if ([IO.Path]::GetFileName($Matches[2].Trim()) -ieq $name) { return $Matches[1].ToUpperInvariant() }
+        }
+    }
+    return $null
+}
 
 function Download([string]$url, [string]$to) {
     try { Invoke-WebRequest -Uri $url -OutFile $to -UseBasicParsing -UserAgent "TABMultiplayer-installer" }
@@ -132,12 +142,30 @@ try {
         catch { Fail "Could not read the latest release from GitHub ($($_.Exception.Message))." }
         $asset = $release.assets | Where-Object { $_.name -eq "TABMultiplayer.zip" } | Select-Object -First 1
         if (-not $asset) { Fail "The latest release has no TABMultiplayer.zip." }
-        $build = if ($release.body -match "build ([0-9A-F]{12})") { $Matches[1] } else { "?" }
+        $checksumsAsset = $release.assets | Where-Object { $_.name -eq "checksums.txt" } | Select-Object -First 1
+        if (-not $checksumsAsset) { Fail "The latest release has no checksums.txt; refusing to install unverified files." }
+        $checksumsFile = Join-Path $temp "checksums.txt"
+        Download $checksumsAsset.browser_download_url $checksumsFile
+        $expectedZip = Get-Checksum $checksumsFile "TABMultiplayer.zip"
+        if (-not $expectedZip) { Fail "checksums.txt has no entry for TABMultiplayer.zip; refusing to install." }
+        $expectedDll = Get-Checksum $checksumsFile "TABMultiplayer.dll"
+        if (-not $expectedDll) { Fail "checksums.txt has no entry for TABMultiplayer.dll; refusing to install." }
+        $build = if ($release.body -match "build ([0-9A-Fa-f]{12})") { $Matches[1].ToUpperInvariant() } else { "?" }
         $modZip = Join-Path $temp "TABMultiplayer.zip"
         Download $asset.browser_download_url $modZip
+        $zipHash = Get-Sha256 $modZip
+        if ($zipHash -ne $expectedZip) { Fail "The downloaded TABMultiplayer.zip checksum differs from checksums.txt (expected $expectedZip, got $zipHash). Nothing was changed." }
+        if ($asset.digest -and $asset.digest -match '^sha256:([0-9A-Fa-f]{64})$' -and $Matches[1].ToUpperInvariant() -ne $zipHash) {
+            Fail "The downloaded TABMultiplayer.zip checksum differs from the GitHub release digest. Nothing was changed."
+        }
         Expand-Archive $modZip -DestinationPath (Join-Path $temp "mod") -Force
         $files = Get-ChildItem (Join-Path $temp "mod") -Recurse -File | Where-Object { $_.Name -in "TABMultiplayer.dll", "ModInfos.json" }
-        if (-not ($files | Where-Object Name -eq "TABMultiplayer.dll")) { Fail "TABMultiplayer.zip does not contain TABMultiplayer.dll." }
+        $dllFile = $files | Where-Object Name -eq "TABMultiplayer.dll"
+        if (-not $dllFile) { Fail "TABMultiplayer.zip does not contain TABMultiplayer.dll." }
+        $dllHash = Get-Sha256 $dllFile.FullName
+        if ($dllHash -ne $expectedDll) { Fail "The TABMultiplayer.dll in the zip checksum differs from checksums.txt (expected $expectedDll, got $dllHash). Nothing was changed." }
+        if ($build -ne "?" -and $dllHash.Substring(0, 12) -ne $build) { Fail "The TABMultiplayer.dll in the zip is build $($dllHash.Substring(0, 12)), but the release says $build. Nothing was changed." }
+        $build = $dllHash.Substring(0, 12)
         New-Item -ItemType Directory -Force $modDir | Out-Null
         foreach ($f in $files) { Copy-Item $f.FullName (Join-Path $modDir $f.Name) -Force }
         Say "TAB Multiplayer installed (build $build, $($release.tag_name))." "Green"
@@ -156,5 +184,5 @@ Say "  1. Start They Are Billions from Steam as usual."
 Say "  2. In the main menu choose Multiplayer: host a game, or find one (LAN, Steam friends, or an IP address)."
 Say "  3. If Windows asks whether to allow the game through the firewall, allow it (needed for LAN/IP games)."
 Say "The mod keeps itself up to date at every game start. To remove everything:"
-Say "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/patatties/TABMultiplayer/master/install.ps1))) -Uninstall"
+Say "  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/patatties/they-are-billions-online/master/install.ps1))) -Uninstall"
 Say ""

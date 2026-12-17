@@ -46,7 +46,7 @@ Already installed the mod from GitHub (folder Mods\TABMultiplayer)? Then that co
 The slowest PC sets the speed for everyone; giant maps with many infected ask the most of a PC.
 
 [h2]Something went wrong?[/h2]
-After every game the mod writes one zip with the replay and the logs to Documents\My Games\They Are Billions\TABMultiplayer\game-zips. Send it with a short description in the discussions here, or open an issue on GitHub: github.com/patatties/TABMultiplayer
+After every game the mod writes one zip with the replay and the logs to Documents\My Games\They Are Billions\TABMultiplayer\game-zips. Send it with a short description in the discussions here, or open an issue on GitHub: github.com/patatties/they-are-billions-online
 
 [h2]Open source[/h2]
-MIT licensed, source on GitHub: github.com/patatties/TABMultiplayer. Thanks to JKstring (TABModLoader), Andreas Pardeike (Harmony), Chipmunk2D and musl, and to Tanaille, whose own multiplayer mod (TABMP) taught us a few things.
+MIT licensed, source on GitHub: github.com/patatties/they-are-billions-online. Thanks to JKstring (TABModLoader), Andreas Pardeike (Harmony), Chipmunk2D and musl, and to Tanaille, whose own multiplayer mod (TABMP) taught us a few things.

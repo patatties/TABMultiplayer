@@ -15,7 +15,7 @@
 param(
     [string]$ChangeNote = "",
     [ValidateSet("", "private", "friends", "public")][string]$Visibility = "",
-    [string]$Repo = "patatties/TABMultiplayer",
+    [string]$Repo = "patatties/they-are-billions-online",
     [switch]$DryRun  # build the package in build\workshop, upload nothing
 )
 $ErrorActionPreference = "Stop"
